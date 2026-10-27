@@ -37,12 +37,10 @@ This file is the release checklist; the proposed license text is in
   and the site ToS.
 - Trademark: QUANTUM CHESS, U.S. Reg. No. 5,242,360 (Class 9,
   "downloadable electronic game software"; registered 2017-07-11; §8/§15
-  accepted 2023-06-14 — incontestable), owned by Christopher Cantwell.
-  Because QRG is a sole proprietorship, owner and operator are the same
-  person — NO intercompany trademark license is needed. Outbound venue/
-  tournament licenses still need quality-control clauses (naked-licensing
-  risk). If an entity is formed later, decide assign-vs-license for the
-  mark then. Also confirm ownership/registration of the other marks
+  accepted 2023-06-14 — incontestable), owned by Christopher Cantwell
+  and licensed to Quantum Realm Games LLC for unlimited use (Chris,
+  2026-10-27). Outbound venue/tournament licenses still need
+  quality-control clauses (naked-licensing risk). Also confirm ownership/registration of the other marks
   (Quantum Native, Quantum Forge, Quantris, Ponq, Bloch Invaders).
 - Entity formation: flag for discussion — venue licensing, public
   installations, and subscription billing under a sole proprietorship
