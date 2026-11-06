@@ -13,6 +13,7 @@
 import { CLASSICAL_START_FEN, type RulesConfig } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
+import { matchRecordPgn, type MatchRecordOptions } from "./record";
 import { DEFAULT_RULES, CLASSICAL_RULES } from "./rules-presets";
 import type {
   QCPlayer,
@@ -32,6 +33,8 @@ export interface PlayMatchOptions {
   classicalOnly?: boolean;
   /** Starting FEN. Defaults to standard chess starting position. */
   startingFen?: string;
+  /** Moves that build a quantum starting position from the FEN (QCSetup); not game moves. */
+  setupMoves?: string[];
   /** Move history to replay before starting (for resuming games). */
   history?: string[];
   /** Plies the match plays before it declares a draw. Default 500. */
@@ -48,6 +51,17 @@ export interface PlayMatchOptions {
   moveDelayMs?: number;
   /** Called for each game event (moves, clock updates, game over). */
   onEvent?: (event: QCMatchEvent) => void | Promise<void>;
+  /** Tags for the match's record (Event, Site, Date, Round) and the QCRelease tag. */
+  record?: MatchRecordOptions;
+}
+
+/** A finished match: the runner's result and the game's PGN 1.0 record. */
+export interface PlayedMatch extends QCGameResult {
+  /**
+   * The game as a Quantum Chess PGN 1.0 record, with the rules it was played
+   * under and its start. It replays to the board the match ended on.
+   */
+  pgn: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -75,7 +89,7 @@ export interface GameRunner {
     white: QCPlayer,
     black: QCPlayer,
     options?: PlayMatchOptions
-  ): Promise<QCGameResult>;
+  ): Promise<PlayedMatch>;
 
   /** Clean up resources. Call when done with the runner. */
   dispose(): void;
@@ -119,9 +133,10 @@ export async function createGameRunner(): Promise<GameRunner> {
         moveDelayMs: options.moveDelayMs,
         timeControl: options.timeControl,
         forcedOutcome: options.forcedOutcome,
-        startingPosition: options.startingFen || options.history
+        startingPosition: options.startingFen || options.setupMoves?.length || options.history
           ? {
               startingFen: options.startingFen ?? CLASSICAL_START_FEN,
+              ...(options.setupMoves?.length ? { setupMoves: options.setupMoves } : {}),
               history: options.history ?? []
             }
           : undefined,
@@ -137,7 +152,8 @@ export async function createGameRunner(): Promise<GameRunner> {
       const runner = new QCMatchRunner(config);
 
       try {
-         return await runner.run(quantum, options.onEvent, adapterFactory);
+         const result = await runner.run(quantum, options.onEvent, adapterFactory);
+         return { ...result, pgn: matchRecordPgn(config, result, options.record) };
       } finally {
          quantum.dispose();
          live.delete(quantum);

@@ -22,6 +22,7 @@ import {
   type QChessGameData, type QChessMove, type QuantumMoveResult,
 } from "../core";
 
+import type { JointOccupancy } from "./quantumChessAdapter";
 import type {
   EntanglementVisualLink, RelativePhaseVisualLink,
 } from "./visualTelemetry";
@@ -331,6 +332,12 @@ export class QuantumChessQuantumAdapterWasm {
    * information (`strength`) and the linear correlation coefficient
    * (P(A=1,B=1) - P(A=1)*P(B=1)).
    */
+  jointProbabilities(squareA: number, squareB: number): JointOccupancy {
+    if (this.disposed) throw new Error("jointProbabilities: the adapter has been disposed");
+    const { p00, p01, p10, p11 } = this.game.jointProbabilities(squareA, squareB);
+    return { p00, p01, p10, p11 };
+  }
+
   computeCorrelation(squareA: number, squareB: number): { strength: number; correlation: number } {
     if (this.disposed) return { strength: 0, correlation: 0 };
     const j = this.game.jointProbabilities(squareA, squareB);

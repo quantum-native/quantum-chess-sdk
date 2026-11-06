@@ -8,6 +8,7 @@ export * from "./quantum";
 export type {
   QCPlayer,
   QCEngineView,
+  QCSquarePair,
   QCMoveChoice,
   QCMoveMeta,
   QCMoveSource,
@@ -56,13 +57,72 @@ export {
   type ReferenceSquare,
 } from "./conformance";
 export { SDK_SPEC, type SdkSpec } from "./spec";
-export { matchRecordPgn, type MatchRecordOptions } from "./record";
+export { gameRecordPgn, matchRecordPgn, pgnResultOf, type MatchRecordOptions, type RecordedGame } from "./record";
+
+// Research: a step-at-a-time environment, fixed-size encodings of positions
+// and moves, and match statistics.
+export {
+  QCEnv,
+  type QCChance,
+  type QCEnvEndReason,
+  type QCEnvOptions,
+  type QCEnvResult,
+  type QCStepResult,
+} from "./research/env";
+export {
+  ACTION_COUNT,
+  ACTION_MERGE_BASE,
+  ACTION_PROMOTION_BASE,
+  ACTION_SPLIT_BASE,
+  ACTION_STANDARD_BASE,
+  ACTION_VERSION,
+  OBSERVATION_LABELS,
+  OBSERVATION_PLANES,
+  OBSERVATION_SIZE,
+  OBSERVATION_VERSION,
+  decodeAction,
+  encodeAction,
+  encodeObservation,
+  legalActionIndices,
+} from "./research/encoding";
+export {
+  bradleyTerry,
+  eloFromGames,
+  eloFromPairs,
+  eloFromScore,
+  fitLuckWeight,
+  luckAdjustedElo,
+  measurementLuck,
+  normalQuantile,
+  pairCounts,
+  scoreFromElo,
+  sprt,
+  type BradleyTerryOptions,
+  type EloEstimate,
+  type GameCounts,
+  type GameLuck,
+  type LuckAdjustedEstimate,
+  type LuckMove,
+  type LuckSample,
+  type PairCounts,
+  type PlayedGame,
+  type SprtOptions,
+  type SprtResult,
+} from "./research/stats";
 
 // Measurement semantics — what a move's measurement actually asks, and how
 // likely it is to pass. UIs use these to show measurement effects on the
 // squares that are genuinely being measured, and to tell certain outcomes
 // from real collapses.
-export { isSuperposed, squaresBetween, measurementPassProbability, measurementCanCollapse } from "./measurement";
+export {
+  isSuperposed,
+  squaresBetween,
+  measurementPassProbability,
+  measurementCanCollapse,
+  measurementCondition,
+  type MeasurementTerm,
+} from "./measurement";
+export { exactPassProbability } from "./outcome-odds";
 
 // Rule presets — spread and override instead of hand-writing the object:
 //   new QCEngine(adapter, { ...DEFAULT_RULES, allowMerge: false })
@@ -98,7 +158,7 @@ export {
 
 // Game runner (high-level API for community AI development)
 export { createGameRunner } from "./game-runner";
-export type { GameRunner, PlayMatchOptions } from "./game-runner";
+export type { GameRunner, PlayMatchOptions, PlayedMatch } from "./game-runner";
 
 // Player adapters (public)
 export { PureSDKAdapter } from "./adapters/pure-sdk-ai";
@@ -123,7 +183,15 @@ export { SerialQueue } from "./serial-queue";
 export { engineReplayOf, UnreplayablePositionError, type EngineReplay } from "./engine-replay";
 export { announcesEndSetup, casePromotion, END_SETUP_COMMAND, EngineDesyncError, EngineEndedGameError, engineSanToSdkMove, expectedSide, formatSt, HISTORY_SYNC_MS, historySyncLines, isEngineTelemetry, isRejectionLine, isResultLine, MAX_HISTORY_UNDO, planHistorySync, type EngineHistory, type HistorySync } from "./adapters/xboard-protocol";
 
+// Aqaqaq adapters
+export { AqaqaqAdapter, NEUTRAL_AQAQAQ_TASTE, tasteEngineOptions } from "./adapters/aqaqaq-adapter";
+export type { EnginePort, AqaqaqOptions, AqaqaqTaste } from "./adapters/aqaqaq-adapter";
+export { AqaqaqFallbackError } from "./adapters/aqaqaq-adapter";
 
+// Node-only WASM adapters live behind the "/node" subpath so they don't
+// pull node:fs / node:worker_threads transitively into browser bundles.
+// Import them as:
+//   import { NodeXBoardAdapter } from "@quantum-native/quantum-chess-sdk/node";
 
 // AI loader
 export { loadCustomAI } from "./ai-loader";
@@ -141,3 +209,6 @@ export type {
 } from "./tournament/types";
 export { computeStandings } from "./tournament/standings";
 export { roundRobinPairings, swissPairing, swissRoundCount } from "./tournament/pairings";
+
+// Joint occupancy and relative phase of superposed squares (view.pairs)
+export { readSquarePairs } from "./pairs";

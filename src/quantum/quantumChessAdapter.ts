@@ -15,6 +15,14 @@ import type { QChessGameData, QChessMove, QuantumMoveResult } from "../core";
 
 import type { EntanglementVisualLink, RelativePhaseVisualLink } from "./visualTelemetry";
 
+/** P(A, B) over the four occupancies of two squares; 0 empty, 1 occupied. */
+export interface JointOccupancy {
+  p00: number;
+  p01: number;
+  p10: number;
+  p11: number;
+}
+
 export interface QuantumChessAdapter {
   // Lifecycle.
   initializeClassical(pieces: string[]): void;
@@ -55,6 +63,20 @@ export interface QuantumChessAdapter {
   startRecording(): void;
   stopRecording(): unknown;
   undoRecordedOps(ops: unknown): void;
+
+  // Reads of the state a player sees: what the board's rings draw.
+  /**
+   * The joint occupancy of two squares: p00 both empty, p01 only B occupied,
+   * p10 only A occupied, p11 both. The four sum to 1.
+   */
+  jointProbabilities(squareA: number, squareB: number): JointOccupancy;
+  /**
+   * The relative phase between A occupied with B empty and A empty with B
+   * occupied: the angle and magnitude of that off-diagonal entry of the two
+   * squares' reduced density matrix. Null when the magnitude is below 1e-6
+   * (no coherence to read) or either square is classical.
+   */
+  computeRelativePhase(squareA: number, squareB: number): { radians: number; magnitude: number } | null;
 
   // Visualization (overlays). Implementations may return empty arrays
   // when the underlying state has no superposition to summarize.

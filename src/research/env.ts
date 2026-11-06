@@ -1,0 +1,345 @@
+// A step-at-a-time environment over the rules engine, for reinforcement
+// learning and search: reset, legal moves (as choices and as action indices),
+// the exact odds of a move's measurement, step, undo, clone, and the
+// game's record.
+//
+// Measurement is a chance event. chance() gives the odds before a move;
+// step() lets the engine draw, as in a real game. An environment, like a
+// match's owner, may fix an outcome (step's `outcome`) to explore a branch or
+// replay a known game. That is a simulator facility: a game played on quantum
+// hardware gets its outcomes from the hardware.
+
+import {
+  CLASSICAL_START_FEN,
+  QC_RULES_VERSION,
+  parsePositionString,
+  type EndingMeasurement,
+  type QChessGameData,
+  type QChessPosition,
+  type RulesConfig,
+} from "../core";
+import {
+  QuantumChessQuantumAdapterWasm,
+  loadQCGameModule,
+  type QuantumChessAdapter,
+} from "../quantum";
+
+import { QCEngine } from "../engine";
+import { exactPassProbability } from "../outcome-odds";
+import { isLegalChoice } from "../move-choice";
+import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "../record";
+import { DEFAULT_RULES } from "../rules-presets";
+import type { QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
+import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./encoding";
+
+export type QCEnvResult = "white_win" | "black_win" | "draw";
+
+/** Why the game ended: the reasons a match result uses, for the endings the rules call, plus the env's ply cap. */
+export type QCEnvEndReason = Extract<
+  QCGameResult["reason"],
+  "checkmate" | "measurement" | "annihilation" | "stalemate" | "fifty_move" | "repetition" | "max_ply"
+>;
+
+export interface QCEnvOptions {
+  /** Rules to play under. Default DEFAULT_RULES. */
+  rules?: RulesConfig;
+  /** Start position: a position string, a FEN, or a QChessPosition. Default the classical start. */
+  start?: string | QChessPosition;
+  /**
+   * Plies after which a game is cut off (truncated, result "*"). Not a rule:
+   * the rules have no ply limit. Default none.
+   */
+  maxPly?: number;
+  /** Simulations to run on. Default: the engine shipped with the SDK. */
+  quantumFactory?: () => QuantumChessAdapter;
+}
+
+/** The odds of a move's measurement, read from the state before the move. */
+export interface QCChance {
+  /** Chance the measurement passes and the move goes through. */
+  pass: number;
+}
+
+export interface QCStepResult {
+  /** The move as recorded, with its outcome (`.m1` or `.m0`) when it measured. */
+  move: QCMoveRecord;
+  /** Whether the move had a measurement, and if so whether it passed. */
+  measured: boolean;
+  passed?: boolean;
+  /** The odds the measurement had, before it was drawn. Absent when the move doesn't measure. */
+  passProbability?: number;
+  /** The game ended by the rules. */
+  terminated: boolean;
+  /** The game was cut off by maxPly without ending. */
+  truncated: boolean;
+  result: QCEnvResult | null;
+  reason: QCEnvEndReason | null;
+  /** +1 if the side that moved has won, -1 if it has lost, 0 otherwise. */
+  reward: number;
+  /** The whole-board measurement of a fifty-move or repetition ending. */
+  endingMeasurement?: EndingMeasurement[];
+}
+
+interface Ending {
+  result: QCEnvResult;
+  reason: QCEnvEndReason;
+  /** Set for a measured ending: what to restore on undo. */
+  measured?: { snapshot: unknown };
+}
+
+function toPosition(start: string | QChessPosition | undefined): QChessPosition {
+  if (start === undefined) return { startingFen: CLASSICAL_START_FEN, history: [] };
+  if (typeof start !== "string") return start;
+  const parsed = parsePositionString(start.startsWith("position") ? start : `position fen ${start}`);
+  if (!parsed) throw new Error(`QCEnv: could not read the start position "${start}"`);
+  return parsed;
+}
+
+export class QCEnv {
+  private readonly rules: RulesConfig;
+  private readonly maxPly: number;
+  private readonly quantumFactory: () => QuantumChessAdapter;
+  private start: QChessPosition;
+  private quantum: QuantumChessAdapter;
+  private engine: QCEngine;
+  /** Moves in the engine's history that undo can't take back (the start's, or a clone's). */
+  private undoFloor = 0;
+  private ending: Ending | null = null;
+  /** Endings by measurement that undo must take back, by move count. */
+  private endings: (Ending | null)[] = [];
+  private disposed = false;
+
+  /** An environment on the engine shipped with the SDK. */
+  static async create(options: Omit<QCEnvOptions, "quantumFactory"> = {}): Promise<QCEnv> {
+    const mod = await loadQCGameModule();
+    return new QCEnv({ ...options, quantumFactory: () => new QuantumChessQuantumAdapterWasm(mod) });
+  }
+
+  constructor(options: QCEnvOptions & { quantumFactory: () => QuantumChessAdapter }) {
+    this.rules = options.rules ?? DEFAULT_RULES;
+    this.maxPly = options.maxPly ?? Number.POSITIVE_INFINITY;
+    this.quantumFactory = options.quantumFactory;
+    this.start = toPosition(options.start);
+    this.quantum = this.quantumFactory();
+    this.engine = new QCEngine(this.quantum, this.rules);
+    this.reset();
+  }
+
+  /**
+   * Start over from the options' start, or from `start`. A start whose
+   * history already reached an ending is refused, as a record that plays on
+   * past its ending is.
+   */
+  reset(start?: string | QChessPosition): this {
+    this.assertLive();
+    if (start !== undefined) this.start = toPosition(start);
+    this.replay(this.start);
+    return this;
+  }
+
+  /** The position as a player sees it, with its legal moves. Empty legal moves once the game is over. */
+  get view(): QCEngineView {
+    this.assertLive();
+    const view = this.engine.getView();
+    if (this.done) view.legalMoves = { standard: [], splits: [], merges: [], count: 0 };
+    return view;
+  }
+
+  get gameData(): Readonly<QChessGameData> {
+    return this.engine.getGameData();
+  }
+
+  get sideToMove(): "white" | "black" {
+    return this.engine.getGameData().board.ply % 2 === 0 ? "white" : "black";
+  }
+
+  /** Plies played since the start position (setup moves and the start's history not counted). */
+  get ply(): number {
+    return this.engine.getMoveHistory().length - (this.start.history?.length ?? 0);
+  }
+
+  get done(): boolean {
+    return this.ending !== null || this.ply >= this.maxPly;
+  }
+
+  get result(): QCEnvResult | null {
+    return this.ending?.result ?? null;
+  }
+
+  get reason(): QCEnvEndReason | null {
+    return this.ending?.reason ?? (this.ply >= this.maxPly ? "max_ply" : null);
+  }
+
+  /** The legal moves as action indices (see encoding.ts), ascending. Empty once the game is over. */
+  legalActions(): Int32Array {
+    return legalActionIndices(this.view.legalMoves);
+  }
+
+  /** The observation planes (see encoding.ts). */
+  observe(out?: Float32Array): Float32Array {
+    return encodeObservation(this.engine.getGameData(), out);
+  }
+
+  /**
+   * The odds of a move's measurement, exact, from the state now; null when
+   * the move doesn't measure. Splits and merges never measure.
+   */
+  chance(move: QCMoveChoice | number): QCChance | null {
+    this.assertLive();
+    const choice = typeof move === "number" ? decodeAction(move) : move;
+    const pass = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
+    return pass === undefined ? null : { pass };
+  }
+
+  /**
+   * Play a move. `outcome` fixes the measurement's outcome instead of letting
+   * the engine draw it (simulator only); an outcome the position cannot give
+   * is refused with an error, and nothing changes. An illegal move throws.
+   */
+  step(move: QCMoveChoice | number, options: { outcome?: QCForcedOutcome } = {}): QCStepResult {
+    this.assertLive();
+    if (this.done) throw new Error("QCEnv.step: the game is over; reset() or undo() first");
+    const choice = typeof move === "number" ? decodeAction(move) : move;
+    const view = this.engine.getView();
+    if (!isLegalChoice(choice, view.legalMoves)) {
+      throw new Error(`QCEnv.step: ${typeof move === "number" ? `action ${move}` : JSON.stringify(move)} is not a legal move`);
+    }
+    const passProbability = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
+    if (options.outcome) {
+      const p = passProbability ?? 1;
+      const impossible = options.outcome === "m1" ? p === 0 : p === 1;
+      if (passProbability === undefined || impossible) {
+        throw new Error(`QCEnv.step: outcome ${options.outcome} cannot happen for this move`);
+      }
+      this.engine.setForceMeasurement(options.outcome, { refuseImpossible: true });
+    }
+    let executed;
+    try {
+      executed = this.engine.executeMove(choice);
+    } finally {
+      if (options.outcome) this.engine.setForceMeasurement("random");
+    }
+    if (!executed.success) throw new Error(`QCEnv.step: the engine refused the move: ${executed.error ?? "unknown"}`);
+
+    const mover = this.sideToMoveBefore(executed.gameData);
+    const ending = this.engine.gameEndingAfterMove(executed.moveRecord.capturedPiece ?? ".", true);
+    this.ending = ending ? this.resolve(ending) : null;
+    this.endings.push(this.ending);
+
+    const result = this.ending?.result ?? null;
+    const reward = result === null || result === "draw" ? 0 : result === `${mover}_win` ? 1 : -1;
+    const endingMeasurement = this.engine.getGameData().position.endingMeasurement;
+    return {
+      move: executed.moveRecord,
+      measured: executed.moveRecord.wasMeasurement,
+      ...(executed.moveRecord.wasMeasurement ? { passed: executed.moveRecord.measurementPassed } : {}),
+      ...(passProbability !== undefined ? { passProbability } : {}),
+      terminated: this.ending !== null,
+      truncated: this.ending === null && this.ply >= this.maxPly,
+      result,
+      reason: this.reason,
+      reward,
+      ...(this.ending?.measured && endingMeasurement ? { endingMeasurement: [...endingMeasurement] } : {}),
+    };
+  }
+
+  /**
+   * Take back the last move, quantum state included, and an ending's
+   * measurement with it. The board comes back as it was; a probability can
+   * differ in the last bits of a double, since the engine may restore the
+   * state by applying the inverse gates. False at the start, or at the
+   * position a clone was made at.
+   */
+  undo(): boolean {
+    this.assertLive();
+    if (this.engine.getMoveHistory().length <= this.undoFloor) return false;
+    const last = this.endings.pop() ?? null;
+    // The ending's measurement ran after the move, so its snapshot comes off
+    // first. Rolling back the move's own frame would discard it too; this
+    // releases the snapshot it took, so none is left unmatched.
+    if (last?.measured) this.quantum.restoreBookkeeping(last.measured.snapshot);
+    if (!this.engine.undoMove()) throw new Error("QCEnv.undo: the engine has no move to take back");
+    this.ending = this.endings.at(-1) ?? null;
+    return true;
+  }
+
+  /**
+   * An independent environment at the same position, rebuilt by replaying
+   * this game's record (outcomes and any measured ending included) on a
+   * fresh simulation. The copy can't undo past the position it was made at.
+   */
+  clone(): QCEnv {
+    this.assertLive();
+    const copy = new QCEnv({ rules: this.rules, maxPly: this.maxPly, quantumFactory: this.quantumFactory, start: this.start });
+    copy.replay(this.position());
+    return copy;
+  }
+
+  /** The game so far as a position: the start, its setup moves, every move with its outcome, and a measured ending. */
+  position(): QChessPosition {
+    const gd = this.engine.getGameData();
+    return {
+      startingFen: this.start.startingFen,
+      ...(this.start.setupMoves?.length ? { setupMoves: [...(gd.position.setupMoves ?? this.start.setupMoves)] } : {}),
+      history: [...gd.position.history],
+      ...(gd.position.endingMeasurement ? { endingMeasurement: [...gd.position.endingMeasurement] } : {}),
+    };
+  }
+
+  /** The game as a PGN 1.0 record. A game not over is recorded with result "*". */
+  record(players: { white?: string; black?: string } = {}, options: MatchRecordOptions = {}): string {
+    const winner = this.result === "white_win" ? "white" : this.result === "black_win" ? "black" : "draw";
+    return gameRecordPgn(
+      {
+        white: players.white ?? "White",
+        black: players.black ?? "Black",
+        rules: this.rules,
+        start: this.start,
+        moves: this.engine.getMoveHistory(),
+        result: this.ending ? pgnResultOf(winner, this.ending.reason) : "*",
+        ...(this.engine.getGameData().position.endingMeasurement
+          ? { endingMeasurement: this.engine.getGameData().position.endingMeasurement }
+          : {}),
+      },
+      options,
+    );
+  }
+
+  /** The action index of a move (see encoding.ts). */
+  static encodeAction(choice: QCMoveChoice): number {
+    return encodeAction(choice);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.quantum.dispose();
+  }
+
+  // -------------------------------------------------------------------------
+
+  private assertLive(): void {
+    if (this.disposed) throw new Error("QCEnv: used after dispose()");
+  }
+
+  private sideToMoveBefore(after: QChessGameData): "white" | "black" {
+    return after.board.ply % 2 === 1 ? "white" : "black";
+  }
+
+  /** Settle an ending the engine reports: run a measured ending's measurement, keeping what undo needs. */
+  private resolve(ending: NonNullable<ReturnType<QCEngine["gameEndingAfterMove"]>>): Ending {
+    if (ending.kind === "over") return { result: ending.result, reason: ending.reason };
+    const snapshot = this.quantum.captureBookkeeping();
+    const result = this.engine.measureForEnding();
+    return { result, reason: ending.rule, measured: { snapshot } };
+  }
+
+  /** Rebuild at `position`, which extends this env's start; undo stops there. */
+  private replay(position: QChessPosition): void {
+    this.engine.initializeFromPosition({ ...position, rulesVersion: QC_RULES_VERSION });
+    this.undoFloor = this.engine.getMoveHistory().length;
+    this.endings = [];
+    const standing = this.engine.gameEndingAfterMove(this.engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
+    this.ending = standing ? this.resolve(standing) : null;
+  }
+}

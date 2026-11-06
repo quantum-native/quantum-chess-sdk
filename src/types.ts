@@ -32,6 +32,41 @@ export interface QCEngineView {
 
   /** Game rules configuration. */
   rules: Readonly<RulesConfig>;
+
+  /**
+   * Every pair of squares in superposition, with their joint occupancy and
+   * relative phase: what the board's entanglement and phase rings draw for
+   * a human player, given whole. Read on first access (a read costs one
+   * simulator query per pair), and only while the position is the one the
+   * view was made at; after a move or undo it throws, so take a new view.
+   */
+  readonly pairs: readonly QCSquarePair[];
+}
+
+/**
+ * Two squares in superposition, a < b, read from the quantum state. The
+ * board's own probabilities are the marginals: P(a occupied) = p10 + p11.
+ * The joint tells what the marginals can't: p11 = 0 says the two are never
+ * both occupied (one piece split across them, say), and the covariance
+ * p11 - P(a) P(b) is what the board's rings colour.
+ */
+export interface QCSquarePair {
+  a: number;
+  b: number;
+  /** Both empty. */
+  p00: number;
+  /** Only b occupied. */
+  p01: number;
+  /** Only a occupied. */
+  p10: number;
+  /** Both occupied. */
+  p11: number;
+  /**
+   * The relative phase between "a occupied, b empty" and "a empty, b
+   * occupied", in radians, with the coherence's magnitude; null where there
+   * is no coherence to read (below 1e-6).
+   */
+  phase: { radians: number; magnitude: number } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +181,13 @@ export interface QCMoveRecord {
 
   /** If measured, whether the measurement passed. */
   measurementPassed?: boolean;
+
+  /**
+   * If measured, the chance it had of passing, read exactly from the state
+   * before the move (exactPassProbability). Set by the match runner for the
+   * moves of a match; absent from moves played straight on an engine.
+   */
+  measurementPassProbability?: number;
 
   /**
    * Whether the moving piece was in superposition (source-square probability

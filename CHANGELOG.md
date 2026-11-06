@@ -24,12 +24,37 @@ is the one the rules' reference games were exported on.
   measurement can be searched on one explorer.
 - 50-move and threefold repetition end the game by measuring the board, as
   the rules say, and the result comes from that measurement.
+- `QCEnv`, a step-at-a-time environment: legal actions as indices,
+  observations as 21 planes of 64 floats, the exact odds of a move's
+  measurement before it is drawn, undo across measurements and measured
+  endings, clone, and fixed outcomes for search. The encodings are
+  versioned (`OBSERVATION_VERSION`, `ACTION_VERSION`).
+- Every measured move in a match's history carries
+  `measurementPassProbability`, the exact odds it had. `measurementLuck`
+  and `luckAdjustedElo` take measurement luck out of a score with a weight
+  fixed in advance; `eloFromGames`, `bradleyTerry` and `sprt` rate and
+  compare players.
+- `view.pairs` gives a player the joint occupancy and relative phase of
+  every pair of superposed squares.
+- `playMatch` returns the game's PGN 1.0 record and can start from setup
+  moves.
+- A Node entry, `@quantum-native/quantum-chess-sdk/node`:
+  `playMatchesInParallel` plays many matches across worker threads;
+  `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
+  at a fixed depth and engine seed, so a result against it can be
+  reproduced; `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
+  (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
+  pipe.
+- A Python package, `quantum-chess-sdk`, drives the bridge. It carries no
+  engine.
 - Also exported: `moveStringToChoice`, `isLegalChoice`, `legalMoveStrings`,
   `LazyStackExplorer`, `budgetMs`, the one-ply king-safety helpers, and the
   ruleset tag helpers (`rulesetTagValue`, `parseRulesetTag`,
   `rulesFromRulesetSwitches`).
 
 **Breaking:**
+
+- Node 22 or later.
 
 - Riders follow Rules 1.0. A phase rotation is `.p<degrees>` (`.p90` for a
   quarter turn, was `.p1`), and `.a<millidegrees>` is gone. A split share is

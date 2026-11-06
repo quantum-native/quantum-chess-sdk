@@ -41,6 +41,7 @@ import {
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
 import { buildLegalMoveSet } from "./legal-moves";
 import { moveToChoice } from "./move-choice";
+import { viewWithPairs } from "./pairs";
 import type {
   QCEngineView,
   QCMoveChoice,
@@ -402,14 +403,14 @@ export class QCEngine {
   /** Build a read-only view of the current game state with all legal moves. */
   getView(ignoreTurnOrder?: boolean): QCEngineView {
     const opts: LegalTargetOptions = legalTargetOptions(ignoreTurnOrder, this.rules);
-    return {
+    return viewWithPairs({
       gameData: this.gameData,
       sideToMove: this.gameData.board.ply % 2 === 0 ? "white" : "black",
       legalMoves: buildLegalMoveSet(this.gameData, opts),
       moveHistory: this.moveHistory,
       quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
-    };
+    }, this.quantum, () => this.gameData);
   }
 
   /** Get current game data (mutable -- use with care). */

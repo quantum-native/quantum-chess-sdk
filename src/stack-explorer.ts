@@ -22,7 +22,8 @@ import {
 } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
-import { measurementPassProbability } from "./measurement";
+import { exactPassProbability } from "./outcome-odds";
+import { viewWithPairs } from "./pairs";
 import type {
   QCExplorer,
   QCExplorerResult,
@@ -110,14 +111,14 @@ export class StackExplorer implements QCExplorer {
   get view(): QCEngineView {
     const legalMoves = this.legalMoves();
     const gd = this.engine.getGameData();
-    return {
+    return viewWithPairs({
       gameData: gd,
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
       legalMoves,
       moveHistory: [],
       quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
-    };
+    }, this.engine.getQuantum(), () => this.engine.getGameData());
   }
 
   evaluate(): QCPositionEval {
@@ -207,7 +208,7 @@ export class StackExplorer implements QCExplorer {
 
     // Read the pass probability off the pre-move state — once the move has
     // run, the superposition it describes is gone.
-    const passProbability = measurementPassProbability(this.engine.getGameData(), choice);
+    const passProbability = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
 
     if (options?.forceMeasurement) {
       this.engine.setForceMeasurement(options.forceMeasurement === "pass" ? "m1" : "m0");

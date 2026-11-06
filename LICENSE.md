@@ -4,11 +4,14 @@ This package contains two separately licensed components:
 
 1. **SDK code** — all TypeScript/JavaScript source and declaration files
    in this package — licensed under the **MIT License** (Part A).
-2. **Engine Binary** — the compiled quantum engine, `qc-game.wasm`,
-   wherever it appears: in this package as `dist/wasm/qc-game.wasm`, in
-   this package's source repository as `src/quantum/wasm/qc-game.wasm` and
-   in that repository's history, together with any successor or
-   replacement compiled engine artifacts distributed in future versions —
+2. **Engine Binary** — the compiled engines this package carries, wherever
+   they appear: the quantum engine `qc-game.wasm` (in this package as
+   `dist/wasm/qc-game.wasm`, in this package's source repository as
+   `src/quantum/wasm/qc-game.wasm`), the reference bot's engine
+   `aqaqaq-<build>.wasm` (in this package and its source repository under
+   `ai/`), each also in that repository's history, together with any
+   successor or replacement compiled engine artifacts distributed in future
+   versions —
    licensed under the **Quantum Native Engine License v1.1** (Part B). The MIT
    License does NOT apply to the Engine Binary.
 
@@ -54,9 +57,9 @@ also apply version 1.1 to an Engine Binary you received under version
 
 ### 1. Definitions
 
-"Engine Binary" means the compiled quantum engine artifact(s) distributed
-with this package (currently `dist/wasm/qc-game.wasm`), in the form
-distributed. "SDK" means this npm package. "SDK Package" means a
+"Engine Binary" means the compiled engine artifact(s) distributed
+with this package (currently `dist/wasm/qc-game.wasm` and
+`ai/aqaqaq-<build>.wasm`), in the form distributed. "SDK" means this npm package. "SDK Package" means a
 release of the SDK exactly as published to the public npm registry,
 including its tarball. "Official App" means the Quantum Chess
 applications and services operated by Quantum Native. "Sanctioned

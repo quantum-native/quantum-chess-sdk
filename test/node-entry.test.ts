@@ -1,0 +1,99 @@
+#!/usr/bin/env npx tsx
+/**
+ * The built package's two entries, as a user installs them.
+ *
+ * - "." (dist/index.js) reaches no Node builtin through its static imports,
+ *   so a browser bundler can take it.
+ * - "./node" (dist/node.js) runs from the bundle: the reference bot finds
+ *   its pinned engine in ai/ and its worker script beside the chunk,
+ *   playMatchesInParallel finds its worker, and the bridge answers on a
+ *   pipe.
+ *
+ * Run after `npm run build`. Kept short: one bot at depth 1.
+ */
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { RandomPlayer, createGameRunner, checkGameRecord, parsePgn, QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../dist/index.js";
+import { BRIDGE_PROTOCOL, REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel, verifyReferenceBotBuild } from "../dist/node.js";
+
+const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
+
+let passed = 0, failed = 0;
+function assert(cond: boolean, msg: string) {
+  if (cond) { passed++; } else { failed++; console.log("  FAIL: " + msg); }
+}
+
+/** Bare specifiers a module reaches through static imports, following relative ones. */
+function staticImports(entry: string): Set<string> {
+  const bare = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = readFileSync(file, "utf8");
+    for (const m of text.matchAll(/^\s*(?:import|export)\s[^;]*?from\s*"([^"]+)"|^\s*import\s*"([^"]+)"/gm)) {
+      const spec = m[1] ?? m[2];
+      if (spec.startsWith(".")) visit(resolve(dirname(file), spec));
+      else bare.add(spec);
+    }
+  };
+  visit(entry);
+  return bare;
+}
+
+async function main() {
+  console.log('"." reaches no Node builtin');
+  const builtins = new Set(builtinModules.flatMap((b) => [b, `node:${b}`]));
+  const reached = [...staticImports(resolve(DIST, "index.js"))];
+  const nodeOnly = reached.filter((s) => builtins.has(s) || builtins.has(s.split("/")[0]));
+  assert(nodeOnly.length === 0, `dist/index.js imports no builtin (reaches ${nodeOnly.join(", ")})`);
+  const nodeEntry = [...staticImports(resolve(DIST, "node.js"))];
+  assert(nodeEntry.includes("worker_threads"), "the check sees builtins: dist/node.js reaches worker_threads");
+
+  console.log("Reference bot from the bundle");
+  verifyReferenceBotBuild();
+  assert(REFERENCE_BOT_BUILD.build.length === 8, "REFERENCE_BOT_BUILD names a build");
+  const runner = await createGameRunner();
+  try {
+    const bot = createReferenceBot({ depth: 1 });
+    const played = await runner.playMatch(bot, new RandomPlayer("random"), { maxPly: 40 });
+    console.log(`  ${played.moveHistory.length} plies, ${played.reason}, white ${played.moveHistory.filter((m, i) => i % 2 === 0).slice(0, 4).map((m) => m.moveString).join(" ")}`);
+    assert(played.moveHistory.length > 0, `the bot played (${played.moveHistory.length} plies, ${played.reason})`);
+    assert(played.reason !== "player_exception", `no player exception (${played.reason})`);
+    const game = parsePgn(played.pgn);
+    let checked = game !== null;
+    try { if (game) checkGameRecord(game, new QuantumChessQuantumAdapterWasm(await loadQCGameModule())); } catch { checked = false; }
+    assert(checked, "its record passes checkGameRecord");
+  } finally {
+    runner.dispose();
+  }
+
+  console.log("playMatchesInParallel from the bundle");
+  const jobs = [0, 1, 2].map(() => ({ white: "random", black: "random", options: { maxPly: 30 } }));
+  const results = await playMatchesInParallel(jobs, { players: new URL("./parallel-players.mjs", import.meta.url), workers: 2 });
+  assert(results.length === 3 && results.every((r) => r.played && !r.error), `three games, no errors (${results.map((r) => r.error ?? r.played?.reason).join(", ")})`);
+
+  console.log("Bridge on a pipe");
+  const child = spawn(process.execPath, [resolve(DIST, "bridge-main.js")], { stdio: ["pipe", "pipe", "inherit"] });
+  const reply = await new Promise<{ ok: boolean; result: { protocol: number } }>((done, fail) => {
+    let buf = "";
+    child.stdout.on("data", (d: Buffer) => {
+      buf += d.toString();
+      const nl = buf.indexOf("\n");
+      if (nl >= 0) done(JSON.parse(buf.slice(0, nl)));
+    });
+    child.on("error", fail);
+    child.stdin.write(JSON.stringify({ id: 1, op: "hello", args: {} }) + "\n");
+  });
+  child.stdin.end();
+  assert(reply.ok && reply.result.protocol === BRIDGE_PROTOCOL, `hello answers protocol ${BRIDGE_PROTOCOL}`);
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

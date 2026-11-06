@@ -3,7 +3,7 @@
   "version": "0.8.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
-  "description": "Quantum Chess SDK for AI players and research: the rules 1.0 engine, match runner, explorer, PGN 1.0 records and a conformance check against the published reference games",
+  "description": "Quantum Chess SDK for AI research: the Rules 1.0 engine, match runner, explorer, research environment, PGN 1.0 records, a conformance check, a pinned reference bot and a bridge for other languages",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/quantum-native/quantum-chess-sdk.git"
@@ -23,12 +23,20 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./node": {
+      "import": "./dist/node.js",
+      "types": "./dist/node.d.ts"
+    },
     "./reference/*": "./reference/*"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "quantum-chess-sdk-bridge": "dist/bridge-main.js"
+  },
   "files": [
     "dist",
+    "ai",
     "reference",
     "README.md",
     "LICENSE.md"
@@ -36,16 +44,16 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "tsx test/wasm-regression.test.ts && tsx test/full-match-gate.test.ts && tsx test/package.test.ts",
+    "test": "tsx test/wasm-regression.test.ts && tsx test/full-match-gate.test.ts && tsx test/package.test.ts && tsx test/node-entry.test.ts",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
+    "@types/node": "^22.20.5",
     "tsup": "^8.5.1",
     "tsx": "^4.21.0",
     "typescript": "^5.0.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

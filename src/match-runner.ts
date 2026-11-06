@@ -3,6 +3,7 @@ import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
 import { isLegalChoice } from "./move-choice";
+import { exactPassProbability } from "./outcome-odds";
 import type {
   QCMatchConfig,
   QCMatchEvent,
@@ -334,7 +335,14 @@ export class QCMatchRunner {
       // Execute the move
       let result: QCMoveExecutionResult;
       try {
+        // The odds go in the record, read before the move draws its outcome.
+        const passOdds = choice.type === "standard"
+          ? exactPassProbability(engine.getGameData(), engine.getQuantum(), choice)
+          : undefined;
         result = engine.executeMove(choice);
+        if (result.success && result.moveRecord.wasMeasurement && passOdds !== undefined) {
+          result.moveRecord.measurementPassProbability = passOdds;
+        }
       } catch (err) {
         consecutiveErrors++;
         const msg = (err as Error)?.message ?? String(err);

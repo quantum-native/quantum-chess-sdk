@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quantum-chess-sdk"
+version = "0.1.0"
+description = "Quantum Chess (Rules 1.0) environments for AI research, driving the Node Quantum Chess SDK"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Quantum Realm Games LLC" }]
+dependencies = []
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Games/Entertainment :: Board Games",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.21"]
+
+[project.urls]
+Homepage = "https://quantumchess.net"
+Source = "https://github.com/quantum-native/quantum-chess-sdk"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -180,7 +180,7 @@ const explorer = createStackExplorer(
 
 ### Where randomness lives
 
-The SDK has no dice. The engine draws each measurement, and the record keeps the outcome on the move (`.m1` passed, `.m0` failed). Replaying a record forces every recorded outcome, so a game replays to the same position every time. There is no seed to set: a game is reproducible from its record, not from a generator, which is also how it works when the measurements come from quantum hardware.
+The SDK has no dice. The engine draws each measurement, and the record keeps the outcome on the move (`.m1` passed, `.m0` failed). The match also keeps the odds each measurement had (`measurementPassProbability`), which is what you need to tell skill from luck (see [Research](#research)). Replaying a record forces every recorded outcome, so a game replays to the same position every time. There is no seed to set: a game is reproducible from its record, not from a generator, which is also how it works when the measurements come from quantum hardware.
 
 The code that builds a match can fix outcomes with `QCMatchConfig.forcedOutcome` (or `playMatch`'s `forcedOutcome` option), for example to replay a known line. Players never see it.
 
@@ -224,6 +224,97 @@ console.log(SDK_SPEC, mismatches.length === 0 ? "conforms" : mismatches);
 The reference games ship in the package. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within `REFERENCE_PROBABILITY_TOLERANCE`, 1e-9), counters, castling, every legal move, and measured endings. It returns the first difference per game, or an empty list. The same file lets an independent engine check itself against the rules.
 
 When you publish results, cite `SDK_SPEC` (rules version, PGN format, engine SHA-256) along with the package version.
+
+## Research
+
+Everything in this section is for experiments: training, search, rating
+and comparing players. The Node-only parts come from the `./node` entry,
+so the main entry stays safe for browser bundles.
+
+### A step-at-a-time environment
+
+```typescript
+import { QCEnv, encodeObservation, OBSERVATION_SIZE } from "@quantum-native/quantum-chess-sdk";
+
+const env = await QCEnv.create({ maxPly: 300 });
+while (true) {
+  const legal = env.legalActions();                 // Int32Array of action indices
+  const action = legal[Math.floor(Math.random() * legal.length)];
+  const odds = env.chance(action);                  // null, or the exact chance it passes
+  const step = env.step(action);                    // the engine draws the measurement
+  if (step.terminated || step.truncated) break;
+}
+console.log(env.record({ white: "random", black: "random" }));
+env.dispose();
+```
+
+`observe()` returns 21 planes of 64 float32s (`OBSERVATION_PLANES`,
+`OBSERVATION_LABELS`); the action index covers every standard move, split,
+merge and promotion in `ACTION_COUNT` slots, with `encodeAction` and
+`decodeAction` to convert. Both carry a version number
+(`OBSERVATION_VERSION`, `ACTION_VERSION`), so a trained model can say what
+it was trained on. `undo()` takes back any move, a measured ending
+included, and `clone()` copies the environment for search.
+`step(action, { outcome: "m1" })` fixes a measurement's outcome; that is a
+simulator facility, which a game on quantum hardware doesn't have.
+
+A player sees the same information through `view.pairs`: for each pair of
+superposed squares, the joint occupancy (`p00`, `p01`, `p10`, `p11`) and
+the relative phase. That is what the board's rings draw.
+
+### The odds of every measurement
+
+Each measured move in a match's history carries
+`measurementPassProbability`, the exact chance its measurement had before
+it was drawn. `measurementLuck(moves)` sums outcome less odds from White's
+side. Its mean is zero whoever is playing, so it is a control variate:
+`luckAdjustedElo(games, weight)` takes the measurement luck out of a score
+with a weight you fixed beforehand (from `fitLuckWeight` on calibration
+games), keeping the expected score and narrowing its interval.
+`eloFromGames`, `bradleyTerry` and `sprt` are there for the usual
+comparisons.
+
+### Many matches at once
+
+```typescript
+import { playMatchesInParallel } from "@quantum-native/quantum-chess-sdk/node";
+
+const jobs = Array.from({ length: 100 }, (_, i) => ({
+  white: i % 2 ? "mine" : "baseline",
+  black: i % 2 ? "baseline" : "mine",
+  options: { maxPly: 300 },
+}));
+const results = await playMatchesInParallel(jobs, {
+  players: new URL("./players.js", import.meta.url),  // exports createPlayer(spec, color, job)
+  workers: 4,
+});
+```
+
+Each worker thread loads the engine once and plays its jobs in turn. Every
+result carries the game's PGN 1.0 record (`played.pgn`).
+
+### The reference bot
+
+```typescript
+import { createReferenceBot, REFERENCE_BOT_BUILD } from "@quantum-native/quantum-chess-sdk/node";
+
+const bot = createReferenceBot({ depth: 4, seed: 1 });
+// ... play it ...
+bot.dispose();   // it runs its engine in a worker thread; dispose it or the process stays up
+```
+
+The reference bot is one pinned build of aqaqaq, the engine behind the
+app's bots, at full strength with a fixed search depth and a fixed engine
+seed. Given the same game it plays the same moves, so a result against it
+can be reproduced from the game's record. `REFERENCE_BOT_BUILD` names the
+build and the SHA-256 of its files, and the bot refuses to start on any
+other build. The engine binary ships in `ai/`.
+
+### From Python
+
+The `quantum-chess-sdk` Python package drives this package over a pipe
+(`npx quantum-chess-sdk-bridge`, a JSON-lines protocol). It contains no
+engine. See `python/README.md`.
 
 ## Playing Against Your AI
 
@@ -340,7 +431,7 @@ The full rules are published as a technical note, [Quantum Chess rules](https://
 This package is split-licensed; see [LICENSE.md](LICENSE.md).
 
 - **SDK code** (all TypeScript/JavaScript in this package): MIT.
-- **Engine binary** (`dist/wasm/qc-game.wasm`): proprietary, built from closed source, under the Quantum Native Engine License v1.1. You may use it to build, test and run AI players and analysis tools, to enter the official app and sanctioned events, and for personal, educational and research work. Research use explicitly covers publishing your results, data and game records, testing the engine as a black box, and keeping unmodified copies of the package so others can reproduce your work. Powering another game, product or service with it needs a separate license: licensing@quantumnative.io.
+- **Engine binaries** (`dist/wasm/qc-game.wasm`, and the reference bot's `ai/aqaqaq-<build>.wasm`): proprietary, built from closed source, under the Quantum Native Engine License v1.1. You may use them to build, test and run AI players and analysis tools, to enter the official app and sanctioned events, and for personal, educational and research work. Research use explicitly covers publishing your results, data and game records, testing the engine as a black box, and keeping unmodified copies of the package so others can reproduce your work. Powering another game, product or service with it needs a separate license: licensing@quantumnative.io.
 
 ## Trademarks and intended use
 

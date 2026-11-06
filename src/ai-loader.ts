@@ -1,4 +1,5 @@
 import type { QCPlayer } from "./types";
+import { AqaqaqAdapter, type AqaqaqOptions, type EnginePort } from "./adapters/aqaqaq-adapter";
 import { HttpPlayerAdapter } from "./adapters/http-player";
 import { ModuleWorkerPlayer } from "./adapters/module-worker-player";
 import { WorkerPlayerAdapter } from "./adapters/worker-player";
@@ -12,7 +13,8 @@ export type AISource =
   | { type: "module"; url: string; name?: string; runInWorker?: boolean }
   | { type: "http"; url: string; name: string; authToken?: string; timeoutMs?: number }
   | { type: "websocket"; url: string; name: string }
-  | { type: "worker"; url: string; name: string };
+  | { type: "worker"; url: string; name: string }
+  | { type: "aqaqaq"; ai: EnginePort; options?: AqaqaqOptions };
 
 /**
  * Load a custom AI player from the specified source.
@@ -23,6 +25,7 @@ export type AISource =
  * - `http`: Creates an HttpPlayerAdapter that POSTs to the given URL.
  * - `websocket`: Creates a WebSocketPlayerAdapter with persistent connection.
  * - `worker`: Creates a WorkerPlayerAdapter running in a Web Worker.
+ * - `aqaqaq`: Wraps a EnginePort-compatible aqaqaq engine as a QCPlayer.
  */
 export async function loadCustomAI(source: AISource): Promise<QCPlayer> {
   switch (source.type) {
@@ -72,6 +75,12 @@ export async function loadCustomAI(source: AISource): Promise<QCPlayer> {
         workerUrl: source.url,
         name: source.name
       });
+      await adapter.initialize();
+      return adapter;
+    }
+
+    case "aqaqaq": {
+      const adapter = new AqaqaqAdapter(source.ai, source.options);
       await adapter.initialize();
       return adapter;
     }

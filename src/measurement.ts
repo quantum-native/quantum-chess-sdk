@@ -156,3 +156,39 @@ export function measurementCanCollapse(
   const p = measurementPassProbability(gameData, choice);
   return p === undefined || isSuperposed(p);
 }
+
+/** One square of a measurement's condition and the occupation the condition asks of it. */
+export interface MeasurementTerm {
+  square: number;
+  occupied: boolean;
+}
+
+/**
+ * The condition a standard move's measurement asks, as in the rules' Table 1,
+ * one term per square, all of which must hold for the move to pass; null when
+ * the move has no measurement.
+ *
+ *   excluded jump, slide or en passant   n_t = 0
+ *   excluded castle                      E(e1,h1) or E(e1,b1): f1,g1 or c1,d1 empty
+ *   jump capture, pawn capture,
+ *   en passant capture                   n_s = 1
+ *   slide capture                        n_s = 1 and every square between s and t empty
+ */
+export function measurementCondition(gameData: QChessGameData, choice: QCMoveChoice): MeasurementTerm[] | null {
+  if (choice.type !== "standard") return null;
+  const piece = gameData.board.pieces[choice.from];
+  if (!piece || piece === ".") return null;
+  const move = buildStandardMoveFromSquares(choice.from, choice.to, gameData);
+  if (!moveHasMeasurement(move)) return null;
+  if (move.variant === MoveVariant.Excluded) {
+    if (move.type === MoveType.KingSideCastle || move.type === MoveType.QueenSideCastle) {
+      return castleMeasuredSquares(move).map((square) => ({ square, occupied: false }));
+    }
+    return [{ square: move.square2, occupied: false }];
+  }
+  const terms: MeasurementTerm[] = [{ square: move.square1, occupied: true }];
+  if (move.type === MoveType.Slide) {
+    for (const square of squaresBetween(move.square1, move.square2)) terms.push({ square, occupied: false });
+  }
+  return terms;
+}
