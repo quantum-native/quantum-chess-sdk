@@ -292,6 +292,8 @@ The `requestId` ties the response to the request. Include the full `QCMoveChoice
 
 New to Quantum Chess? Learn the rules and strategy at [chess.quantumnative.io](https://chess.quantumnative.io). Join the community on [Discord](https://quantumnative.io/discord).
 
+The full rules are published as a technical note, [Quantum Chess rules](https://doi.org/10.5281/zenodo.24017571), with reference games you can check an engine against. The format for recording a game is published as [Quantum Chess PGN](https://doi.org/10.5281/zenodo.24019397).
+
 ## License
 
 This package is split-licensed; see [LICENSE.md](LICENSE.md).
