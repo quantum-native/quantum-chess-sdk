@@ -1,9 +1,7 @@
 import type {
   QCPlayer,
   QCEngineView,
-  QCExplorer,
   QCMoveChoice,
-  QCClock,
   QCGameResult
 } from "../types";
 

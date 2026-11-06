@@ -8,9 +8,8 @@
 // call sites.
 //
 // The snapshot / record types are opaque (`unknown`) — each
-// implementation chooses its own shape (the legacy adapter returns
-// a structural snapshot, the WASM facade returns a frame ID), and
-// the consumer just passes the value back verbatim on rollback.
+// implementation chooses its own shape (the WASM facade returns a
+// frame ID), and the consumer passes the value back verbatim on rollback.
 
 import type { QChessGameData, QChessMove, QuantumMoveResult } from "../core";
 
@@ -36,7 +35,12 @@ export interface QuantumChessAdapter {
   getExistenceProbability(square: number): number;
   /** Sum of all squares' existence probabilities. Used to detect collapsed states. */
   getTotalProbability(): number;
-  measureSquare(square: number): number;
+  /**
+   * Measure one square, with no projection after it. `requested` (0 or 1)
+   * forces that outcome; -1, the default, draws it. An outcome whose chance
+   * is at or below PROBABILITY_EPSILON gives the other one either way.
+   */
+  measureSquare(square: number, requested?: number): number;
 
   // Undo.
   captureBookkeeping(): unknown;
@@ -55,5 +59,5 @@ export interface QuantumChessAdapter {
   // Visualization (overlays). Implementations may return empty arrays
   // when the underlying state has no superposition to summarize.
   computeEntanglementLinks(gameData: QChessGameData, threshold?: number): EntanglementVisualLink[];
-  computeRelativePhaseLinks(gameData: QChessGameData, epsilon?: number): RelativePhaseVisualLink[];
+  computeRelativePhaseLinks(gameData: QChessGameData): RelativePhaseVisualLink[];
 }

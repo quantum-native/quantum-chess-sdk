@@ -1,10 +1,8 @@
-import { createClassicalStartGameData } from "../core";
 import {
   QuantumChessQuantumAdapterWasm,
   loadQCGameModule,
 } from "../quantum";
-import { QCEngine } from "../engine";
-import { createStackExplorer } from "../stack-explorer";
+import { LazyStackExplorer } from "../stack-explorer";
 import type { QCClock, QCEngineView, QCGameResult, QCMoveRecord, QCPlayer } from "../types";
 import { validatePlayerShape } from "../ai-validation";
 
@@ -30,11 +28,13 @@ function createAdapter(): QuantumChessQuantumAdapterWasm {
   return new QuantumChessQuantumAdapterWasm(cachedModule);
 }
 
-function createExplorer(view: QCEngineView) {
-  const gameAdapter = createAdapter();
-  const engine = new QCEngine(gameAdapter, view.rules);
-  engine.initializeFromPosition(view.gameData.position);
-  return createStackExplorer(engine, createClassicalStartGameData(), createAdapter);
+/**
+ * The AI's explorer at the view's position. Lazy, so an AI that never
+ * touches it costs no replay; the view arrived by postMessage, so its
+ * position is already this worker's own copy.
+ */
+function createExplorer(view: QCEngineView): LazyStackExplorer {
+  return new LazyStackExplorer(view.gameData.position, view.rules, createAdapter);
 }
 
 self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
@@ -65,9 +65,11 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
       const explorer = createExplorer(msg.view);
       try {
         const choice = await player.chooseMove(msg.view, explorer, msg.clock);
-        self.postMessage({ type: "move", choice });
+        // Plain data only, meta included: a stray function or class
+        // instance on the AI's object would make postMessage throw.
+        self.postMessage({ type: "move", choice: JSON.parse(JSON.stringify(choice)) });
       } finally {
-        (explorer as { dispose?: () => void }).dispose?.();
+        explorer.dispose();
       }
       return;
     }

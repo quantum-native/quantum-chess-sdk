@@ -1,4 +1,4 @@
-import { isBlackPiece, type QChessGameData } from "../core";
+import { isBlackPiece, PROBABILITY_EPSILON, type QChessGameData } from "../core";
 
 export interface ProbabilityRingVisual {
   value: number;
@@ -76,7 +76,7 @@ export function createQuantumVisualSnapshot(
   adapter: QuantumVisualAdapter,
   options: QuantumVisualSnapshotOptions = {}
 ): QuantumVisualSnapshot {
-  const epsilon = options.probabilityEpsilon ?? 1.1920929e-7;
+  const epsilon = options.probabilityEpsilon ?? PROBABILITY_EPSILON;
   const whiteRingColor = options.ringColor ?? "#ff20d0";
   const blackRingColor = "#ff6600";
   const ringThickness = options.ringThickness ?? 3;

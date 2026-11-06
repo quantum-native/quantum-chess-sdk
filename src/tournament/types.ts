@@ -1,4 +1,4 @@
-import type { QCPlayer, QCGameResult, QCMoveRecord } from "../types";
+import type { QCPlayer, QCGameResult } from "../types";
 import type { RulesConfig, TimeControlConfig } from "../core";
 
 export interface QCTournamentConfig {

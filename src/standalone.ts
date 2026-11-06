@@ -20,31 +20,7 @@ import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { QCEngine } from "./engine";
 import { createStackExplorer } from "./stack-explorer";
 import { DEFAULT_RULES } from "./rules-presets";
-import type {
-  QCExplorer, QCMoveChoice, QCMoveOption, QCSplitOption, QCMergeOption,
-} from "./types";
-
-/**
- * Convert a legal-move entry from `view.legalMoves` into an apply()-able
- * `QCMoveChoice`. The move *options* carry engine metadata (MoveType,
- * variant, notation); this picks out the fields apply()/executeMove() need.
- *
- *   const move = view.legalMoves.standard[0];
- *   explorer.apply(toMoveChoice(move));
- *
- * For a promotion, set `.promotion` on the result (e.g. `"q"`).
- */
-export function toMoveChoice(
-  option: QCMoveOption | QCSplitOption | QCMergeOption,
-): QCMoveChoice {
-  if ("targetA" in option && "targetB" in option) {
-    return { type: "split", from: option.from, targetA: option.targetA, targetB: option.targetB };
-  }
-  if ("sourceA" in option && "sourceB" in option) {
-    return { type: "merge", sourceA: option.sourceA, sourceB: option.sourceB, to: option.to };
-  }
-  return { type: "standard", from: option.from, to: option.to };
-}
+import type { QCExplorer } from "./types";
 
 /** A position as a QChessPosition, or a position/FEN string to parse. */
 export type PositionInput = string | QChessPosition;

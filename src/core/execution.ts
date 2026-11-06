@@ -5,9 +5,10 @@
  * or network dependencies, making them safe to share between client and server.
  */
 
-import { isWhitePiece, isBlackPiece } from "./board";
+import { isWhitePiece, isBlackPiece, isEmptyProbability, updateFiftyMoveCounter } from "./board";
 import type { RulesConfig } from "./gameMode";
 import { clearCastlingRightsForSquare } from "./rules";
+import { nextRepetitionPositions } from "./repetition";
 import { cloneGameData, createEmptyGameData } from "./state";
 import { MoveType, type QChessGameData, type QChessMove } from "./types";
 import {
@@ -21,37 +22,15 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-/**
- * Minimum probability threshold for piece existence.
- * Matches the C++ engine's FLT_EPSILON used for amplitude pruning.
- */
-export const PROBABILITY_EPSILON = 1.1920929e-7;
-
-/** Fifty-move rule threshold: piece count must change by at least this much to reset. */
-const FIFTY_MOVE_THRESHOLD = 0.9999;
 
 /** Ply limit for the quantum 50-move rule (100 half-moves = 50 full moves). */
 export const FIFTY_MOVE_PLY_LIMIT = 100;
 
 /**
- * Update the quantum fifty-move counter based on the change in total piece count
- * (sum of square probabilities). Resets when the piece count changes by >= 1.0.
- * This matches the C++ QuantumChessEngine implementation.
+ * Whether the quantum fifty-move rule has been reached. The game then ends
+ * with a whole-board measurement (see measuredEnding.ts), not a draw.
  */
-export function updateFiftyMoveCounter(gameData: QChessGameData): { fiftyCount: number; fiftyPieceCount: number } {
-  let pieceCount = 0;
-  for (let i = 0; i < 64; i++) pieceCount += gameData.board.probabilities[i];
-
-  if (Math.abs(pieceCount - gameData.board.fiftyPieceCount) > FIFTY_MOVE_THRESHOLD) {
-    return { fiftyCount: 0, fiftyPieceCount: pieceCount };
-  }
-  return { fiftyCount: gameData.board.fiftyCount + 1, fiftyPieceCount: gameData.board.fiftyPieceCount };
-}
-
-/**
- * Check if the quantum fifty-move rule draw condition is met.
- */
-export function isFiftyMoveDraw(gameData: QChessGameData): boolean {
+export function fiftyMoveRuleReached(gameData: QChessGameData): boolean {
   return gameData.board.fiftyCount >= FIFTY_MOVE_PLY_LIMIT;
 }
 
@@ -90,7 +69,7 @@ export function promotedOrSourcePiece(sourcePiece: string, move: QChessMove): st
 
 export function prunePiecesByProbabilities(gameData: QChessGameData): void {
   for (let sq = 0; sq < 64; sq++) {
-    if (gameData.board.probabilities[sq] <= PROBABILITY_EPSILON) {
+    if (isEmptyProbability(gameData.board.probabilities[sq])) {
       gameData.board.pieces[sq] = ".";
     }
   }
@@ -100,7 +79,7 @@ export function remapPieceSymbol(gameData: QChessGameData, piece: string, extraS
   if (piece === ".") return;
   for (const sq of extraSquares) {
     if (sq >= 0 && sq < 64) {
-      gameData.board.pieces[sq] = gameData.board.probabilities[sq] > PROBABILITY_EPSILON ? piece : ".";
+      gameData.board.pieces[sq] = !isEmptyProbability(gameData.board.probabilities[sq]) ? piece : ".";
     }
   }
 }
@@ -109,7 +88,9 @@ export function remapPieceSymbol(gameData: QChessGameData, piece: string, extraS
 // Classical shadow move (updates board pieces after quantum move)
 // ---------------------------------------------------------------------------
 
-export function applyClassicalShadowMove(gameData: QChessGameData, move: QChessMove): QChessGameData {
+// Only correct on a board whose probabilities were just read from the
+// simulator: en passant's captured square is settled by that probability.
+function applyClassicalShadowMove(gameData: QChessGameData, move: QChessMove): QChessGameData {
   const next = cloneGameData(gameData);
   const sourcePiece = pieceForMoveSource(gameData, move);
   const movedPiece = promotedOrSourcePiece(sourcePiece, move);
@@ -135,53 +116,53 @@ export function applyClassicalShadowMove(gameData: QChessGameData, move: QChessM
   if (sourcePiece === ".") return next;
 
   const clear = (sq: number) => { if (sq >= 0 && sq < 64) next.board.pieces[sq] = "."; };
+  // En passant's third square holds the captured pawn, not the mover, so it
+  // is left for the simulator's probability to settle below.
+  const moverSquare3 = move.type === MoveType.PawnEnPassant ? -1 : move.square3;
   clear(move.square1);
   clear(move.square2);
-  clear(move.square3);
+  clear(moverSquare3);
 
   switch (move.type) {
     case MoveType.Jump:
     case MoveType.Slide:
     case MoveType.PawnCapture:
-      if (gameData.board.probabilities[move.square1] > PROBABILITY_EPSILON) next.board.pieces[move.square1] = movedPiece;
-      if (gameData.board.probabilities[move.square2] > PROBABILITY_EPSILON) next.board.pieces[move.square2] = movedPiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1])) next.board.pieces[move.square1] = movedPiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square2])) next.board.pieces[move.square2] = movedPiece;
       break;
 
     case MoveType.PawnEnPassant: {
-      // Clear the captured pawn (one rank behind the target)
-      const epForward = isWhitePiece(sourcePiece) ? 8 : -8;
-      const capturedSquare = move.square2 - epForward;
-      if (capturedSquare >= 0 && capturedSquare < 64) {
-        next.board.pieces[capturedSquare] = ".";
-        next.board.probabilities[capturedSquare] = 0;
-      }
-      if (gameData.board.probabilities[move.square1] > PROBABILITY_EPSILON) next.board.pieces[move.square1] = movedPiece;
-      if (gameData.board.probabilities[move.square2] > PROBABILITY_EPSILON) next.board.pieces[move.square2] = movedPiece;
+      // The captured pawn keeps its label: the simulator's probability on
+      // its square says whether it is gone (prunePiecesByProbabilities
+      // clears it then) or, when the capturing pawn was only partly there,
+      // still on the board in the branches where the capture did not happen.
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1])) next.board.pieces[move.square1] = movedPiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square2])) next.board.pieces[move.square2] = movedPiece;
       break;
     }
 
     case MoveType.SplitJump:
     case MoveType.SplitSlide:
-      if (gameData.board.probabilities[move.square1] > PROBABILITY_EPSILON) next.board.pieces[move.square1] = sourcePiece;
-      if (gameData.board.probabilities[move.square2] > PROBABILITY_EPSILON) next.board.pieces[move.square2] = sourcePiece;
-      if (move.square3 >= 0 && gameData.board.probabilities[move.square3] > PROBABILITY_EPSILON) next.board.pieces[move.square3] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1])) next.board.pieces[move.square1] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square2])) next.board.pieces[move.square2] = sourcePiece;
+      if (move.square3 >= 0 && !isEmptyProbability(gameData.board.probabilities[move.square3])) next.board.pieces[move.square3] = sourcePiece;
       break;
 
     case MoveType.MergeJump:
     case MoveType.MergeSlide:
-      if (gameData.board.probabilities[move.square1] > PROBABILITY_EPSILON) next.board.pieces[move.square1] = sourcePiece;
-      if (gameData.board.probabilities[move.square2] > PROBABILITY_EPSILON) next.board.pieces[move.square2] = sourcePiece;
-      if (move.square3 >= 0 && gameData.board.probabilities[move.square3] > PROBABILITY_EPSILON) next.board.pieces[move.square3] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1])) next.board.pieces[move.square1] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square2])) next.board.pieces[move.square2] = sourcePiece;
+      if (move.square3 >= 0 && !isEmptyProbability(gameData.board.probabilities[move.square3])) next.board.pieces[move.square3] = sourcePiece;
       break;
 
     case MoveType.KingSideCastle: {
       const rook = isWhitePiece(sourcePiece) ? "R" : "r";
       clear(move.square1 + 3);
       clear(move.square1 + 1);
-      if (gameData.board.probabilities[move.square1] > PROBABILITY_EPSILON) next.board.pieces[move.square1] = sourcePiece;
-      if (gameData.board.probabilities[move.square2] > PROBABILITY_EPSILON) next.board.pieces[move.square2] = sourcePiece;
-      if (gameData.board.probabilities[move.square1 + 3] > PROBABILITY_EPSILON) next.board.pieces[move.square1 + 3] = rook;
-      if (gameData.board.probabilities[move.square1 + 1] > PROBABILITY_EPSILON) next.board.pieces[move.square1 + 1] = rook;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1])) next.board.pieces[move.square1] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square2])) next.board.pieces[move.square2] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1 + 3])) next.board.pieces[move.square1 + 3] = rook;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1 + 1])) next.board.pieces[move.square1 + 1] = rook;
       break;
     }
 
@@ -189,10 +170,10 @@ export function applyClassicalShadowMove(gameData: QChessGameData, move: QChessM
       const rook = isWhitePiece(sourcePiece) ? "R" : "r";
       clear(move.square1 - 4);
       clear(move.square1 - 1);
-      if (gameData.board.probabilities[move.square1] > PROBABILITY_EPSILON) next.board.pieces[move.square1] = sourcePiece;
-      if (gameData.board.probabilities[move.square2] > PROBABILITY_EPSILON) next.board.pieces[move.square2] = sourcePiece;
-      if (gameData.board.probabilities[move.square1 - 4] > PROBABILITY_EPSILON) next.board.pieces[move.square1 - 4] = rook;
-      if (gameData.board.probabilities[move.square1 - 1] > PROBABILITY_EPSILON) next.board.pieces[move.square1 - 1] = rook;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1])) next.board.pieces[move.square1] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square2])) next.board.pieces[move.square2] = sourcePiece;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1 - 4])) next.board.pieces[move.square1 - 4] = rook;
+      if (!isEmptyProbability(gameData.board.probabilities[move.square1 - 1])) next.board.pieces[move.square1 - 1] = rook;
       break;
     }
   }
@@ -202,6 +183,69 @@ export function applyClassicalShadowMove(gameData: QChessGameData, move: QChessM
   next.board.fiftyCount = fifty.fiftyCount;
   next.board.fiftyPieceCount = fifty.fiftyPieceCount;
 
+  return next;
+}
+
+/** The one simulator read the board update needs. */
+export interface ExistenceProbabilitySource {
+  getExistenceProbability(square: number): number;
+}
+
+/**
+ * The board after the simulator has run `move`: every square's probability
+ * read back from `simulator`, the shadow pieces moved, and symbols whose
+ * probability collapsed to zero cleared. `applied` is the simulator's verdict;
+ * false means a measurement blocked the move, so the turn passes and nothing
+ * moves. Pure: `gameData` is not touched, and the history is left for the
+ * caller to append.
+ *
+ * Probabilities are synced BEFORE the shadow move because
+ * updateFiftyMoveCounter reads their total; syncing after would reset the
+ * counter a ply late on a capture.
+ */
+export function boardAfterQuantumMove(
+  gameData: QChessGameData,
+  move: QChessMove,
+  applied: boolean,
+  simulator: ExistenceProbabilitySource
+): QChessGameData {
+  const synced = cloneGameData(gameData);
+  for (let sq = 0; sq < 64; sq++) {
+    synced.board.probabilities[sq] = simulator.getExistenceProbability(sq);
+  }
+  const sourcePiece = pieceForMoveSource(gameData, move);
+
+  if (!applied) {
+    synced.board.ply += 1;
+    synced.board.enPassantSquare = -1;
+    const fifty = updateFiftyMoveCounter(synced);
+    synced.board.fiftyCount = fifty.fiftyCount;
+    synced.board.fiftyPieceCount = fifty.fiftyPieceCount;
+    remapPieceSymbol(synced, sourcePiece, [move.square1]);
+    if (move.square2 >= 0) {
+      remapPieceSymbol(synced, gameData.board.pieces[move.square2], [move.square2]);
+    }
+    prunePiecesByProbabilities(synced);
+    synced.board.repetitionPositions = nextRepetitionPositions(gameData.board, synced.board, move, false);
+    return synced;
+  }
+
+  const next = applyClassicalShadowMove(synced, move);
+  if (move.promotionPiece) {
+    remapPieceSymbol(next, promotedOrSourcePiece(sourcePiece, move), [move.square2]);
+    remapPieceSymbol(next, sourcePiece, [move.square1]);
+    if (move.square3 >= 0) remapPieceSymbol(next, sourcePiece, [move.square3]);
+  } else {
+    // A letterless promotion leaves the pawn on its last rank. New moves
+    // cannot be letterless (isLegalStandardMove), but stored games from
+    // before that rule replay through here, and live play showed every
+    // client, the relay and the server this pawn. Replay keeps it.
+    const squares = [move.square1, move.square2];
+    if (move.square3 >= 0 && move.type !== MoveType.PawnEnPassant) squares.push(move.square3);
+    remapPieceSymbol(next, sourcePiece, squares);
+  }
+  prunePiecesByProbabilities(next);
+  next.board.repetitionPositions = nextRepetitionPositions(gameData.board, next.board, move, true);
   return next;
 }
 
@@ -215,7 +259,7 @@ export function detectKingCapture(
   let whiteKingAlive = false;
   let blackKingAlive = false;
   for (let sq = 0; sq < 64; sq++) {
-    if (gameData.board.probabilities[sq] <= PROBABILITY_EPSILON) continue;
+    if (isEmptyProbability(gameData.board.probabilities[sq])) continue;
     if (gameData.board.pieces[sq] === "K") whiteKingAlive = true;
     if (gameData.board.pieces[sq] === "k") blackKingAlive = true;
   }
@@ -267,7 +311,7 @@ export function relocateSandboxPiece(
 // ---------------------------------------------------------------------------
 
 export function isCurrentTurnPiece(piece: string, ply: number, probability: number): boolean {
-  if (piece === "." || probability <= PROBABILITY_EPSILON) return false;
+  if (piece === "." || isEmptyProbability(probability)) return false;
   return ply % 2 === 0 ? isWhitePiece(piece) : isBlackPiece(piece);
 }
 

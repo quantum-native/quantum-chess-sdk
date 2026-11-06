@@ -10,9 +10,9 @@
  *   console.log(result.winner);
  */
 
-import { createClassicalStartGameData, CLASSICAL_START_FEN, type RulesConfig } from "./core";
+import { CLASSICAL_START_FEN, type RulesConfig } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
-import { QCMatchRunner, type QCMatchEventHandler } from "./match-runner";
+import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
 import { DEFAULT_RULES, CLASSICAL_RULES } from "./rules-presets";
 import type {
   QCPlayer,
@@ -34,8 +34,14 @@ export interface PlayMatchOptions {
   startingFen?: string;
   /** Move history to replay before starting (for resuming games). */
   history?: string[];
-  /** Maximum ply before declaring a draw. Default 500. */
+  /** Plies the match plays before it declares a draw. Default 500. */
   maxPly?: number;
+  /**
+   * Measurement outcomes the caller fixes, for a run that replays outcomes
+   * it already knows, such as a seeded self-play run (QCMatchConfig.forcedOutcome).
+   * The players cannot set this; without it every outcome is drawn.
+   */
+  forcedOutcome?: QCMatchConfig["forcedOutcome"];
   /** Time control (optional). */
   timeControl?: { initialSeconds: number; incrementSeconds: number; maxSeconds: number };
   /** Delay between moves in ms (for watching AI vs AI). Default 0. */
@@ -109,9 +115,10 @@ export async function createGameRunner(): Promise<GameRunner> {
         white,
         black,
         rules,
-        maxPly: options.maxPly,
+        maxPly: options.maxPly ?? BOT_MATCH_MAX_PLY,
         moveDelayMs: options.moveDelayMs,
         timeControl: options.timeControl,
+        forcedOutcome: options.forcedOutcome,
         startingPosition: options.startingFen || options.history
           ? {
               startingFen: options.startingFen ?? CLASSICAL_START_FEN,

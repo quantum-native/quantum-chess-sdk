@@ -32,20 +32,16 @@ export interface RulesConfig {
   quantumEnabled: boolean;
   allowSplit: boolean;
   allowMerge: boolean;
-  /** Moves may carry a pi/2-increment phase rotation (`.p<k>` suffix). */
+  /** Moves may carry a phase rotation (`.p<k>`, k degrees); quarter turns only unless phaseAnyAngle. */
   allowPhaseRotation: boolean;
-  /** Universal QC: the phase rider takes any angle (`.a<millidegrees>`), not just quarter turns. */
+  /** Universal QC: the phase rider takes any whole degree, not just quarter turns. */
   phaseAnyAngle?: boolean;
   /**
-   * Universal QC: a split or merge may set its strength (`.s<n>`), the fraction
-   * of the iSwap between the source and the first target (or the first source
-   * and the target, for a merge).
+   * Universal QC: a split or merge may set its strength (`.s<n>`), the share
+   * n/100 a split sends to the first target. A merge at the same share
+   * undoes that split.
    */
   allowSplitStrength?: boolean;
-  allowMeasurementAnnotations: boolean;
-  allowCastling: boolean;
-  allowEnPassant: boolean;
-  allowPromotion: boolean;
   objective: ObjectiveType;
 }
 
@@ -83,10 +79,6 @@ const BASE_RULES: RulesConfig = {
   allowSplit: true,
   allowMerge: true,
   allowPhaseRotation: false,
-  allowMeasurementAnnotations: true,
-  allowCastling: true,
-  allowEnPassant: true,
-  allowPromotion: true,
   objective: "checkmate"
 };
 
@@ -174,7 +166,9 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
     rules: { ...BASE_RULES },
     matchmaking: "none",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 900, incrementSeconds: 0, maxSeconds: 900 }
+    // 10+5, the default live clock. qc-core cannot import it; the source is
+    // DEFAULT_LIVE_TIME_CONTROL in convex/utils/matchmakingTimeControls.ts.
+    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
   },
   vs_ai: {
     modeId: "vs_ai",
@@ -186,7 +180,8 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
     rules: { ...BASE_RULES },
     matchmaking: "none",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 900, incrementSeconds: 0, maxSeconds: 900 }
+    // Same 10+5 default as local above.
+    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
   },
   ai_vs_ai: {
     modeId: "ai_vs_ai",

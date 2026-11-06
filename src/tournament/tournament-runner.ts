@@ -1,6 +1,5 @@
-import type { QuantumChessAdapter } from "../quantum";
-import { QCMatchRunner } from "../match-runner";
-import type { QuantumAdapterFactory } from "../explorer";
+import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "../match-runner";
+import type { QuantumAdapterFactory } from "../stack-explorer";
 import { computeStandings } from "./standings";
 import { roundRobinPairings, swissPairing, swissRoundCount } from "./pairings";
 import type {
@@ -8,7 +7,6 @@ import type {
   QCTournamentResult,
   QCTournamentMatchResult,
   QCTournamentEvent,
-  QCStanding
 } from "./types";
 
 export type QCTournamentEventHandler = (event: QCTournamentEvent) => void;
@@ -38,10 +36,6 @@ export class QCTournamentRunner {
     onEvent?: QCTournamentEventHandler
   ): Promise<QCTournamentResult> {
     const { config } = this;
-    const playerNames = config.players.map((p) => p.name);
-    const allMatches: QCTournamentMatchResult[] = [];
-    const gamesPerMatch = config.gamesPerMatch ?? 2;
-
     if (config.format === "round_robin") {
       return this.runRoundRobin(adapterFactory, onEvent);
     } else if (config.format === "swiss") {
@@ -170,7 +164,7 @@ export class QCTournamentRunner {
         black,
         rules: config.rules,
         timeControl: config.timeControl,
-        maxPly: config.maxPly ?? 500
+        maxPly: config.maxPly ?? BOT_MATCH_MAX_PLY
       });
 
       const quantum = adapterFactory();

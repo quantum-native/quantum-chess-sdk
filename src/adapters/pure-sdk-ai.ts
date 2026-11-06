@@ -9,6 +9,8 @@ import type {
   QCLegalMoveSet
 } from "../types";
 import { zobristHash } from "../zobrist";
+import { isSuperposed } from "../measurement";
+import { PROBABILITY_EPSILON } from "../core";
 
 // ---------------------------------------------------------------------------
 // Transposition Table (classical positions only)
@@ -198,6 +200,11 @@ export class PureSDKAdapter implements QCPlayer {
   private readonly tt = new TranspositionTable();
   private searchDeadline = 0;
   private nodesSearched = 0;
+  /**
+   * Set once any check sees the deadline pass, and never cleared within a
+   * search: a subtree cut short anywhere makes its whole iteration partial.
+   */
+  private timeUp = false;
 
   // Killer moves: indexed by depth, stores up to 2 move keys per depth
   private killerMoves: Array<[number, number]> = [];
@@ -265,6 +272,7 @@ export class PureSDKAdapter implements QCPlayer {
       : this.opts.maxTimeMs;
     this.searchDeadline = Date.now() + timeLimit;
     this.nodesSearched = 0;
+    this.timeUp = false;
     this._branchingNodes = [0];
     this._branchingMoves = [0];
 
@@ -279,15 +287,16 @@ export class PureSDKAdapter implements QCPlayer {
     // Iterative deepening: search depth 1, 2, ... up to maxDepth
     // Each iteration refines move ordering for the next
     const candidates = this.orderMoves(legalMoves, view, 0);
+    // Played only if not even depth 1 completes.
     let bestChoice = candidates[0].choice;
-    let bestScore = -Infinity;
+    let bestScore: number | null = null;
     const timePerDepth: number[] = [];
     let completedDepth = 0;
     let oomAborted = false;
     const searchStart = Date.now();
 
     for (let depth = 1; depth <= this.opts.maxDepth; depth++) {
-      if (this.isTimeUp()) break;
+      if (this.deadlinePassed()) break;
       await this.yieldToMainThread();
       const depthStart = Date.now();
 
@@ -298,7 +307,7 @@ export class PureSDKAdapter implements QCPlayer {
       let depthAborted = false;
 
       for (const { choice, move } of candidates) {
-        if (this.isTimeUp()) break;
+        if (this.deadlinePassed()) break;
         await this.yieldToMainThread();
 
         try {
@@ -323,8 +332,9 @@ export class PureSDKAdapter implements QCPlayer {
       timePerDepth.push(Date.now() - depthStart);
       if (depthAborted) break;
 
-      // Only update best if we completed this depth (not interrupted)
-      if (!this.isTimeUp()) {
+      // Only update best if we completed this depth: no check anywhere in
+      // it saw the deadline, so no subtree was cut short.
+      if (!this.timeUp) {
         bestChoice = iterBestChoice;
         bestScore = iterBestScore;
         completedDepth = depth;
@@ -359,7 +369,14 @@ export class PureSDKAdapter implements QCPlayer {
     this._branchingNodes = null;
     this._branchingMoves = null;
 
-    return bestChoice;
+    // iterBestScore is the mover's point of view; meta wants white's.
+    const scoreCp = bestScore === null || !Number.isFinite(bestScore)
+      ? undefined
+      : Math.round(isWhite ? bestScore : -bestScore);
+    return {
+      ...bestChoice,
+      meta: { source: "pure_sdk", depth: completedDepth, ...(scoreCp !== undefined ? { scoreCp } : {}) }
+    };
   }
 
   onGameOver(_result: QCGameResult): void {}
@@ -388,20 +405,20 @@ export class PureSDKAdapter implements QCPlayer {
   ): number {
     const hasUndo = typeof explorer.undo === "function";
 
-    if (move?.willMeasure) {
+    if (move?.outcomeUncertain) {
       // Expectimax: branch on both measurement outcomes (sequential for do/undo)
       const pass = explorer.apply(choice, { forceMeasurement: "pass" });
       const p = pass.measurementPassProbability ?? 0.5;
       const passScore = pass.success
         ? this.negamax(pass.explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
         : this.staticEval(pass.explorer);
-      if (hasUndo && pass.explorer === explorer) explorer.undo();
+      if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
       const fail = explorer.apply(choice, { forceMeasurement: "fail" });
       const failScore = fail.success
         ? this.negamax(fail.explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
         : this.staticEval(fail.explorer);
-      if (hasUndo && fail.explorer === explorer) explorer.undo();
+      if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
       const expected = p * passScore + (1 - p) * failScore;
       return isWhiteRoot ? expected : -expected;
@@ -411,7 +428,7 @@ export class PureSDKAdapter implements QCPlayer {
     if (!result.success) return -99999;
 
     const score = this.negamax(result.explorer, remainingDepth, alpha, beta, !isWhiteRoot);
-    if (hasUndo && result.explorer === explorer) explorer.undo();
+    if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
     return isWhiteRoot ? score : -score;
   }
 
@@ -513,33 +530,32 @@ export class PureSDKAdapter implements QCPlayer {
     if (maximizing) {
       let best = -Infinity;
       for (let mi = 0; mi < candidates.length; mi++) {
-        const { choice, willMeasure, priority } = candidates[mi];
+        const { choice, outcomeUncertain, priority } = candidates[mi];
         if (this.isTimeUp()) break;
 
         // LMR: late quiet moves (not captures/killers/promotions, index > 3)
         // get searched at reduced depth first. If they beat alpha, re-search at full depth.
         const isQuiet = priority <= 100; // 100 = max quiet priority (100% prob piece)
-        const isCapture = priority >= 10000;
 
         // Futility pruning: skip quiet moves at depth 1 when position is hopeless
-        if (futilityPrune && isQuiet && !willMeasure) continue;
+        if (futilityPrune && isQuiet && !outcomeUncertain) continue;
 
         // LMR: reduce quiet moves after the first 2. More aggressive at higher depth.
-        const useReduction = isQuiet && mi > 1 && depth >= 2 && !willMeasure;
+        const useReduction = isQuiet && mi > 1 && depth >= 2 && !outcomeUncertain;
         const reduction = useReduction ? (depth >= 4 ? 2 : 1) : 0;
         const searchDepth = depth - 1 - reduction;
 
         let score: number;
 
-        if (willMeasure) {
+        if (outcomeUncertain) {
           const pass = explorer.apply(choice, { forceMeasurement: "pass" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.negamax(pass.explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(pass.explorer);
-          if (hasUndo && pass.explorer === explorer) explorer.undo();
+          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
           const fail = explorer.apply(choice, { forceMeasurement: "fail" });
           const fs = fail.success ? this.negamax(fail.explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(fail.explorer);
-          if (hasUndo && fail.explorer === explorer) explorer.undo();
+          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
@@ -547,7 +563,7 @@ export class PureSDKAdapter implements QCPlayer {
           score = result.success
             ? this.negamax(result.explorer, searchDepth, alpha, beta, false, ply + 1)
             : -99999;
-          if (hasUndo && result.explorer === explorer) explorer.undo();
+          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
 
           // LMR re-search: if reduced search found something promising, search at full depth
           if (useReduction && score > alpha && result.success) {
@@ -555,14 +571,14 @@ export class PureSDKAdapter implements QCPlayer {
             score = result2.success
               ? this.negamax(result2.explorer, depth - 1, alpha, beta, false, ply + 1)
               : -99999;
-            if (hasUndo && result2.explorer === explorer) explorer.undo();
+            if (hasUndo && result2.success && result2.explorer === explorer) explorer.undo();
           }
         }
 
         if (score > best) { best = score; ttBestMove = this.choiceKey(choice); }
         alpha = Math.max(alpha, score);
         if (alpha >= beta) {
-          if (!willMeasure && depth < this.killerMoves.length) {
+          if (!outcomeUncertain && depth < this.killerMoves.length) {
             const key = this.choiceKey(choice);
             const killers = this.killerMoves[depth];
             if (killers[0] !== key) { killers[1] = killers[0]; killers[0] = key; }
@@ -579,30 +595,30 @@ export class PureSDKAdapter implements QCPlayer {
     } else {
       let best = Infinity;
       for (let mi = 0; mi < candidates.length; mi++) {
-        const { choice, willMeasure, priority } = candidates[mi];
+        const { choice, outcomeUncertain, priority } = candidates[mi];
         if (this.isTimeUp()) break;
 
         const isQuiet = priority <= 100;
 
         // Futility pruning: skip quiet moves at depth 1 when position is hopeless
-        if (futilityPrune && isQuiet && !willMeasure) continue;
+        if (futilityPrune && isQuiet && !outcomeUncertain) continue;
 
         // LMR: reduce quiet moves after the first 2. More aggressive at higher depth.
-        const useReduction = isQuiet && mi > 1 && depth >= 2 && !willMeasure;
+        const useReduction = isQuiet && mi > 1 && depth >= 2 && !outcomeUncertain;
         const reduction = useReduction ? (depth >= 4 ? 2 : 1) : 0;
         const searchDepth = depth - 1 - reduction;
 
         let score: number;
 
-        if (willMeasure) {
+        if (outcomeUncertain) {
           const pass = explorer.apply(choice, { forceMeasurement: "pass" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.negamax(pass.explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(pass.explorer);
-          if (hasUndo && pass.explorer === explorer) explorer.undo();
+          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
           const fail = explorer.apply(choice, { forceMeasurement: "fail" });
           const fs = fail.success ? this.negamax(fail.explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(fail.explorer);
-          if (hasUndo && fail.explorer === explorer) explorer.undo();
+          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
@@ -610,21 +626,21 @@ export class PureSDKAdapter implements QCPlayer {
           score = result.success
             ? this.negamax(result.explorer, searchDepth, alpha, beta, true, ply + 1)
             : 99999;
-          if (hasUndo && result.explorer === explorer) explorer.undo();
+          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
 
           if (useReduction && score < beta && result.success) {
             const result2 = explorer.apply(choice);
             score = result2.success
               ? this.negamax(result2.explorer, depth - 1, alpha, beta, true, ply + 1)
               : 99999;
-            if (hasUndo && result2.explorer === explorer) explorer.undo();
+            if (hasUndo && result2.success && result2.explorer === explorer) explorer.undo();
           }
         }
 
         if (score < best) { best = score; ttBestMove = this.choiceKey(choice); }
         beta = Math.min(beta, score);
         if (alpha >= beta) {
-          if (!willMeasure && depth < this.killerMoves.length) {
+          if (!outcomeUncertain && depth < this.killerMoves.length) {
             const key = this.choiceKey(choice);
             const killers = this.killerMoves[depth];
             if (killers[0] !== key) { killers[1] = killers[0]; killers[0] = key; }
@@ -675,14 +691,14 @@ export class PureSDKAdapter implements QCPlayer {
 
     // Get captures only (variant === 3 means capture)
     const moves = explorer.view.legalMoves;
-    const captures: Array<{ choice: QCMoveChoice; willMeasure: boolean; victimVal: number }> = [];
+    const captures: Array<{ choice: QCMoveChoice; outcomeUncertain: boolean; victimVal: number }> = [];
     for (const m of moves.standard) {
       if (m.variant !== 3) continue;
       const victim = explorer.view.gameData.board.pieces[m.to];
       const victimVal = ABS_PIECE_VAL[victim] ?? 0;
       captures.push({
-        choice: { type: "standard", from: m.from, to: m.to },
-        willMeasure: m.willMeasure ?? false,
+        choice: standardChoice(m),
+        outcomeUncertain: m.outcomeUncertain,
         victimVal,
       });
     }
@@ -693,48 +709,48 @@ export class PureSDKAdapter implements QCPlayer {
     const hasUndo = typeof explorer.undo === "function";
 
     if (maximizing) {
-      for (const { choice, willMeasure } of captures) {
+      for (const { choice, outcomeUncertain } of captures) {
         if (this.isTimeUp()) break;
         let score: number;
-        if (willMeasure) {
+        if (outcomeUncertain) {
           const pass = explorer.apply(choice, { forceMeasurement: "pass" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.quiesce(pass.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
-          if (hasUndo && pass.explorer === explorer) explorer.undo();
+          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
           const fail = explorer.apply(choice, { forceMeasurement: "fail" });
           const fs = fail.success ? this.quiesce(fail.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
-          if (hasUndo && fail.explorer === explorer) explorer.undo();
+          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
           const result = explorer.apply(choice);
           score = result.success ? this.quiesce(result.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
-          if (hasUndo && result.explorer === explorer) explorer.undo();
+          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
         }
         if (score > alpha) alpha = score;
         if (alpha >= beta) break;
       }
       return alpha;
     } else {
-      for (const { choice, willMeasure } of captures) {
+      for (const { choice, outcomeUncertain } of captures) {
         if (this.isTimeUp()) break;
         let score: number;
-        if (willMeasure) {
+        if (outcomeUncertain) {
           const pass = explorer.apply(choice, { forceMeasurement: "pass" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.quiesce(pass.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
-          if (hasUndo && pass.explorer === explorer) explorer.undo();
+          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
           const fail = explorer.apply(choice, { forceMeasurement: "fail" });
           const fs = fail.success ? this.quiesce(fail.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
-          if (hasUndo && fail.explorer === explorer) explorer.undo();
+          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
           const result = explorer.apply(choice);
           score = result.success ? this.quiesce(result.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
-          if (hasUndo && result.explorer === explorer) explorer.undo();
+          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
         }
         if (score < beta) beta = score;
         if (alpha >= beta) break;
@@ -772,7 +788,7 @@ export class PureSDKAdapter implements QCPlayer {
     for (let sq = 0; sq < 64; sq++) {
       const piece = gameData.board.pieces[sq];
       const prob = gameData.board.probabilities[sq];
-      if (piece === "." || prob <= 1e-6) continue;
+      if (piece === "." || prob <= PROBABILITY_EPSILON) continue;
 
       const isWhite = piece === piece.toUpperCase();
       const sign = isWhite ? 1 : -1;
@@ -859,7 +875,7 @@ export class PureSDKAdapter implements QCPlayer {
 
     // Standard moves
     for (const m of legalMoves.standard) {
-      const choice: QCMoveChoice = { type: "standard", from: m.from, to: m.to };
+      const choice = standardChoice(m);
       let priority = 0;
       const srcProb = probs[m.from];
 
@@ -927,14 +943,14 @@ export class PureSDKAdapter implements QCPlayer {
     view: QCEngineView,
     depth: number,
     ply: number = 0
-  ): Array<{ choice: QCMoveChoice; willMeasure: boolean; priority: number }> {
-    const result: Array<{ choice: QCMoveChoice; willMeasure: boolean; priority: number }> = [];
+  ): Array<{ choice: QCMoveChoice; outcomeUncertain: boolean; priority: number }> {
+    const result: Array<{ choice: QCMoveChoice; outcomeUncertain: boolean; priority: number }> = [];
     const probs = view.gameData.board.probabilities;
 
     const killers = depth < this.killerMoves.length ? this.killerMoves[depth] : [-1, -1];
 
     for (const m of moves.standard) {
-      const choice: QCMoveChoice = { type: "standard", from: m.from, to: m.to };
+      const choice = standardChoice(m);
       let priority = 0;
       const srcProb = probs[m.from];
 
@@ -961,7 +977,7 @@ export class PureSDKAdapter implements QCPlayer {
         priority = Math.round(srcProb * 100);
       }
 
-      result.push({ choice, willMeasure: m.willMeasure, priority });
+      result.push({ choice, outcomeUncertain: m.outcomeUncertain, priority });
     }
 
     // Include splits and merges only at ply < quantumSearchPly
@@ -970,14 +986,14 @@ export class PureSDKAdapter implements QCPlayer {
         const srcProb = probs[m.from];
         result.push({
           choice: { type: "split", from: m.from, targetA: m.targetA, targetB: m.targetB },
-          willMeasure: false,
+          outcomeUncertain: false,
           priority: Math.round(500 * srcProb)
         });
       }
       for (const m of moves.merges) {
         result.push({
           choice: { type: "merge", sourceA: m.sourceA, sourceB: m.sourceB, to: m.to },
-          willMeasure: false,
+          outcomeUncertain: false,
           priority: 400
         });
       }
@@ -991,19 +1007,26 @@ export class PureSDKAdapter implements QCPlayer {
   // Helpers
   // ---------------------------------------------------------------------------
 
-  /** Check if all probabilities are 0 or 1 (no quantum superposition). */
+  /** Whether no square is superposed: every square exactly 0 or 1. */
   private isClassicalPosition(probs: readonly number[]): boolean {
     for (let i = 0; i < 64; i++) {
-      const p = probs[i];
-      if (p > 0.001 && p < 0.999) return false;
+      if (isSuperposed(probs[i])) return false;
     }
     return true;
   }
 
+  /** Inside the tree: reads the clock every 64 nodes to keep Date.now() cheap. */
   private isTimeUp(): boolean {
-    // Check every 64 nodes to avoid Date.now() overhead
+    if (this.timeUp) return true;
     if (this.nodesSearched % 64 !== 0) return false;
-    return Date.now() >= this.searchDeadline;
+    if (Date.now() >= this.searchDeadline) this.timeUp = true;
+    return this.timeUp;
+  }
+
+  /** At the root: reads the clock every time. */
+  private deadlinePassed(): boolean {
+    if (!this.timeUp && Date.now() >= this.searchDeadline) this.timeUp = true;
+    return this.timeUp;
   }
 
   private fallbackMove(view: QCEngineView): QCMoveChoice {
@@ -1015,14 +1038,21 @@ export class PureSDKAdapter implements QCPlayer {
         const bVal = ABS_PIECE_VAL[view.gameData.board.pieces[b.to]] ?? 0;
         return bVal > aVal ? b : a;
       });
-      return { type: "standard", from: best.from, to: best.to };
+      return { ...standardChoice(best), meta: { source: "pure_sdk", reason: "no_explorer", depth: 0 } };
     }
 
     const all: QCMoveChoice[] = [
-      ...view.legalMoves.standard.map((m): QCMoveChoice => ({ type: "standard", from: m.from, to: m.to })),
+      ...view.legalMoves.standard.map(standardChoice),
       ...(this.classicalOnly ? [] : view.legalMoves.splits.map((m): QCMoveChoice => ({ type: "split", from: m.from, targetA: m.targetA, targetB: m.targetB }))),
       ...(this.classicalOnly ? [] : view.legalMoves.merges.map((m): QCMoveChoice => ({ type: "merge", sourceA: m.sourceA, sourceB: m.sourceB, to: m.to })))
     ];
-    return all[Math.floor(Math.random() * all.length)];
+    return { ...all[Math.floor(Math.random() * all.length)], meta: { source: "pure_sdk", reason: "no_explorer", depth: 0 } };
   }
+}
+
+/** The choice for a standard move; a promoting pawn names its first piece. */
+function standardChoice(m: QCMoveOption): QCMoveChoice {
+  return m.promotionChoices?.length
+    ? { type: "standard", from: m.from, to: m.to, promotion: m.promotionChoices[0] }
+    : { type: "standard", from: m.from, to: m.to };
 }

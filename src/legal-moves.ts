@@ -1,25 +1,23 @@
 import {
-  getLegalTargets,
   getSplitTargets,
   getMergeTargets,
   indexToSquareName,
   parseMoveString,
   buildStandardMoveFromSquares,
   isCurrentTurnPiece,
-  getPieceColor,
+  isEmptyProbability,
+  isSquareEmpty,
   MoveType,
-  MoveVariant,
   type QChessGameData,
   type LegalTargetOptions
 } from "./core";
 import { fastLegalTargets } from "./attacks";
+import { measurementOutcomeUncertain, moveHasMeasurement } from "./measurement";
 import type { QCLegalMoveSet, QCMoveOption, QCSplitOption, QCMergeOption } from "./types";
 
-const EPSILON = 1e-6;
-
 /**
- * Build the complete set of legal moves for the current side to move.
- * Wraps qc-core's getLegalTargets/getSplitTargets/getMergeTargets.
+ * Build the complete set of legal moves for the current side to move: every
+ * distinct move once. Wraps qc-core's getLegalTargets/getSplitTargets/getMergeTargets.
  */
 export function buildLegalMoveSet(
   gameData: QChessGameData,
@@ -37,18 +35,24 @@ export function buildLegalMoveSet(
   };
 }
 
+/** A square that holds a piece of the side the options let move. */
+function isMovableSource(gameData: QChessGameData, square: number, options?: LegalTargetOptions): boolean {
+  const { pieces, probabilities, ply } = gameData.board;
+  const piece = pieces[square];
+  if (piece === "." || isEmptyProbability(probabilities[square])) return false;
+  return !!options?.ignoreTurnOrder || isCurrentTurnPiece(piece, ply, probabilities[square]);
+}
+
 function buildStandardMoves(
   gameData: QChessGameData,
   options?: LegalTargetOptions
 ): QCMoveOption[] {
   const moves: QCMoveOption[] = [];
-  const { pieces, probabilities, ply, enPassantSquare, castleFlags } = gameData.board;
+  const { pieces, probabilities, enPassantSquare, castleFlags } = gameData.board;
 
   for (let source = 0; source < 64; source++) {
+    if (!isMovableSource(gameData, source, options)) continue;
     const piece = pieces[source];
-    if (piece === "." || probabilities[source] <= EPSILON) continue;
-    if (!options?.ignoreTurnOrder && !isCurrentTurnPiece(piece, ply, probabilities[source])) continue;
-
     const isWhite = piece >= "A" && piece <= "Z";
 
     // Use precomputed attack tables for fast target generation
@@ -58,24 +62,14 @@ function buildStandardMoves(
 
     for (const target of targets) {
       const parsed = buildStandardMoveFromSquares(source, target, gameData);
-      const sourceProbability = probabilities[source];
-      const targetProbability = probabilities[target];
-      const moveMayMeasure =
-        parsed.variant === MoveVariant.Excluded ||
-        parsed.variant === MoveVariant.Capture;
-      const willMeasure =
-        moveMayMeasure &&
-        (
-          sourceProbability > EPSILON && sourceProbability < 1 - EPSILON ||
-          targetProbability > EPSILON && targetProbability < 1 - EPSILON
-        );
 
       const move: QCMoveOption = {
         from: source,
         to: target,
         type: parsed.type,
         variant: parsed.variant,
-        willMeasure,
+        measures: moveHasMeasurement(parsed),
+        outcomeUncertain: measurementOutcomeUncertain(gameData, parsed),
         piece,
         notation: `${indexToSquareName(source)}-${indexToSquareName(target)}`
       };
@@ -95,41 +89,47 @@ function buildStandardMoves(
   return moves;
 }
 
+/**
+ * Every split, in both target orders where they differ. The share goes to the
+ * first target, so with a target already holding amplitude b1^a3c3 and
+ * b1^c3a3 are different moves. With both targets empty the standard split's
+ * two orders are the same move (Table 1 at share 0.5), and it is listed once.
+ */
 function buildSplitMoves(
   gameData: QChessGameData,
   options?: LegalTargetOptions
 ): QCSplitOption[] {
   const splits: QCSplitOption[] = [];
 
+  const push = (source: number, piece: string, targetA: number, targetB: number) => {
+    const notation = `${indexToSquareName(source)}^${indexToSquareName(targetA)}${indexToSquareName(targetB)}`;
+    const parsed = parseMoveString(notation, gameData);
+    if (!parsed) return;
+    splits.push({
+      from: source,
+      targetA,
+      targetB,
+      type: parsed.type as MoveType.SplitJump | MoveType.SplitSlide,
+      piece,
+      notation
+    });
+  };
+
   for (let source = 0; source < 64; source++) {
     const piece = gameData.board.pieces[source];
-    if (piece === "." || gameData.board.probabilities[source] <= EPSILON) continue;
     // Pawns can't split
     if (piece.toLowerCase() === "p") continue;
-    if (!options?.ignoreTurnOrder && !isCurrentTurnPiece(piece, gameData.board.ply, gameData.board.probabilities[source])) continue;
+    if (!isMovableSource(gameData, source, options)) continue;
 
     const targets = getSplitTargets(gameData, source, options);
     if (targets.length < 2) continue;
 
-    // Generate all pairs of split targets
     for (let i = 0; i < targets.length; i++) {
       for (let j = i + 1; j < targets.length; j++) {
-        const srcName = indexToSquareName(source);
-        const t1Name = indexToSquareName(targets[i]);
-        const t2Name = indexToSquareName(targets[j]);
-        const notation = `${srcName}^${t1Name}${t2Name}`;
-
-        const parsed = parseMoveString(notation, gameData);
-        if (!parsed) continue;
-
-        splits.push({
-          from: source,
-          targetA: targets[i],
-          targetB: targets[j],
-          type: parsed.type as MoveType.SplitJump | MoveType.SplitSlide,
-          piece,
-          notation
-        });
+        push(source, piece, targets[i], targets[j]);
+        if (!isSquareEmpty(gameData, targets[i]) || !isSquareEmpty(gameData, targets[j])) {
+          push(source, piece, targets[j], targets[i]);
+        }
       }
     }
   }
@@ -137,20 +137,26 @@ function buildSplitMoves(
   return splits;
 }
 
+/**
+ * Every merge, in both source orders. a3c3^b1 inverts the split b1^a3c3 and
+ * c3a3^b1 inverts b1^c3a3; the probabilities alone cannot tell when the two
+ * leave the same position, so both are always listed.
+ */
 function buildMergeMoves(
   gameData: QChessGameData,
   options?: LegalTargetOptions
 ): QCMergeOption[] {
   const merges: QCMergeOption[] = [];
 
-  // Find all pairs of same-piece squares with fractional probability (in superposition)
+  // Group the mover's occupied squares by piece. getMergeTargets decides
+  // which pairs may merge: any two of one non-pawn type, except two that
+  // are both fully present.
   const pieceSources = new Map<string, number[]>();
 
   for (let sq = 0; sq < 64; sq++) {
     const piece = gameData.board.pieces[sq];
-    if (piece === "." || piece.toLowerCase() === "p") continue;
-    if (gameData.board.probabilities[sq] <= EPSILON) continue;
-    if (!options?.ignoreTurnOrder && !isCurrentTurnPiece(piece, gameData.board.ply, gameData.board.probabilities[sq])) continue;
+    if (piece.toLowerCase() === "p") continue;
+    if (!isMovableSource(gameData, sq, options)) continue;
 
     const existing = pieceSources.get(piece);
     if (existing) {
@@ -160,29 +166,28 @@ function buildMergeMoves(
     }
   }
 
+  const push = (piece: string, sourceA: number, sourceB: number, target: number) => {
+    const notation = `${indexToSquareName(sourceA)}${indexToSquareName(sourceB)}^${indexToSquareName(target)}`;
+    const parsed = parseMoveString(notation, gameData);
+    if (!parsed) return;
+    merges.push({
+      sourceA,
+      sourceB,
+      to: target,
+      type: parsed.type as MoveType.MergeJump | MoveType.MergeSlide,
+      piece,
+      notation
+    });
+  };
+
   for (const [piece, sources] of pieceSources) {
     if (sources.length < 2) continue;
 
     for (let i = 0; i < sources.length; i++) {
       for (let j = i + 1; j < sources.length; j++) {
-        const targets = getMergeTargets(gameData, sources[i], sources[j], options);
-        for (const target of targets) {
-          const s1Name = indexToSquareName(sources[i]);
-          const s2Name = indexToSquareName(sources[j]);
-          const tName = indexToSquareName(target);
-          const notation = `${s1Name}${s2Name}^${tName}`;
-
-          const parsed = parseMoveString(notation, gameData);
-          if (!parsed) continue;
-
-          merges.push({
-            sourceA: sources[i],
-            sourceB: sources[j],
-            to: target,
-            type: parsed.type as MoveType.MergeJump | MoveType.MergeSlide,
-            piece,
-            notation
-          });
+        for (const target of getMergeTargets(gameData, sources[i], sources[j], options)) {
+          push(piece, sources[i], sources[j], target);
+          push(piece, sources[j], sources[i], target);
         }
       }
     }

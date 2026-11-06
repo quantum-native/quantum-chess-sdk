@@ -10,18 +10,67 @@
 
 import {
   buildStandardMoveFromSquares,
+  isEmptyProbability,
+  isFullProbability,
   MoveType,
   MoveVariant,
   type QChessGameData,
+  type QChessMove,
 } from "./core";
 
 import type { QCMoveChoice } from "./types";
 
-const PROBABILITY_EPSILON = 1e-6;
-
-/** Strictly between empty and present, i.e. carrying amplitude to collapse. */
+/** Neither empty nor full by the rules' tests, i.e. carrying amplitude to collapse. */
 export function isSuperposed(p: number): boolean {
-  return p > PROBABILITY_EPSILON && p < 1 - PROBABILITY_EPSILON;
+  return !isEmptyProbability(p) && !isFullProbability(p);
+}
+
+/**
+ * Whether a standard move has a measurement in the rules' Table 1: every
+ * capture (jump, slide, pawn capture, en passant onto an enemy label) and
+ * every excluded move (excluded jump or slide, en passant or castle). The
+ * engine records `.m1` or `.m0` on each of these, even when the outcome was
+ * certain. Basic moves, splits and merges have none.
+ */
+export function moveHasMeasurement(move: Pick<QChessMove, "variant">): boolean {
+  return move.variant === MoveVariant.Capture || move.variant === MoveVariant.Excluded;
+}
+
+/**
+ * The squares an excluded castle measures empty: E(e1,h1) is f1 and g1, and
+ * E(e1,b1) is c1 and d1. The queenside b1 is a control, not measured.
+ */
+function castleMeasuredSquares(move: QChessMove): number[] {
+  const king = move.square1;
+  return squaresBetween(king, move.type === MoveType.KingSideCastle ? king + 3 : king - 3);
+}
+
+/**
+ * Whether a standard move's Table 1 measurement can go either way, read off
+ * the board before the move. False for a move with no measurement.
+ *
+ *   excluded jump, slide or en passant   M[n_t=0]          the target
+ *   excluded castle                      M[E(e1,h1)] etc.  f1,g1 or c1,d1
+ *   jump capture, pawn capture,
+ *   en passant capture                   M[n_s=1]          the source
+ *   slide capture                        M[n_s=1 ∧ E(s,t)] the source or the path
+ *
+ * A square that is neither empty nor full makes the outcome uncertain. For
+ * the conditions over several squares this can only overstate: entangled
+ * squares may make a joint condition certain, and then the search forces an
+ * outcome that cannot happen, which the engine answers by drawing the other.
+ */
+export function measurementOutcomeUncertain(gameData: QChessGameData, move: QChessMove): boolean {
+  if (!moveHasMeasurement(move)) return false;
+  const probs = gameData.board.probabilities;  const superposed = (sq: number) => isSuperposed(probs[sq] ?? 0);
+  if (move.variant === MoveVariant.Excluded) {
+    if (move.type === MoveType.KingSideCastle || move.type === MoveType.QueenSideCastle) {
+      return castleMeasuredSquares(move).some(superposed);
+    }
+    return superposed(move.square2);
+  }
+  if (superposed(move.square1)) return true;
+  return move.type === MoveType.Slide && squaresBetween(move.square1, move.square2).some(superposed);
 }
 
 /** Squares strictly between two squares on a shared rank, file, or diagonal. */
@@ -92,15 +141,13 @@ export function measurementPassProbability(
 }
 
 /**
- * Whether a move's measurement can destroy amplitude, and so whether undoing
- * it needs a replay rather than a gate reversal.
- *
- * A measurement whose outcome was already certain collapses nothing — the
- * engine still reports `measured`, but the state is unchanged by it and
- * reversing the recorded gates restores it exactly. Only an uncertain
- * outcome destroys information. An unknown probability counts as uncertain:
- * replaying needlessly costs time, skipping a needed replay costs
- * correctness.
+ * Whether a move's measurement can change the position: true unless its
+ * outcome is already certain. A certain measurement still reports
+ * `measured`, but it collapses nothing. The projection the engine runs after
+ * every move only touches squares within PROBABILITY_EPSILON of empty or
+ * full, whose measurement changes the position by at most that much, so it
+ * is not a collapse this has to predict. An unknown probability counts as
+ * uncertain.
  */
 export function measurementCanCollapse(
   gameData: QChessGameData,

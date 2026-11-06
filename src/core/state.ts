@@ -1,3 +1,5 @@
+import { indexToSquareName, isEmptyProbability, isFullProbability, squareNameToIndex, totalPieceCount } from "./board";
+import { repetitionKey } from "./repetition";
 import { BOARD_SQUARES, type QChessGameData, type QChessBoardState, type QChessPosition } from "./types";
 
 const STARTING_RANKS = "RNBQKBNRPPPPPPPP................................pppppppprnbqkbnr";
@@ -6,7 +8,7 @@ const STARTING_RANKS = "RNBQKBNRPPPPPPPP................................pppppppp
 export const CLASSICAL_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function createEmptyGameData(): QChessGameData {
-  return {
+  const data: QChessGameData = {
     position: {
       startingFen: "8/8/8/8/8/8/8/8 w - - 0 1",
       history: []
@@ -18,14 +20,17 @@ export function createEmptyGameData(): QChessGameData {
       fiftyCount: 0,
       fiftyPieceCount: 0,
       castleFlags: 0,
-      enPassantSquare: -1
+      enPassantSquare: -1,
+      repetitionPositions: []
     }
   };
+  data.board.repetitionPositions = [repetitionKey(data.board)];
+  return data;
 }
 
 export function createClassicalStartGameData(): QChessGameData {
   const pieces = STARTING_RANKS.split("");
-  return {
+  const data: QChessGameData = {
     position: {
       startingFen: CLASSICAL_START_FEN,
       history: []
@@ -37,9 +42,12 @@ export function createClassicalStartGameData(): QChessGameData {
       fiftyCount: 0,
       fiftyPieceCount: 32,
       castleFlags: 15,
-      enPassantSquare: -1
+      enPassantSquare: -1,
+      repetitionPositions: []
     }
   };
+  data.board.repetitionPositions = [repetitionKey(data.board)];
+  return data;
 }
 
 export function cloneGameData(gameData: QChessGameData): QChessGameData {
@@ -47,7 +55,11 @@ export function cloneGameData(gameData: QChessGameData): QChessGameData {
     position: {
       startingFen: gameData.position.startingFen,
       ...(gameData.position.setupMoves ? { setupMoves: [...gameData.position.setupMoves] } : {}),
-      history: [...gameData.position.history]
+      history: [...gameData.position.history],
+      ...(gameData.position.endingMeasurement
+        ? { endingMeasurement: gameData.position.endingMeasurement.map((m) => ({ ...m })) }
+        : {}),
+      ...(gameData.position.rulesVersion !== undefined ? { rulesVersion: gameData.position.rulesVersion } : {})
     },
     board: {
       pieces: [...gameData.board.pieces],
@@ -56,7 +68,8 @@ export function cloneGameData(gameData: QChessGameData): QChessGameData {
       fiftyCount: gameData.board.fiftyCount,
       fiftyPieceCount: gameData.board.fiftyPieceCount,
       castleFlags: gameData.board.castleFlags,
-      enPassantSquare: gameData.board.enPassantSquare
+      enPassantSquare: gameData.board.enPassantSquare,
+      repetitionPositions: [...gameData.board.repetitionPositions]
     }
   };
 }
@@ -64,11 +77,40 @@ export function cloneGameData(gameData: QChessGameData): QChessGameData {
 const FEN_PIECE_CHARS = "KQRBNPkqrbnp";
 
 /**
- * Convert a classical board state to a FEN string.
- * ONLY valid for positions where all pieces have probability 0 or 1 (no quantum state).
- * Use this for: sandbox editing phase, PGN starting position headers.
+ * The FEN of a classical board: every square empty or certain.
+ *
+ * Throws on a quantum board. A FEN has no way to say "half a knight", so
+ * writing one for a superposed piece would record it as fully present and
+ * lose the position (see "Position Representation" in CLAUDE.md). A quantum
+ * position is its starting FEN plus moves: use gameDataToPositionString.
+ * For a picture of a quantum board that nothing will replay, call
+ * lossyBoardSnapshotFen and say so at the call site.
  */
 export function classicalBoardToFen(board: QChessBoardState): string {
+  for (let sq = 0; sq < BOARD_SQUARES; sq++) {
+    const p = board.probabilities[sq];
+    if (!isEmptyProbability(p) && !isFullProbability(p)) {
+      throw new Error(
+        `classicalBoardToFen: ${indexToSquareName(sq)} holds probability ${p}. ` +
+        "A quantum position is its starting FEN plus moves; use gameDataToPositionString, " +
+        "or lossyBoardSnapshotFen for a display-only picture."
+      );
+    }
+  }
+  return boardFen(board);
+}
+
+/**
+ * A FEN-shaped picture of any board, quantum or not. LOSSY: every piece the
+ * board shows is written as present, so both halves of a split knight appear
+ * as two knights. Only for display fallbacks that nothing replays; never a
+ * position to start a game or engine from.
+ */
+export function lossyBoardSnapshotFen(board: QChessBoardState): string {
+  return boardFen(board);
+}
+
+function boardFen(board: QChessBoardState): string {
   const rows: string[] = [];
   for (let rank = 7; rank >= 0; rank--) {
     let row = "";
@@ -107,6 +149,25 @@ export function classicalBoardToFen(board: QChessBoardState): string {
   const fullmove = Math.floor(board.ply / 2) + 1;
 
   return `${rows.join("/")} ${activeColor} ${castling} ${ep} ${halfmove} ${fullmove}`;
+}
+
+/**
+ * One key per position for caches and change detection: equal keys when
+ * two positions agree on every field a replay reads (the starting FEN, the
+ * setup and game moves, the ending measurement's outcomes and the rules
+ * version), different keys otherwise. It is not a position string, and
+ * nothing parses it. The mapped type makes a new QChessPosition field a
+ * compile error here until the key covers it.
+ */
+export function positionIdentity(position: QChessPosition): string {
+  const fields: { [K in keyof Required<QChessPosition>]: string } = {
+    startingFen: position.startingFen,
+    setupMoves: (position.setupMoves ?? []).join(" "),
+    history: position.history.join(" "),
+    endingMeasurement: (position.endingMeasurement ?? []).map((m) => `${m.square}:${m.outcome}`).join(" "),
+    rulesVersion: position.rulesVersion ?? "",
+  };
+  return JSON.stringify(fields);
 }
 
 /**
@@ -167,6 +228,30 @@ export function parsePositionString(str: string): QChessPosition | null {
   return { startingFen, ...(setupMoves ? { setupMoves } : {}), history };
 }
 
+/**
+ * A FEN's en passant field as a square, -1 for "-", or null when it names a
+ * square no two-square advance could have passed (rules 1.0, En passant).
+ * The side not to move made the advance, so the square is on the third rank
+ * with Black to move or the sixth with White to move. It is empty, that
+ * side's pawn stands on the square in front of it, and the square the pawn
+ * started from is empty. Any other field is refused, not dropped: a starting
+ * position that names an impossible en passant square is not a position.
+ */
+function fenEnPassantSquare(field: string, activeColor: string, pieces: readonly string[]): number | null {
+  if (field === "-") return -1;
+  if (!/^[a-h][1-8]$/.test(field)) return null;
+  const square = squareNameToIndex(field);
+  const rank = Math.floor(square / 8);
+  const whiteAdvanced = activeColor === "b";
+  if (rank !== (whiteAdvanced ? 2 : 5)) return null;
+  const forward = whiteAdvanced ? 8 : -8;
+  return pieces[square] === "."
+    && pieces[square + forward] === (whiteAdvanced ? "P" : "p")
+    && pieces[square - forward] === "."
+    ? square
+    : null;
+}
+
 export function fenToGameData(fen: string): QChessGameData | null {
   const parts = fen.trim().split(/\s+/);
   if (parts.length < 1) return null;
@@ -205,24 +290,16 @@ export function fenToGameData(fen: string): QChessGameData | null {
   if (castling.includes("k")) castleFlags |= 4;
   if (castling.includes("q")) castleFlags |= 8;
 
-  let enPassantSquare = -1;
-  const ep = parts[3] ?? "-";
-  if (ep !== "-" && ep.length === 2) {
-    const epFile = ep.charCodeAt(0) - 97;
-    const epRank = Number(ep[1]) - 1;
-    if (epFile >= 0 && epFile < 8 && epRank >= 0 && epRank < 8) {
-      enPassantSquare = epRank * 8 + epFile;
-    }
-  }
+  const enPassantSquare = fenEnPassantSquare(parts[3] ?? "-", activeColor, pieces);
+  if (enPassantSquare === null) return null;
 
   const fiftyCount = Number(parts[4]) || 0;
   const fullmove = Number(parts[5]) || 1;
   const computedPly = (fullmove - 1) * 2 + (activeColor === "b" ? 1 : 0);
 
-  let fiftyPieceCount = 0;
-  for (let i = 0; i < BOARD_SQUARES; i++) fiftyPieceCount += probabilities[i];
+  const fiftyPieceCount = totalPieceCount(probabilities);
 
-  return {
+  const data: QChessGameData = {
     position: {
       startingFen: fen.trim(),
       history: []
@@ -234,7 +311,10 @@ export function fenToGameData(fen: string): QChessGameData | null {
       fiftyCount,
       fiftyPieceCount,
       castleFlags,
-      enPassantSquare
+      enPassantSquare,
+      repetitionPositions: []
     }
   };
+  data.board.repetitionPositions = [repetitionKey(data.board)];
+  return data;
 }

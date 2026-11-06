@@ -1,0 +1,113 @@
+#!/usr/bin/env npx tsx
+/**
+ * The built package, as a user installs it: dist/ and reference/.
+ *
+ * - SDK_SPEC names the engine binary in dist/wasm by its SHA-256, and the
+ *   rules paper's reference games were exported on that same build.
+ * - Every reference game replays position by position (checkReferenceGames).
+ * - A finished match writes a PGN 1.0 record that reads back, passes the
+ *   record check, and replays to the board the match ended on.
+ *
+ * Run after `npm run build`.
+ */
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+
+import {
+  QCEngine, QCMatchRunner, QuantumChessQuantumAdapterWasm, RandomPlayer, DEFAULT_RULES, SDK_SPEC,
+  checkGameRecord, checkReferenceGames, loadQCGameModule, matchRecordPgn, parsePgn, pgnPosition,
+  type ReferenceGamesFile,
+} from "../dist/index.js";
+
+/** Names of a wasm module's custom sections (id 0). */
+function customSections(bytes: Uint8Array): string[] {
+  const names: string[] = [];
+  let i = 8;
+  const leb = () => {
+    let result = 0, shift = 0, b: number;
+    do { b = bytes[i++]; result |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+    return result >>> 0;
+  };
+  while (i < bytes.length) {
+    const id = bytes[i++];
+    const size = leb();
+    const end = i + size;
+    if (id === 0) {
+      const len = leb();
+      names.push(new TextDecoder().decode(bytes.subarray(i, i + len)));
+    }
+    i = end;
+  }
+  return names;
+}
+
+function listFiles(dir: URL): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile())
+    .map((d) => `${d.parentPath}/${d.name}`);
+}
+
+let passed = 0, failed = 0;
+function assert(cond: boolean, msg: string) {
+  if (cond) { passed++; } else { failed++; console.log("  FAIL: " + msg); }
+}
+
+async function main() {
+  const mod = await loadQCGameModule();
+  const newQuantum = () => new QuantumChessQuantumAdapterWasm(mod);
+
+  console.log("SDK_SPEC names the shipped engine");
+  const wasmSha = createHash("sha256").update(readFileSync(new URL("../dist/wasm/qc-game.wasm", import.meta.url))).digest("hex");
+  assert(SDK_SPEC.engineSha256 === wasmSha, `SDK_SPEC.engineSha256 ${SDK_SPEC.engineSha256.slice(0, 8)} is the dist engine ${wasmSha.slice(0, 8)}`);
+
+  console.log("Engine binary carries no debug information");
+  const wasm = readFileSync(new URL("../dist/wasm/qc-game.wasm", import.meta.url));
+  const custom = customSections(wasm);
+  for (const banned of ["name", "sourceMappingURL", "external_debug_info"]) {
+    assert(!custom.includes(banned), `no "${banned}" section in qc-game.wasm (has: ${custom.join(", ") || "none"})`);
+  }
+  assert(!custom.some((n) => n.startsWith(".debug")), "no DWARF sections in qc-game.wasm");
+  const shipped = listFiles(new URL("../dist/", import.meta.url));
+  const leaks = shipped.filter((f) => /\.(map|symbols|dwp)$/.test(f));
+  assert(leaks.length === 0, `no source maps or symbol files in dist (${leaks.join(", ")})`);
+
+  const refDir = new URL("../reference/", import.meta.url);
+  const files = readdirSync(refDir).filter((f: string) => f.endsWith("-reference-games.json"));
+  assert(files.includes(`qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`), `reference games for rules ${SDK_SPEC.rulesVersion} ship`);
+  const file: ReferenceGamesFile = JSON.parse(readFileSync(new URL(`qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`, refDir), "utf8"));
+
+  console.log(`Rules ${file.rulesVersion} reference games (${file.games.length})`);
+  assert(file.engineSha256 === wasmSha, "the reference games were exported on this engine build");
+  const misses = checkReferenceGames(file, newQuantum);
+  for (const m of misses) console.log(`  ${m.game} @${m.position} ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
+  assert(misses.length === 0, "every reference game replays exactly");
+
+  console.log("Match record round trip");
+  for (let k = 0; k < 3; k++) {
+    const config = { white: new RandomPlayer("White"), black: new RandomPlayer("Black"), rules: DEFAULT_RULES, maxPly: 60 };
+    const seen: { board: { pieces: string[]; probabilities: number[] } | null } = { board: null };
+    const quantum = newQuantum();
+    const result = await new QCMatchRunner(config).run(quantum, (e) => {
+      if (e.type === "move") seen.board = e.gameData.board;
+    }, newQuantum);
+    quantum.dispose();
+    const game = parsePgn(matchRecordPgn(config, result));
+    assert(game !== null && game.headers.QCRules === SDK_SPEC.rulesVersion, "record reads back with its QCRules tag");
+    let checked = true;
+    try { checkGameRecord(game!, newQuantum()); } catch { checked = false; }
+    assert(checked, "record passes checkGameRecord");
+    const replay = newQuantum();
+    const engine = new QCEngine(replay, DEFAULT_RULES);
+    engine.initializeFromPosition({ ...pgnPosition(game!)!, rulesVersion: SDK_SPEC.rulesVersion });
+    const b = engine.getGameData().board;
+    replay.dispose();
+    const same = b.pieces.join("") === seen.board!.pieces.join("")
+      && b.probabilities.every((p, i) => Math.abs(p - seen.board!.probabilities[i]) < 1e-9);
+    assert(same, `record ${k + 1} replays to the final board`);
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

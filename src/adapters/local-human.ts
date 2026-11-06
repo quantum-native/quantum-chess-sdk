@@ -8,6 +8,7 @@ import type {
   QCMoveRecord,
   QCLegalMoveSet
 } from "../types";
+import { isLegalChoice } from "../move-choice";
 
 /**
  * Callback interface for the board UI to receive move-related events.
@@ -37,6 +38,8 @@ export class LocalHumanPlayer implements QCPlayer {
   private boardUI: LocalHumanBoardUI | null = null;
   /** Queued premove to auto-submit when chooseMove is called. */
   private queuedPremove: QCMoveChoice | null = null;
+  /** The legal moves of the turn being waited on; null between turns. */
+  private turnLegalMoves: QCLegalMoveSet | null = null;
 
   constructor(name: string) {
     this.name = name;
@@ -59,7 +62,7 @@ export class LocalHumanPlayer implements QCPlayer {
     this.queuedPremove = null;
     if (premove) {
       // Validate that the premove is still legal in the current position
-      if (this.isPremoveLegal(premove, view.legalMoves)) {
+      if (isLegalChoice(premove, view.legalMoves)) {
         this.boardUI?.onTurnEnd();
         return premove;
       }
@@ -67,6 +70,7 @@ export class LocalHumanPlayer implements QCPlayer {
       this.boardUI?.onPremoveInvalid?.();
     }
 
+    this.turnLegalMoves = view.legalMoves;
     return new Promise<QCMoveChoice>((resolve) => {
       this.pendingResolve = resolve;
     });
@@ -80,6 +84,7 @@ export class LocalHumanPlayer implements QCPlayer {
     if (!this.pendingResolve) return;
     const resolve = this.pendingResolve;
     this.pendingResolve = null;
+    this.turnLegalMoves = null;
     this.boardUI?.onTurnEnd();
     resolve(choice);
   }
@@ -87,6 +92,11 @@ export class LocalHumanPlayer implements QCPlayer {
   /** Whether a move is currently expected (it's this player's turn). */
   isAwaitingMove(): boolean {
     return this.pendingResolve !== null;
+  }
+
+  /** The legal moves of the turn being waited on, or null between turns. */
+  awaitedLegalMoves(): QCLegalMoveSet | null {
+    return this.pendingResolve ? this.turnLegalMoves : null;
   }
 
   /** Queue a premove to auto-submit when it becomes this player's turn. */
@@ -104,32 +114,19 @@ export class LocalHumanPlayer implements QCPlayer {
     return this.queuedPremove !== null;
   }
 
-  /** Check if a premove choice matches any legal move in the current position. */
-  private isPremoveLegal(choice: QCMoveChoice, legalMoves: QCLegalMoveSet): boolean {
-    if (choice.type === "standard") {
-      return legalMoves.standard.some(m => m.from === choice.from && m.to === choice.to);
-    }
-    if (choice.type === "split") {
-      return legalMoves.splits.some(m => m.from === choice.from && m.targetA === choice.targetA && m.targetB === choice.targetB);
-    }
-    if (choice.type === "merge") {
-      return legalMoves.merges.some(m => m.sourceA === choice.sourceA && m.sourceB === choice.sourceB && m.to === choice.to);
-    }
-    return false;
-  }
-
   /** Cancel any pending move (e.g. game aborted). */
   cancelPendingMove(): void {
     this.pendingResolve = null;
+    this.turnLegalMoves = null;
     this.queuedPremove = null;
     this.boardUI?.onTurnEnd();
   }
 
-  onOpponentMove(move: QCMoveRecord, view: QCEngineView): void {
+  onOpponentMove(_move: QCMoveRecord, _view: QCEngineView): void {
     // Board UI will be updated by the match runner event handler
   }
 
-  onGameOver(result: QCGameResult): void {
+  onGameOver(_result: QCGameResult): void {
     this.cancelPendingMove();
   }
 

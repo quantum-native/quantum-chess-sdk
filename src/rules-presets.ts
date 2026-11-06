@@ -1,19 +1,15 @@
 import type { RulesConfig } from "./core";
 
 /**
- * Standard quantum chess rules: superposition, split/merge, castling, en
- * passant, promotion, checkmate objective. Spread and override fields to
- * customize:  `{ ...DEFAULT_RULES, allowCastling: false }`.
+ * Standard quantum chess rules: superposition, split/merge, checkmate
+ * objective. Castling, en passant and promotion are always on. Spread and
+ * override fields to customize:  `{ ...DEFAULT_RULES, allowMerge: false }`.
  */
 export const DEFAULT_RULES: RulesConfig = {
   quantumEnabled: true,
   allowSplit: true,
   allowMerge: true,
   allowPhaseRotation: false,
-  allowMeasurementAnnotations: true,
-  allowCastling: true,
-  allowEnPassant: true,
-  allowPromotion: true,
   objective: "checkmate",
 };
 

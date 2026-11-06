@@ -13,14 +13,15 @@
  */
 
 import {
-  cloneGameData,
   detectKingCapture,
+  isEmptyProbability,
+  isFullProbability,
   type QChessGameData,
+  type QChessPosition,
   type RulesConfig,
 } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
-import { buildLegalMoveSet } from "./legal-moves";
 import { measurementPassProbability } from "./measurement";
 import type {
   QCExplorer,
@@ -29,8 +30,7 @@ import type {
   QCMoveChoice,
   QCPositionEval,
   QCSample,
-  QCLegalMoveSet,
-  QCMoveOption
+  QCLegalMoveSet
 } from "./types";
 
 export type QuantumAdapterFactory = () => QuantumChessAdapter;
@@ -61,8 +61,8 @@ export class StackExplorer implements QCExplorer {
   private readonly engine: QCEngine;
   private readonly rules: RulesConfig;
   private readonly adapterFactory: QuantumAdapterFactory;
-  /** Dispose callback to destroy the isolated simulation when done. */
-  private readonly _dispose: (() => void) | null;
+  /** Destroys this explorer's isolated simulation. */
+  private readonly _dispose: () => void;
   readonly depth: number;
 
   private undoStack: UndoEntry[] = [];
@@ -72,19 +72,19 @@ export class StackExplorer implements QCExplorer {
     engine: QCEngine,
     rules: RulesConfig,
     adapterFactory: QuantumAdapterFactory,
-    depth: number = 0,
-    dispose?: () => void
+    depth: number,
+    dispose: () => void
   ) {
     this.engine = engine;
     this.rules = rules;
     this.adapterFactory = adapterFactory;
     this.depth = depth;
-    this._dispose = dispose ?? null;
+    this._dispose = dispose;
   }
 
   /** Destroy the search simulation. Call after chooseMove returns. */
   dispose(): void {
-    this._dispose?.();
+    this._dispose();
   }
 
   /** How many applied moves are still undoable. One per `success: true` apply(). */
@@ -96,15 +96,24 @@ export class StackExplorer implements QCExplorer {
   // QCExplorer interface
   // -----------------------------------------------------------------------
 
-  get view(): QCEngineView {
+  /**
+   * The engine's own legal move set, built under this game's ruleset, so the
+   * explorer never offers a split or merge that apply() would refuse.
+   */
+  private legalMoves(): QCLegalMoveSet {
     if (!this._cachedLegalMoves) {
-      this._cachedLegalMoves = buildLegalMoveSet(this.engine.getGameData());
+      this._cachedLegalMoves = this.engine.getView().legalMoves;
     }
+    return this._cachedLegalMoves;
+  }
+
+  get view(): QCEngineView {
+    const legalMoves = this.legalMoves();
     const gd = this.engine.getGameData();
     return {
       gameData: gd,
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
-      legalMoves: this._cachedLegalMoves,
+      legalMoves,
       moveHistory: [],
       quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
@@ -117,11 +126,11 @@ export class StackExplorer implements QCExplorer {
     for (let sq = 0; sq < 64; sq++) {
       const piece = gd.board.pieces[sq];
       const prob = gd.board.probabilities[sq];
-      if (piece === "." || prob <= 1e-6) continue;
+      if (piece === "." || isEmptyProbability(prob)) continue;
       materialBalance += (PIECE_VALUES[piece] ?? 0) * prob;
     }
     const kingCapture = detectKingCapture(gd);
-    const legalMoves = this._cachedLegalMoves ?? buildLegalMoveSet(gd);
+    const legalMoves = this.legalMoves();
     return {
       score: kingCapture === "white_win" ? 10000
            : kingCapture === "black_win" ? -10000
@@ -134,59 +143,31 @@ export class StackExplorer implements QCExplorer {
   }
 
   /**
-   * Collapse the current quantum state into N classical board snapshots.
-   * Uses the joint probability distribution from QuantumForge to preserve
-   * entanglement correlations (e.g., a split piece appears on exactly one
-   * of its two squares, never both).
+   * Collapse the current quantum state into `count` classical boards.
+   * Each sample replays the position into a fresh simulation and measures
+   * every superposed square in turn. Measuring one square collapses whatever
+   * it is entangled with, so the boards follow the joint distribution (a split
+   * piece lands on exactly one of its squares) rather than each square's own
+   * odds. Every simulation is disposed before this returns.
    */
   sample(count: number): QCSample[] {
-    const gd = this.engine.getGameData();
-    const adapter = (this.engine as any).quantum;
-
-    // Collect squares with quantum properties (superposed)
-    const quantumSquares: number[] = [];
-    const handles: unknown[] = [];
-    if (adapter?.squareProps) {
-      for (const [sq, handle] of adapter.squareProps as Map<number, unknown>) {
-        quantumSquares.push(sq);
-        handles.push(handle);
-      }
-    }
-
-    // If no quantum state, return the classical board
-    if (handles.length === 0) {
-      return Array.from({ length: count }, () => ({ pieces: [...gd.board.pieces], weight: 1 }));
-    }
-
-    // Get the joint probability distribution over all quantum squares
-    const joint = adapter.port.probabilities(handles) as Array<{ probability: number; qudit_values: number[] }>;
-
-    // Build cumulative distribution for weighted random sampling
-    const cdf: number[] = [];
-    let cumulative = 0;
-    for (const entry of joint) {
-      cumulative += entry.probability;
-      cdf.push(cumulative);
-    }
-
+    const position = this.engine.getGameData().position;
     const samples: QCSample[] = [];
     for (let i = 0; i < count; i++) {
-      const pieces = [...gd.board.pieces];
-
-      // Pick an outcome from the joint distribution
-      const r = Math.random() * cumulative;
-      let outcomeIdx = 0;
-      for (let j = 0; j < cdf.length; j++) {
-        if (r <= cdf[j]) { outcomeIdx = j; break; }
+      const quantum = this.adapterFactory();
+      try {
+        const engine = replayEngine(quantum, this.rules, position);
+        const pieces = [...engine.getGameData().board.pieces];
+        for (let sq = 0; sq < pieces.length; sq++) {
+          if (pieces[sq] === ".") continue;
+          const p = quantum.getExistenceProbability(sq);
+          const absent = isEmptyProbability(p) || (!isFullProbability(p) && quantum.measureSquare(sq) === 0);
+          if (absent) pieces[sq] = ".";
+        }
+        samples.push({ pieces, weight: 1 / count });
+      } finally {
+        quantum.dispose();
       }
-      const outcome = joint[outcomeIdx].qudit_values;
-
-      // Apply: value 1 = piece present, value 0 = piece absent
-      for (let k = 0; k < quantumSquares.length; k++) {
-        if (outcome[k] === 0) pieces[quantumSquares[k]] = ".";
-      }
-
-      samples.push({ pieces, weight: 1 });
     }
     return samples;
   }
@@ -195,13 +176,8 @@ export class StackExplorer implements QCExplorer {
     const forks: QCExplorer[] = [];
     for (let i = 0; i < count; i++) {
       const adapter = this.adapterFactory();
-      const engine = new QCEngine(adapter, this.rules);
-      engine.initializeFromPosition(this.engine.getGameData().position);
-      const port = (adapter as any).port;
-      const dispose = typeof port?.dispose === "function"
-        ? () => port.dispose()
-        : undefined;
-      forks.push(new StackExplorer(engine, this.rules, this.adapterFactory, this.depth, dispose));
+      const engine = replayEngine(adapter, this.rules, this.engine.getGameData().position);
+      forks.push(new StackExplorer(engine, this.rules, this.adapterFactory, this.depth, () => adapter.dispose()));
     }
     return forks;
   }
@@ -228,13 +204,6 @@ export class StackExplorer implements QCExplorer {
   ): QCExplorerResult {
     const savedLegalMoves = this._cachedLegalMoves;
     this._cachedLegalMoves = null;
-
-    // --- OOM guard: abort before crashing WASM ---
-    const adapter = (this.engine as any).quantum;
-    if (typeof adapter?.isNearOOM === "function" && adapter.isNearOOM()) {
-      this._cachedLegalMoves = savedLegalMoves;
-      return { success: false, explorer: this, measured: false };
-    }
 
     // Read the pass probability off the pre-move state — once the move has
     // run, the superposition it describes is gone.
@@ -290,15 +259,116 @@ export function createStackExplorer(
   _startingData: QChessGameData,
   adapterFactory: QuantumAdapterFactory
 ): QCExplorer {
+  return buildStackExplorer(engine.getGameData().position, engine.getView().rules, adapterFactory);
+}
+
+function buildStackExplorer(
+  position: QChessPosition,
+  rules: RulesConfig,
+  adapterFactory: QuantumAdapterFactory
+): StackExplorer {
   const searchAdapter = adapterFactory();
-  const searchEngine = new QCEngine(searchAdapter, engine.getView().rules);
-  searchEngine.initializeFromPosition(engine.getGameData().position);
+  const searchEngine = replayEngine(searchAdapter, rules, position);
+  return new StackExplorer(searchEngine, rules, adapterFactory, 0, () => searchAdapter.dispose());
+}
 
-  // If the adapter's port has dispose(), wire it up for cleanup
-  const port = (searchAdapter as any).port;
-  const dispose = typeof port?.dispose === "function"
-    ? () => port.dispose()
-    : undefined;
+/**
+ * An engine on `quantum` at `position`, for search. The position is one the
+ * game's own engine already played, so its history may hold moves out of
+ * turn from a sandbox with turn order off; the replay takes them, and new
+ * moves keep turn order.
+ */
+function replayEngine(quantum: QuantumChessAdapter, rules: RulesConfig, position: QChessPosition): QCEngine {
+  const engine = new QCEngine(quantum, rules);
+  engine.acceptHistoryOutOfTurn();
+  engine.initializeFromPosition(position);
+  return engine;
+}
 
-  return new StackExplorer(searchEngine, engine.getView().rules, adapterFactory, 0, dispose);
+// ---------------------------------------------------------------------------
+// LazyStackExplorer
+// ---------------------------------------------------------------------------
+
+/**
+ * A StackExplorer built on first use. Building one replays the whole game
+ * into a fresh simulation, and the match runner hands an explorer to every
+ * AI on every turn; most AIs (the aqaqaq engine, worker and remote players)
+ * never touch it, and the replay was charged to their clock anyway (D6).
+ *
+ * The position is copied when the wrapper is made, so it is the position
+ * the player was asked about even if the game moves on before first use.
+ * Results that name the inner explorer name this wrapper instead, so a
+ * search's `result.explorer === explorer` check still pairs its undos.
+ */
+export class LazyStackExplorer implements QCExplorer {
+  readonly depth = 0;
+  private inner: StackExplorer | null = null;
+  private disposed = false;
+
+  constructor(
+    private readonly position: QChessPosition,
+    private readonly rules: RulesConfig,
+    private readonly adapterFactory: QuantumAdapterFactory
+  ) {}
+
+  /** Whether anything has touched the explorer, so its replay has run. */
+  get built(): boolean {
+    return this.inner !== null;
+  }
+
+  private real(): StackExplorer {
+    if (this.disposed) throw new Error("LazyStackExplorer used after dispose()");
+    this.inner ??= buildStackExplorer(this.position, this.rules, this.adapterFactory);
+    return this.inner;
+  }
+
+  get view(): QCEngineView {
+    return this.real().view;
+  }
+
+  apply(choice: QCMoveChoice, options?: { forceMeasurement?: "pass" | "fail" }): QCExplorerResult {
+    const inner = this.real();
+    const result = inner.apply(choice, options);
+    return result.explorer === inner ? { ...result, explorer: this } : result;
+  }
+
+  undo(): void {
+    this.real().undo();
+  }
+
+  fork(count?: number): QCExplorer[] {
+    return this.real().fork(count);
+  }
+
+  evaluate(): QCPositionEval {
+    return this.real().evaluate();
+  }
+
+  sample(count: number): QCSample[] {
+    return this.real().sample(count);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.inner?.dispose();
+    this.inner = null;
+  }
+}
+
+/**
+ * An explorer at the engine's current position that replays nothing until
+ * a player first uses it. `rules` is the game's rules (the view's).
+ */
+export function createLazyStackExplorer(
+  engine: QCEngine,
+  rules: RulesConfig,
+  adapterFactory: QuantumAdapterFactory
+): LazyStackExplorer {
+  const p = engine.getGameData().position;
+  const position: QChessPosition = {
+    ...p,
+    history: [...p.history],
+    ...(p.setupMoves ? { setupMoves: [...p.setupMoves] } : {})
+  };
+  return new LazyStackExplorer(position, rules, adapterFactory);
 }

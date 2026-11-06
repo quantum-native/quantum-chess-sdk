@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+**Rules 1.0 and PGN 1.0.** The SDK now implements the published Quantum
+Chess Rules 1.0 and reads and writes Quantum Chess PGN 1.0. The engine build
+is the one the rules' reference games were exported on.
+
+**New for research:**
+
+- `SDK_SPEC` names the rules version, the record format version and the
+  SHA-256 of the shipped engine, so a published result can say what it ran on.
+- `checkReferenceGames` replays the reference games published with the rules
+  and compares every position: pieces, probabilities within 1e-9, counters,
+  castling, every legal move and measured endings. The games ship in the
+  package under `reference/` and resolve as
+  `@quantum-native/quantum-chess-sdk/reference/qc-rules-1.0-reference-games.json`.
+- `matchRecordPgn(config, result)` writes a finished match as a PGN 1.0
+  record with the `QCFormat`, `QCRules` and `QCRuleset` tags, every
+  measurement outcome and the measured ending. `checkGameRecord` replays a
+  record and refuses one with an illegal move, an impossible outcome or a
+  wrong result.
+- Explorer `undo()` is now exact across measurements, so both branches of a
+  measurement can be searched on one explorer.
+- 50-move and threefold repetition end the game by measuring the board, as
+  the rules say, and the result comes from that measurement.
+- Also exported: `moveStringToChoice`, `isLegalChoice`, `legalMoveStrings`,
+  `LazyStackExplorer`, `budgetMs`, the one-ply king-safety helpers, and the
+  ruleset tag helpers (`rulesetTagValue`, `parseRulesetTag`,
+  `rulesFromRulesetSwitches`).
+
+**Breaking:**
+
+- Riders follow Rules 1.0. A phase rotation is `.p<degrees>` (`.p90` for a
+  quarter turn, was `.p1`), and `.a<millidegrees>` is gone. A split share is
+  `.s<percent>` (`.s25`, was `.s2500`).
+- `QCMoveChoice.splitFraction` is now `splitShare`: the share of the piece
+  the split sends to the first target, at whole-percent resolution.
+  `normalizeSplitFraction`, `SPLIT_FRACTION_SCALE`, `STANDARD_SPLIT_FRACTION`,
+  `PHASE_MILLIDEGREES_PER_QUARTER` and `phaseQuartersToMillidegrees` are
+  replaced by `normalizeSplitShare`, `SPLIT_SHARE_SCALE`,
+  `STANDARD_SPLIT_SHARE`, `PHASE_DEGREES_PER_QUARTER` and
+  `phaseQuartersToDegrees`.
+- `RulesConfig.allowCastling` is gone. Castling is always part of the rules.
+- `QCMoveChoice` no longer takes `_forceMeasurement`. Only the code that
+  builds a match fixes outcomes, through `QCMatchConfig.forcedOutcome`.
+- `createExplorer` and `QCExplorerImpl` are gone; use `createStackExplorer`.
+- `isFiftyMoveDraw`, `pgnToMoveStrings`, `applyClassicalShadowMove` and the
+  incremental `zobrist*` helpers are gone. Read a record's position with
+  `pgnPosition`.
+- A match with no `maxPly` has no ply cap. `createGameRunner().playMatch`
+  still caps bot games at `BOT_MATCH_MAX_PLY` (500) unless told otherwise.
+
+**License.** The engine binary is now under the Quantum Native Engine
+License v1.1. It adds research terms: your results, records and trained
+players are yours; you may publish without permission; testing the engine
+as a black box is allowed; you may archive unmodified copies of the package
+so others can reproduce your work; running it on your own or rented
+machines is not a hosted service. It also adds a patent license for the
+permitted uses and a 30-day cure period. The SDK code stays MIT.
+
 ## 0.7.0 (2026-09-24)
 
 **Universal QC riders.** A phase rotation can now take any angle, and a split

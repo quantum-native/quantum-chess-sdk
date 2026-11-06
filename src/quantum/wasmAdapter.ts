@@ -15,7 +15,10 @@
 // dispose() them when done. Each instance is independent.
 
 import {
-  MoveType, MoveVariant, STANDARD_SPLIT_FRACTION,
+  isEmptyProbability,
+  isFullProbability,
+  STANDARD_SPLIT_SHARE,
+  splitShareToIswapFraction,
   type QChessGameData, type QChessMove, type QuantumMoveResult,
 } from "../core";
 
@@ -46,9 +49,6 @@ export interface QCGameModule {
   MoveVariant: Record<string, { value: number }>;
 }
 
-/** @deprecated use QCGameModule. Old internal name kept for one cycle. */
-export type QCGameWasmModule = QCGameModule;
-
 interface QCGameInstance {
   clear(): void;
   initializeClassical(occupied: boolean[]): void;
@@ -57,7 +57,7 @@ interface QCGameInstance {
     type: number, variant: number,
     s1: number, s2: number, s3: number,
     doesMeasurement: boolean, measurementOutcome: number,
-    phaseQuarters: number, splitFraction: number,
+    phaseQuarters: number, iswapFraction: number,
   ): { applied: boolean; measured: boolean; measurementPassed: number };
   stateSizeBound(type: number, variant: number, s1: number, s2: number, s3: number): number;
   isFullyClassical(): boolean;
@@ -67,7 +67,7 @@ interface QCGameInstance {
   pushFrame(): number;
   rollbackFrame(frameId: number): void;
   commitFrame(frameId: number): void;
-  measureSquare(s: number): number;
+  measureSquare(s: number, requested: number): number;
   jointProbabilities(squareA: number, squareB: number): {
     p00: number; p01: number; p10: number; p11: number;
   };
@@ -76,8 +76,7 @@ interface QCGameInstance {
 }
 
 /**
- * Opaque undo handle. The legacy adapter's captureBookkeeping returned
- * a structural snapshot; the WASM facade returns a frame ID that lives
+ * Opaque undo handle. The WASM facade returns a frame ID that lives
  * inside the C++ undo stack. Treat the type as a black box and pass
  * the value verbatim to restoreBookkeeping().
  */
@@ -104,7 +103,7 @@ export type WasmLoader = () => Promise<{ default: (opts?: unknown) => Promise<QC
 export async function loadQCGameModule(loader?: WasmLoader): Promise<QCGameModule> {
   if (modulePromise) return modulePromise;
   const resolvedLoader: WasmLoader = loader
-    ?? (() => import("./wasm/qc-game.js" as any));
+    ?? (() => import("./wasm/qc-game.js" as string));
   modulePromise = resolvedLoader().then(({ default: factory }) => factory());
   return modulePromise;
 }
@@ -162,9 +161,8 @@ export class QuantumChessQuantumAdapterWasm {
   }
 
   /**
-   * Initialize from a classical piece layout. Accepts the same
-   * `pieces` array shape as the legacy adapter — 64 entries, "."
-   * for empty.
+   * Initialize from a classical piece layout. Takes a
+   * `pieces` array of 64 entries, "." for empty.
    */
   initializeClassical(pieces: string[]): void {
     if (this.disposed) return;
@@ -187,7 +185,7 @@ export class QuantumChessQuantumAdapterWasm {
       move.doesMeasurement ?? false,
       move.measurementOutcome ?? 0,
       move.phaseQuarters ?? 0,
-      move.splitFraction ?? STANDARD_SPLIT_FRACTION,
+      splitShareToIswapFraction(move.splitShare ?? STANDARD_SPLIT_SHARE),
     );
     const passed: boolean | undefined =
       r.measurementPassed === -1 ? undefined : r.measurementPassed === 1;
@@ -221,22 +219,20 @@ export class QuantumChessQuantumAdapterWasm {
   // --- Measurement -----------------------------------------------------------
 
   /**
-   * Measure a single square. Returns 0 (empty) or 1 (occupied).
-   * Triggers internal collapse of any squares the measurement
-   * disentangled to deterministic outcomes.
+   * Measure a single square. Returns 0 (empty) or 1 (occupied). No
+   * projection follows: the ending by measurement measures its squares
+   * one after another with none between. `requested` forces 0 or 1; -1
+   * draws.
    */
-  measureSquare(square: number): number {
+  measureSquare(square: number, requested = -1): number {
     if (this.disposed) return 0;
-    return this.game.measureSquare(square);
+    return this.game.measureSquare(square, requested);
   }
 
   // --- Undo ------------------------------------------------------------------
   //
-  // The legacy adapter splits its undo state across captureBookkeeping
-  // (returns a snapshot) and startRecording/stopRecording (returns an
-  // ops list). For the WASM facade we collapse the snapshot + ops into
-  // a single C++ undo frame and shuttle only a frame ID back through
-  // the bridge.
+  // Undo state (snapshot + recorded ops) collapses into a single C++
+  // undo frame; only a frame ID travels back through the bridge.
   //
   // The legacy SDK pattern:
   //
@@ -319,13 +315,13 @@ export class QuantumChessQuantumAdapterWasm {
   }
 
   /** Squares whose probability is strictly between 0 and 1. */
-  getSuperpositionSquares(_gameData?: QChessGameData, epsilon = 1.1920929e-7): number[] {
+  getSuperpositionSquares(): number[] {
     if (this.disposed) return [];
     const out: number[] = [];
     for (let s = 0; s < 64; s++) {
       if (!this.game.hasSquareProperty(s)) continue;
       const p = this.game.existenceProbability(s);
-      if (p > epsilon && p < 1 - epsilon) out.push(s);
+      if (!isEmptyProbability(p) && !isFullProbability(p)) out.push(s);
     }
     return out;
   }
@@ -342,6 +338,8 @@ export class QuantumChessQuantumAdapterWasm {
     const pB = j.p01 + j.p11;
     const correlation = j.p11 - pA * pB;
 
+    // Keeps log() off zero in the mutual-information sum; not a rule tolerance.
+    // eslint-disable-next-line no-restricted-syntax
     const eps = 1e-12;
     let mi = 0;
     const pairs: [number, number, number][] = [
@@ -360,7 +358,7 @@ export class QuantumChessQuantumAdapterWasm {
 
   computeEntanglementLinks(gameData: QChessGameData, threshold = 0.01): EntanglementVisualLink[] {
     if (this.disposed) return [];
-    const sp = this.getSuperpositionSquares(gameData);
+    const sp = this.getSuperpositionSquares();
     const links: EntanglementVisualLink[] = [];
     for (let i = 0; i < sp.length; i++) {
       for (let j = i + 1; j < sp.length; j++) {
@@ -381,9 +379,9 @@ export class QuantumChessQuantumAdapterWasm {
     return { radians: Math.atan2(z.imag, z.real), magnitude };
   }
 
-  computeRelativePhaseLinks(gameData: QChessGameData, epsilon = 1.1920929e-7): RelativePhaseVisualLink[] {
+  computeRelativePhaseLinks(gameData: QChessGameData): RelativePhaseVisualLink[] {
     if (this.disposed) return [];
-    const sp = this.getSuperpositionSquares(gameData, epsilon);
+    const sp = this.getSuperpositionSquares();
     const byPiece = new Map<string, number[]>();
     for (const sq of sp) {
       const piece = gameData.board.pieces[sq];

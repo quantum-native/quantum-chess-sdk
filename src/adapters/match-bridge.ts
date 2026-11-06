@@ -1,14 +1,12 @@
 import { type QChessGameData } from "../core";
 import type { QuantumChessAdapter } from "../quantum";
 import type {
-  QCPlayer,
   QCMatchConfig,
-  QCMatchEvent,
   QCMatchMoveEvent,
   QCGameResult
 } from "../types";
 import { QCMatchRunner, type QCMatchEventHandler } from "../match-runner";
-import type { QuantumAdapterFactory } from "../explorer";
+import type { QuantumAdapterFactory } from "../stack-explorer";
 
 /**
  * Callbacks from the match runner back to the host UI.
@@ -43,6 +41,13 @@ export interface MatchBridgeCallbacks {
 export class MatchBridge {
   private runner: QCMatchRunner | null = null;
   private runPromise: Promise<QCGameResult> | null = null;
+  private readonly stopController = new AbortController();
+  /**
+   * Aborted by stop(). The runner itself unwinds only once the player it is
+   * waiting on answers, so anything that keeps a player waiting (a bot's
+   * think-time pause) listens here to let go.
+   */
+  readonly stopSignal: AbortSignal = this.stopController.signal;
 
   constructor(
     private readonly config: QCMatchConfig,
@@ -99,6 +104,7 @@ export class MatchBridge {
 
   /** Abort the match. */
   stop(): void {
+    this.stopController.abort();
     this.runner?.abort();
     this.runner = null;
     this.runPromise = null;

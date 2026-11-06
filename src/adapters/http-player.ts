@@ -3,8 +3,7 @@ import type {
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
-  QCClock,
-  QCGameResult
+  QCClock
 } from "../types";
 
 /**

@@ -1,4 +1,5 @@
 import type {
+  EndingMeasurement,
   MoveType,
   MoveVariant,
   QChessGameData,
@@ -66,8 +67,21 @@ export interface QCMoveOption {
   /** Move variant (Basic, Excluded, Capture). */
   variant: MoveVariant;
 
-  /** Whether this move will trigger a quantum measurement. */
-  willMeasure: boolean;
+  /**
+   * Whether the move has a measurement in the rules' Table 1: a capture or an
+   * excluded move (pawn captures, en passant other than basic and excluded
+   * castling included). The engine records its outcome, `.m1` or `.m0`, even
+   * when that outcome was certain.
+   */
+  measures: boolean;
+
+  /**
+   * Whether that measurement can go either way from this position: some
+   * square it reads is neither empty nor full. A search that weighs both
+   * outcomes (forceMeasurement "pass" and "fail") branches on this; a move
+   * with `measures` but not `outcomeUncertain` has one outcome.
+   */
+  outcomeUncertain: boolean;
 
   /** The piece being moved (e.g. "P", "n", "Q"). */
   piece: string;
@@ -79,7 +93,12 @@ export interface QCMoveOption {
   notation: string;
 }
 
-/** A legal split (superposition) move. */
+/**
+ * A legal split (superposition) move. The targets are ordered: the share
+ * goes to targetA first, so `b1^a3c3` and `b1^c3a3` are different moves
+ * whenever a target already holds amplitude. The legal set lists both orders
+ * then, and one order when both targets are empty and the two are the same.
+ */
 export interface QCSplitOption {
   from: number;
   targetA: number;
@@ -89,7 +108,12 @@ export interface QCSplitOption {
   notation: string;
 }
 
-/** A legal merge (recombination) move. */
+/**
+ * A legal merge (recombination) move. The sources are ordered: `a3c3^b1`
+ * inverts the split `b1^a3c3` and `c3a3^b1` inverts `b1^c3a3`, and the two
+ * leave different positions unless the sources hold equal amplitudes. The
+ * legal set lists both orders.
+ */
 export interface QCMergeOption {
   sourceA: number;
   sourceB: number;
@@ -150,22 +174,61 @@ export interface QCMoveRecord {
   probabilitiesAfter?: number[];
 }
 
+/**
+ * Which code path produced an AI's move. "engine" is the search's own best
+ * move; everything else is the adapter stepping in, and the reason says why.
+ */
+export type QCMoveSource =
+  | "engine"          // the engine's primary best move
+  | "candidate"       // a MultiPV alternative after the primary was refused
+  | "retry"           // a second search with the refused move excluded
+  | "king_guard"      // the king-safety guard replaced a move that loses the king
+  | "certain_capture" // a certain king capture, played without searching
+  | "fallback_d3"     // PureSDK depth-3 search after the engine failed
+  | "fallback_d1"     // PureSDK depth-1 search after the engine failed
+  | "random"          // a random legal move, the last resort
+  | "pure_sdk"        // a PureSDK player's own search
+  | "custom";         // a community AI
+
+/** How an AI arrived at its move. Optional; human moves carry none. */
+export interface QCMoveMeta {
+  source: QCMoveSource;
+  /** Identifier-shaped, at most 32 chars: why a non-engine source was used. */
+  reason?: string;
+  /** Depth the search completed. */
+  depth?: number;
+  /** Search score in centipawns, white's point of view. */
+  scoreCp?: number;
+  /** Engine search wall time, ms: from `go` to the move line. */
+  engineMs?: number;
+  /** King-capture chance of the played move as the guard measured it, 0..1. */
+  kingRisk?: number;
+}
+
 /** A player's move choice. One of three shapes depending on move type. */
 export type QCMoveChoice =
-  | { type: "standard"; from: number; to: number; promotion?: string; phaseQuarters?: number; _forceMeasurement?: "m0" | "m1" }
-  | { type: "split"; from: number; targetA: number; targetB: number; phaseQuarters?: number; splitFraction?: number; _forceMeasurement?: "m0" | "m1" }
-  | { type: "merge"; sourceA: number; sourceB: number; to: number; phaseQuarters?: number; splitFraction?: number; _forceMeasurement?: "m0" | "m1" };
+  | { type: "standard"; from: number; to: number; promotion?: string; phaseQuarters?: number; meta?: QCMoveMeta }
+  | { type: "split"; from: number; targetA: number; targetB: number; phaseQuarters?: number; splitShare?: number; meta?: QCMoveMeta }
+  | { type: "merge"; sourceA: number; sourceB: number; to: number; phaseQuarters?: number; splitShare?: number; meta?: QCMoveMeta };
 
 // phaseQuarters: optional phase rotation of the moving piece, in quarter
-// turns. Alchemy League allows whole quarters, Universal QC any angle; the
-// engine rejects what the active rules forbid.
-// splitFraction (Universal QC): the strength of a split's first iSwap, the
-// source to targetA, or of a merge's last iSwap, sourceA to the target. A merge
-// at strength f undoes a split at strength f. Absent means the standard 0.5.
+// turns, snapped to a whole degree (notation `.p<degrees>`). Alchemy League
+// allows whole quarters, Universal QC any whole degree; the engine rejects
+// what the active rules forbid.
+// splitShare (Universal QC): the share of the piece a split sends to targetA,
+// the first square picked, when the piece starts on one square and both
+// targets are empty (notation `.s<percent>`). A merge at a share undoes the
+// split at that share. Absent means the standard 0.5. The engine refuses a
+// share that does not snap to a whole percent strictly between 0 and 1.
 
-// NOTE: _forceMeasurement is an internal field used by RemoteHumanPlayer to pass
-// the server's authoritative measurement outcome. It is not part of the public API.
-// AI authors should never set this field.
+// A choice carries no measurement outcome. In play the engine draws it with
+// its Born probability; only the code that builds the match may fix it
+// (QCMatchConfig.forcedOutcome, QCMatchRunner.forceOutcomeAt, or the server
+// through QCMatchConfig.serverAuthority). Anything else a player puts on the
+// object it returns is ignored.
+
+/** A measurement outcome the match's owner fixes: "m1" passes, "m0" fails. */
+export type QCForcedOutcome = "m0" | "m1";
 
 // ---------------------------------------------------------------------------
 // Player interface
@@ -188,6 +251,11 @@ export interface QCExplorer {
   readonly depth: number;
   evaluate(): QCPositionEval;
   sample(count: number): QCSample[];
+  /**
+   * Destroy this explorer's simulation. The match runner disposes the
+   * explorer it hands a player; a player disposes every explorer it forks.
+   */
+  dispose(): void;
 }
 
 export interface QCExplorerResult {
@@ -276,20 +344,6 @@ export interface QCClock {
 // Game result
 // ---------------------------------------------------------------------------
 
-/** Quantum state health snapshot for diagnostics. */
-export interface QCQuantumHealthSnapshot {
-  /** Number of quantum properties (squareProps.size). */
-  propertyCount: number;
-  /** Number of ancilla handles in the pool. */
-  ancillaCount: number;
-  /** Sum of all existence probabilities (~16 at start, near 0 = post-selection collapse). */
-  totalProbability: number;
-  /** Number of squares in superposition (0 < p < 1). */
-  superpositionSquares: number;
-  /** Whether position is fully classical (no quantum properties). */
-  isFullyClassical: boolean;
-}
-
 /** Structured diagnostics attached to a game result on failure. */
 export interface QCGameDiagnostics {
   /** Which player caused the failure. */
@@ -308,8 +362,6 @@ export interface QCGameDiagnostics {
   errorStack?: string;
   /** The move that was attempted (JSON). */
   attemptedMove?: string;
-  /** Quantum state at time of failure. */
-  quantumState?: QCQuantumHealthSnapshot;
   /** Consecutive errors before this failure. */
   consecutiveErrors?: number;
 }
@@ -326,7 +378,13 @@ export interface QCGameResult {
     | "resignation"
     | "timeout"
     | "stalemate"
+    /**
+     * 100 half-moves without the piece count changing. The board was
+     * measured; the surviving kings decided the winner.
+     */
     | "fifty_move"
+    /** The same position a third time. Decided like fifty_move. */
+    | "repetition"
     | "max_ply"
     | "agreement"
     | "disconnect"
@@ -336,15 +394,13 @@ export interface QCGameResult {
     | "abort";
   totalPly: number;
   moveHistory: QCMoveRecord[];
+  /**
+   * The whole-board measurement a fifty_move or repetition ending made,
+   * square by square. It belongs in the game's record like a move's outcome.
+   */
+  endingMeasurement?: EndingMeasurement[];
   /** Structured diagnostics on failure. Absent on clean wins/draws. */
   diagnostics?: QCGameDiagnostics;
-  /** Peak quantum state metrics across the game. */
-  quantumPeaks?: {
-    maxPropertyCount: number;
-    maxAncillaCount: number;
-    minTotalProbability: number;
-    plyAtMaxProperties: number;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -361,15 +417,24 @@ export interface QCMoveExecutionResult {
   error?: string;
 }
 
-/** Hook for server-authoritative online games (ranked + unranked). */
+/** The server's answer to a move it accepted. */
+export interface QCServerVerdict {
+  /** The outcome the server drew for the move's measurement, or null when it made none. */
+  outcome: QCForcedOutcome | null;
+}
+
+/**
+ * Hook for server-authoritative games (live online and correspondence): the
+ * server decides every measurement outcome, the local player's and the
+ * remote player's, and the runner plays the one it decided.
+ */
 export interface QCServerAuthority {
   /**
-   * Called BEFORE the local engine executes a local player's chosen move.
-   * Sends the move to the server, awaits the canonical result, and returns
-   * the choice annotated with the server's forced measurement outcome
-   * (or unchanged for non-measurement moves). The match runner then executes
-   * the move with that forced outcome so the mover's quantum state matches
-   * the server's.
+   * Called BEFORE the local engine executes a move that is not a remote
+   * player's. Sends the move to the server, awaits the canonical result, and
+   * returns the outcome the server drew. The match runner then executes the
+   * move with that outcome forced, so the mover's quantum state matches the
+   * server's.
    *
    * Returns null if the server rejected the move (wrong turn, ply mismatch,
    * unparseable, timeout, etc.); the match runner treats this as illegal
@@ -378,7 +443,15 @@ export interface QCServerAuthority {
   resolveServerOutcome(
     choice: QCMoveChoice,
     ply: number
-  ): Promise<QCMoveChoice | null>;
+  ): Promise<QCServerVerdict | null>;
+  /**
+   * The outcome the server drew for a remote player's move, which the
+   * transport delivered with it, or null when it made none. Called with the
+   * choice object the remote player returned. The transport vouches for the
+   * outcome, never the player: a remote player whose choice the transport
+   * did not deliver gets null.
+   */
+  remoteOutcome(choice: QCMoveChoice, ply: number): QCForcedOutcome | null;
 }
 
 export interface QCMatchConfig {
@@ -394,20 +467,54 @@ export interface QCMatchConfig {
    * Ignored without `timeControl`.
    */
   clocks?: { whiteMs: number; blackMs: number };
-  /** Safety limit. Default 500. */
+  /**
+   * Bot-run cap: once this match has played this many plies the runner ends
+   * the game as a "max_ply" draw. It counts the plies played since the match
+   * started, not the FEN's move number or the history it replayed. Not a
+   * game rule. Unset means no cap, which is right for any game a person
+   * plays; bot-only runs pass BOT_MATCH_MAX_PLY or their own.
+   */
   maxPly?: number;
   /** Custom starting position. Default: classical start. */
   startingPosition?: QChessPosition;
-  /** For online ranked games where server determines measurement outcomes. */
+  /**
+   * For online games where the server determines measurement outcomes. With
+   * it, the server decides every outcome and `forcedOutcome` and
+   * `QCMatchRunner.forceOutcomeAt` are not consulted.
+   */
   serverAuthority?: QCServerAuthority;
+  /**
+   * Measurement outcomes the match's owner fixes, for a match that replays
+   * outcomes it already knows (a puzzle's recorded solution, a seeded
+   * self-play run). Called once per move after the move passes the legality
+   * check, with the move about to be played and its ply; null lets the
+   * engine draw. The players never see it, so a player cannot use it to pick
+   * its own outcome. An outcome the position cannot produce is drawn as the
+   * one that can.
+   */
+  forcedOutcome?: (choice: QCMoveChoice, ply: number) => QCForcedOutcome | null;
   /** Sandbox options. */
   sandbox?: {
     ignoreTurnOrder?: boolean;
     forceMeasurement?: "random" | "m0" | "m1";
     respectWinCondition?: boolean;
+    /**
+     * The host changes these settings while the match runs
+     * (QCMatchRunner.setSandboxSettings), as the lab does. Only then does a
+     * position with no legal move and the win condition off wait for a
+     * change; with fixed settings (a puzzle) it ends as a draw.
+     */
+    liveSettings?: boolean;
   };
   /** Delay in ms between moves (for AI vs AI spectating). Default 0. */
   moveDelayMs?: number;
+  /**
+   * The live clocks, when something other than the runner keeps them (the
+   * web app's timer controller). The runner hands its result to the player
+   * as the `clock` argument of chooseMove. Without it the runner builds the
+   * clock from its own bookkeeping, or passes null with no time control.
+   */
+  clockSource?: (color: "white" | "black") => QCClock | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,8 +535,10 @@ export interface QCMatchMoveEvent {
   moveRecord: QCMoveRecord;
   gameData: QChessGameData;
   legalMoveCount?: { standard: number; splits: number; merges: number; total: number };
-  /** Quantum state health after this move was applied. */
-  quantumHealth?: QCQuantumHealthSnapshot;
+  /** The mover's `choice.meta`, when its player supplied one. */
+  choiceMeta?: QCMoveMeta;
+  /** Wall ms from the runner asking the player to move until it answered. */
+  turnMs?: number;
 }
 
 export interface QCMatchMeasurementEvent {

@@ -53,7 +53,10 @@ const materialAI: QCPlayer = {
       if (explorer) {
         // Use the explorer to look ahead
         const result = explorer.apply(choice);
-        if (result.success && !result.measured) {
+        // A refused move changed nothing; every applied move, measured or
+        // not, is paired with exactly one undo().
+        if (!result.success) continue;
+        if (!result.measured) {
           // Count material in the resulting position
           let material = 0;
           const board = result.explorer.view.gameData.board;
@@ -70,9 +73,8 @@ const materialAI: QCPlayer = {
             bestScore = score;
             bestChoice = choice;
           }
-
-          explorer.undo();
         }
+        explorer.undo();
       } else {
         // No explorer — just pick captures (high victim value)
         const victim = gameData.board.pieces[move.to];
@@ -105,7 +107,8 @@ async function main() {
     },
   });
 
-  console.log(`\nResult: ${result.winner} wins by ${result.reason} (${result.totalPly} plies)`);
+  const outcome = result.winner === "draw" ? "draw" : `${result.winner} wins`;
+  console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
 }
 
 main().catch(console.error);

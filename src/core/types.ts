@@ -43,16 +43,19 @@ export interface QChessMove {
    * Phase rotation rider, in quarter turns (pi/2) in [0, 4): applied to the
    * moving piece's destination square(s) after the move unitary, or to the
    * source before a split. Absent or 0 means no rotation. Alchemy League
-   * allows whole quarters (`.p<k>`); Universal QC any angle (`.a<millidegrees>`).
+   * allows whole quarters (`.p90`, `.p180`, `.p270`); Universal QC any whole
+   * degree (`.p<k>`).
    */
   phaseQuarters?: number;
   /**
-   * Split strength (Universal QC): the fraction of a split's first iSwap,
-   * source to square2, or of a merge's last iSwap, square1 to the target,
-   * negated. A merge at strength f undoes a split at strength f. Absent means
-   * the standard 0.5. Serialized as `.s<fraction x 10000>`.
+   * Split strength (Universal QC): the share of the piece a split sends to
+   * square2, the first square picked, when it starts on one square and both
+   * targets are empty. A merge at a share undoes the split at that share.
+   * Absent means the standard 0.5. Serialized as `.s<n>` in whole percent, so
+   * `.s1` is 1%. The engine plays it as a first iSwap of fraction
+   * (2/pi) asin(sqrt(share)) (qc-core splitShareToIswapFraction).
    */
-  splitFraction?: number;
+  splitShare?: number;
 }
 
 /**
@@ -75,6 +78,28 @@ export interface QChessPosition {
   setupMoves?: string[];
   /** Game move strings played from the position after setup. */
   history: string[];
+  /**
+   * The whole-board measurement that ended the game under the fifty-move or
+   * repetition rule: every square measured, in the order measured, with its
+   * outcome. The outcomes are random, so they are part of the record the way
+   * a move's `.m` outcome is. Absent on a game that did not end that way.
+   */
+  endingMeasurement?: EndingMeasurement[];
+  /**
+   * The rules version the record says it was played under (its QCRules
+   * tag, or a correspondence row's version). A replay checks every move's
+   * legality only when this is rules 1.0 or later (replayChecksLegality).
+   * A position that does not say comes from before the rules were
+   * versioned, or was built from moves already checked when played; its
+   * moves replay as recorded.
+   */
+  rulesVersion?: string;
+}
+
+/** One square of an ending measurement: 1 = a piece is there, 0 = empty. */
+export interface EndingMeasurement {
+  square: number;
+  outcome: 0 | 1;
 }
 
 /**
@@ -90,6 +115,14 @@ export interface QChessBoardState {
   fiftyPieceCount: number;
   castleFlags: number;
   enPassantSquare: number;
+  /**
+   * Repetition keys (see `repetitionKey`) of every position since the last
+   * move that could not be repeated: one that touched a superposed square,
+   * measured, captured, split, merged, castled, moved a pawn or changed
+   * castling rights. The current position is last. Three equal keys end the game with a
+   * whole-board measurement.
+   */
+  repetitionPositions: string[];
 }
 
 /**

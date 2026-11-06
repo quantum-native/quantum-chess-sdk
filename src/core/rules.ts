@@ -1,12 +1,17 @@
 import {
+  enPassantRankFor,
   getFile,
   getPieceColor,
   getRank,
   isEnemyPiece,
+  isEmptyProbability,
+  isFullProbability,
   isOnBoard,
+  updateFiftyMoveCounter,
   type PieceColor
 } from "./board";
-import { parseMoveString } from "./move";
+import { buildStandardMoveFromSquares, parseMoveString, reachesLastRank } from "./move";
+import { nextRepetitionPositions } from "./repetition";
 import { cloneGameData } from "./state";
 import { MoveType, type QChessGameData, type QChessMove } from "./types";
 
@@ -40,8 +45,6 @@ const KING_OFFSETS = [
   { file: 1, rank: 1 }
 ];
 
-const EPSILON = 1e-6;
-
 function toIndex(file: number, rank: number): number {
   return rank * 8 + file;
 }
@@ -50,20 +53,28 @@ function currentTurnColor(ply: number): PieceColor {
   return ply % 2 === 0 ? "white" : "black";
 }
 
-function isSquareEmpty(gameData: QChessGameData, square: number): boolean {
-  return gameData.board.probabilities[square] <= EPSILON;
+export function isSquareEmpty(gameData: QChessGameData, square: number): boolean {
+  return isEmptyProbability(gameData.board.probabilities[square]);
 }
 
-function isSquareFull(gameData: QChessGameData, square: number): boolean {
-  return gameData.board.probabilities[square] >= 1 - EPSILON;
+export function isSquareFull(gameData: QChessGameData, square: number): boolean {
+  return isFullProbability(gameData.board.probabilities[square]);
 }
 
 function isStandardNonPawnTarget(gameData: QChessGameData, square: number, color: PieceColor): boolean {
   return !isSquareFull(gameData, square) || isEnemyPiece(gameData.board.pieces[square], color);
 }
 
+/**
+ * A split target is empty, or not full and carrying the moving piece's own
+ * label. A full square of its own label absorbs nothing, so it is no target
+ * (Chris, 2026-11-04, rule D2). A record from before the rules were
+ * versioned may still hold one; its replay is not checked
+ * (replayChecksLegality).
+ */
 function isSplitTarget(gameData: QChessGameData, square: number, piece: string): boolean {
-  return isSquareEmpty(gameData, square) || gameData.board.pieces[square] === piece;
+  if (isSquareEmpty(gameData, square)) return true;
+  return gameData.board.pieces[square] === piece && !isSquareFull(gameData, square);
 }
 
 function collectSlidingTargets(
@@ -147,9 +158,15 @@ function collectKingCastleTargets(gameData: QChessGameData, source: number, colo
   if (source !== expectedSource) {
     return targets;
   }
+  // The side's own rook must stand on the corner. A right can outlive its
+  // rook only in a set-up position (sandbox edits, a loaded FEN), and there
+  // the engine would write a rook onto f1/d1 and clear whatever held the corner.
+  const rook = color === "white" ? "R" : "r";
+  const pieces = gameData.board.pieces;
 
   if (
     hasCastleRight(gameData.board.castleFlags, color, "king") &&
+    pieces[source + 3] === rook &&
     !isSquareFull(gameData, source + 1) &&
     !isSquareFull(gameData, source + 2)
   ) {
@@ -158,6 +175,7 @@ function collectKingCastleTargets(gameData: QChessGameData, source: number, colo
 
   if (
     hasCastleRight(gameData.board.castleFlags, color, "queen") &&
+    pieces[source - 4] === rook &&
     !isSquareFull(gameData, source - 1) &&
     !isSquareFull(gameData, source - 2) &&
     !isSquareFull(gameData, source - 3)
@@ -200,7 +218,7 @@ function collectPawnTargets(gameData: QChessGameData, source: number, color: Pie
     const occupant = gameData.board.pieces[target];
     if (isEnemyPiece(occupant, color) && !isSquareEmpty(gameData, target)) {
       targets.push(target);
-    } else if (gameData.board.enPassantSquare === target) {
+    } else if (gameData.board.enPassantSquare === target && targetRank === enPassantRankFor(color)) {
       targets.push(target);
     }
   }
@@ -208,11 +226,15 @@ function collectPawnTargets(gameData: QChessGameData, source: number, color: Pie
   return targets;
 }
 
+/**
+ * Where a piece reaches by its own movement. Castling is not in here: it is a
+ * standard move only, and a split or merge onto a castling square would move
+ * the king two squares with the rook left behind.
+ */
 function collectNonPawnTargets(
   gameData: QChessGameData,
   source: number,
   piece: string,
-  color: PieceColor,
   canLandOn: (square: number) => boolean
 ): number[] {
   switch (piece.toLowerCase()) {
@@ -244,10 +266,7 @@ function collectNonPawnTargets(
         { file: -1, rank: -1 }
       ], canLandOn);
     case "k":
-      return [
-        ...collectKingTargets(gameData, source, canLandOn),
-        ...collectKingCastleTargets(gameData, source, color)
-      ];
+      return collectKingTargets(gameData, source, canLandOn);
     default:
       return [];
   }
@@ -267,12 +286,16 @@ export function getLegalTargets(gameData: QChessGameData, source: number, option
   switch (piece.toLowerCase()) {
     case "p":
       return collectPawnTargets(gameData, source, color);
+    case "k":
+      return [
+        ...collectNonPawnTargets(gameData, source, piece, (target) => isStandardNonPawnTarget(gameData, target, color)),
+        ...collectKingCastleTargets(gameData, source, color)
+      ];
     default:
       return collectNonPawnTargets(
         gameData,
         source,
         piece,
-        color,
         (target) => isStandardNonPawnTarget(gameData, target, color)
       );
   }
@@ -287,7 +310,7 @@ export function getSplitTargets(gameData: QChessGameData, source: number, option
   if (!color || (!options?.ignoreTurnOrder && color !== currentTurnColor(gameData.board.ply)) || piece.toLowerCase() === "p") {
     return [];
   }
-  return collectNonPawnTargets(gameData, source, piece, color, (target) => isSplitTarget(gameData, target, piece));
+  return collectNonPawnTargets(gameData, source, piece, (target) => isSplitTarget(gameData, target, piece));
 }
 
 export function getMergeTargets(gameData: QChessGameData, sourceA: number, sourceB: number, options?: LegalTargetOptions): number[] {
@@ -301,6 +324,13 @@ export function getMergeTargets(gameData: QChessGameData, sourceA: number, sourc
   }
   const color = getPieceColor(pieceA);
   if (!color || (!options?.ignoreTurnOrder && color !== currentTurnColor(gameData.board.ply)) || pieceA.toLowerCase() === "p") {
+    return [];
+  }
+  // Two fully present pieces have nothing to merge: on the simulator the
+  // move plays out as an ordinary move of one of them. One full source with
+  // a partial one stays legal, including a full square that holds a mixture
+  // of two different pieces of this type.
+  if (isSquareFull(gameData, sourceA) && isSquareFull(gameData, sourceB)) {
     return [];
   }
 
@@ -319,7 +349,51 @@ export function isLegalStandardMove(gameData: QChessGameData, move: QChessMove, 
   if (move.type === MoveType.SplitJump || move.type === MoveType.SplitSlide || move.type === MoveType.MergeJump || move.type === MoveType.MergeSlide) {
     return false;
   }
-  return getLegalTargets(gameData, move.square1, options).includes(move.square2);
+  if (!getLegalTargets(gameData, move.square1, options).includes(move.square2)) {
+    return false;
+  }
+  // A reachable target is not enough: a move string can name its own piece
+  // letter, variant and en passant flag, and the simulator executes the type
+  // it is handed. The move must be the one the board makes between these
+  // squares, so a queen cannot arrive as a knight's jump over its blockers.
+  const canonical = buildStandardMoveFromSquares(move.square1, move.square2, gameData);
+  if (move.type !== canonical.type || move.variant !== canonical.variant || move.square3 !== canonical.square3) {
+    return false;
+  }
+  // A pawn reaching its last rank must name what it becomes. Stored games
+  // may hold letterless promotions; replay never comes through here.
+  return !promotesPawn(gameData, move) || !!move.promotionPiece;
+}
+
+/** Whether this move takes a pawn to its last rank. */
+function promotesPawn(gameData: QChessGameData, move: QChessMove): boolean {
+  return reachesLastRank(gameData.board.pieces[move.square1], move.square2);
+}
+
+/**
+ * The one legality check for any move kind. Standard moves, splits and merges
+ * each go through the same target generators that build the legal move set,
+ * so anything that applies a move it did not generate itself (the SDK engine's
+ * backstop, the multiplayer relay) refuses exactly what the move list omits.
+ */
+export function isLegalMove(gameData: QChessGameData, move: QChessMove, options?: LegalTargetOptions): boolean {
+  // Only a pawn reaching its last rank may name a promotion piece.
+  if (move.promotionPiece && !promotesPawn(gameData, move)) {
+    return false;
+  }
+  switch (move.type) {
+    case MoveType.SplitJump:
+    case MoveType.SplitSlide: {
+      if (move.square2 === move.square3) return false;
+      const targets = getSplitTargets(gameData, move.square1, options);
+      return targets.includes(move.square2) && targets.includes(move.square3);
+    }
+    case MoveType.MergeJump:
+    case MoveType.MergeSlide:
+      return getMergeTargets(gameData, move.square1, move.square2, options).includes(move.square3);
+    default:
+      return isLegalStandardMove(gameData, move, options);
+  }
 }
 
 function updateEnPassantSquare(gameData: QChessGameData, move: QChessMove): number {
@@ -364,6 +438,11 @@ function clearCastlingRights(castleFlags: number, move: QChessMove): number {
   return next;
 }
 
+/**
+ * A legal standard move on a classical board, played without a simulator:
+ * every touched square ends at probability 0 or 1. For SAN import and tools
+ * that walk classical lines; a quantum board goes through the engine.
+ */
 export function applyStandardMove(gameData: QChessGameData, moveInput: string | QChessMove): QChessGameData {
   const move = typeof moveInput === "string" ? parseMoveString(moveInput, gameData) : moveInput;
   if (!move || !isLegalStandardMove(gameData, move)) {
@@ -372,10 +451,6 @@ export function applyStandardMove(gameData: QChessGameData, moveInput: string | 
 
   const next = cloneGameData(gameData);
   const sourcePiece = next.board.pieces[move.square1];
-  const targetPiece = next.board.pieces[move.square2];
-  const isPawnMove = sourcePiece.toLowerCase() === "p";
-  const isCapture = targetPiece !== "." || move.type === MoveType.PawnEnPassant;
-
   if (move.type === MoveType.PawnEnPassant) {
     const capturedSquare = sourcePiece === sourcePiece.toUpperCase() ? move.square2 - 8 : move.square2 + 8;
     next.board.pieces[capturedSquare] = ".";
@@ -407,34 +482,22 @@ export function applyStandardMove(gameData: QChessGameData, moveInput: string | 
     next.board.probabilities[move.square1] = 0;
   }
 
-  // Pawn promotion: when a pawn reaches the last rank, replace it with the promotion piece
-  if (isPawnMove) {
-    const targetRank = getRank(move.square2);
-    const promotionRank = sourcePiece === "P" ? 7 : 0;
-    if (targetRank === promotionRank) {
-      const isWhite = sourcePiece === "P";
-      if (move.promotionPiece) {
-        // Use the specified promotion piece, ensuring correct case for the color
-        const pieceChar = String.fromCharCode(move.promotionPiece);
-        next.board.pieces[move.square2] = isWhite ? pieceChar.toUpperCase() : pieceChar.toLowerCase();
-      } else {
-        // Default to queen
-        next.board.pieces[move.square2] = isWhite ? "Q" : "q";
-      }
-    }
+  // Pawn promotion. isLegalStandardMove guarantees the letter; its case
+  // follows the mover's color.
+  if (promotesPawn(gameData, move)) {
+    const pieceChar = String.fromCharCode(move.promotionPiece);
+    next.board.pieces[move.square2] = sourcePiece === "P" ? pieceChar.toUpperCase() : pieceChar.toLowerCase();
   }
 
   next.board.ply += 1;
   next.board.enPassantSquare = updateEnPassantSquare(gameData, move);
   next.board.castleFlags = clearCastlingRights(next.board.castleFlags, move);
-  // Standard moves operate on classical (probability=1) boards, so use classical reset logic:
-  // piece count always changes by exactly 1 on capture, so this is equivalent to the quantum rule.
-  next.board.fiftyCount = isPawnMove || isCapture ? 0 : gameData.board.fiftyCount + 1;
-  if (isPawnMove || isCapture) {
-    let pc = 0;
-    for (let i = 0; i < 64; i++) pc += next.board.probabilities[i];
-    next.board.fiftyPieceCount = pc;
-  }
+  // The game's piece-count rule, as play keeps it: a capture resets the
+  // counter and a pawn move does not.
+  const fifty = updateFiftyMoveCounter(next);
+  next.board.fiftyCount = fifty.fiftyCount;
+  next.board.fiftyPieceCount = fifty.fiftyPieceCount;
+  next.board.repetitionPositions = nextRepetitionPositions(gameData.board, next.board, move, true);
 
   return next;
 }

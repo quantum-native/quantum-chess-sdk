@@ -12,6 +12,8 @@
  * Also includes side-to-move, castling rights, and en passant square.
  */
 
+import { isEmptyProbability } from "./core";
+
 // 12 piece types (P,N,B,R,Q,K,p,n,b,r,q,k) × 64 squares = 768 keys
 // + 1 side-to-move key
 // + 16 castling rights keys (4 bits)
@@ -66,11 +68,12 @@ export function zobristHash(
 ): number {
   let hash = 0;
 
-  // Piece-square keys (only for pieces with probability > 0.1%)
+  // Piece-square keys, for every square that holds its piece: not empty by
+  // the rules' test, the same line that empties a square and drops its label.
   for (let sq = 0; sq < 64; sq++) {
     const p = pieces[sq];
     if (p === ".") continue;
-    if (probabilities[sq] < 0.001) continue;
+    if (isEmptyProbability(probabilities[sq])) continue;
     const idx = pieceIndex(p);
     if (idx >= 0) hash ^= PIECE_SQUARE_KEYS[idx][sq];
   }
@@ -87,50 +90,4 @@ export function zobristHash(
   }
 
   return hash >>> 0; // ensure unsigned 32-bit
-}
-
-/**
- * Incrementally update hash for a piece moving from one square to another.
- */
-export function zobristMovePiece(hash: number, piece: string, from: number, to: number): number {
-  const idx = pieceIndex(piece);
-  if (idx < 0) return hash;
-  hash ^= PIECE_SQUARE_KEYS[idx][from]; // remove from source
-  hash ^= PIECE_SQUARE_KEYS[idx][to];   // add to destination
-  return hash >>> 0;
-}
-
-/**
- * Incrementally update hash for a piece being removed (captured).
- */
-export function zobristRemovePiece(hash: number, piece: string, square: number): number {
-  const idx = pieceIndex(piece);
-  if (idx < 0) return hash;
-  hash ^= PIECE_SQUARE_KEYS[idx][square];
-  return hash >>> 0;
-}
-
-/**
- * Flip side to move in hash.
- */
-export function zobristFlipSide(hash: number): number {
-  return (hash ^ SIDE_TO_MOVE_KEY) >>> 0;
-}
-
-/**
- * Update castling rights in hash.
- */
-export function zobristUpdateCastling(hash: number, oldFlags: number, newFlags: number): number {
-  hash ^= CASTLING_KEYS[oldFlags & 0xF];
-  hash ^= CASTLING_KEYS[newFlags & 0xF];
-  return hash >>> 0;
-}
-
-/**
- * Update en passant in hash.
- */
-export function zobristUpdateEP(hash: number, oldEP: number, newEP: number): number {
-  if (oldEP >= 0 && oldEP < 64) hash ^= EP_FILE_KEYS[oldEP & 7];
-  if (newEP >= 0 && newEP < 64) hash ^= EP_FILE_KEYS[newEP & 7];
-  return hash >>> 0;
 }

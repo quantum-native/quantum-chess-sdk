@@ -1,27 +1,38 @@
-import { cloneGameData, createClassicalStartGameData, fenToGameData, CLASSICAL_START_FEN, type QChessGameData } from "./core";
+import { CLASSICAL_START_FEN, type GameEnding } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
-import { createExplorer, type QuantumAdapterFactory } from "./explorer";
-import { createStackExplorer } from "./stack-explorer";
+import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
+import { isLegalChoice } from "./move-choice";
 import type {
   QCMatchConfig,
   QCMatchEvent,
-  QCPlayer,
   QCGameResult,
   QCGameDiagnostics,
-  QCQuantumHealthSnapshot,
   QCMoveChoice,
   QCClock,
-  QCMoveRecord,
   QCEngineView,
   QCExplorer,
-  QCLegalMoveSet,
+  QCForcedOutcome,
   QCMoveExecutionResult
 } from "./types";
 
-const DEFAULT_MAX_PLY = 500;
+/**
+ * Ply cap for games with no human in them (bot-vs-bot runs, tournaments, AI
+ * vs AI in the app), which have no player to stop a game that wanders. It is
+ * not a rule of quantum chess: a game a person plays has no cap, and the
+ * runner applies one only when the config asks for it. It counts the plies
+ * the match plays, from its first turn.
+ */
+export const BOT_MATCH_MAX_PLY = 500;
 
 export type QCMatchEventHandler = (event: QCMatchEvent) => void | Promise<void>;
+
+/** The sandbox settings a running match plays under. */
+export interface QCSandboxSettings {
+  ignoreTurnOrder: boolean;
+  forceMeasurement: "random" | "m0" | "m1";
+  respectWinCondition: boolean;
+}
 
 /**
  * Drives a game between two QCPlayers. Manages turn order, time control,
@@ -31,9 +42,30 @@ export type QCMatchEventHandler = (event: QCMatchEvent) => void | Promise<void>;
 export class QCMatchRunner {
   private readonly config: QCMatchConfig;
   private engine: QCEngine | null = null;
-  private startingData: QChessGameData | null = null;
   private running = false;
   private aborted = false;
+  private abortWaiters: Array<() => void> = [];
+
+  /**
+   * The sandbox settings in force, or null outside the sandbox. They start
+   * from config.sandbox and setSandboxSettings changes them while the match
+   * runs; the engine and every ending check read them from here.
+   */
+  private sandbox: QCSandboxSettings | null = null;
+  /** Bumped on every settings change, so a turn can tell its view went stale. */
+  private sandboxVersion = 0;
+  private sandboxWaiters: Array<() => void> = [];
+  /** config.sandbox.liveSettings: the host may call setSandboxSettings. */
+  private sandboxLive = false;
+  /**
+   * Set when the win condition is turned on: the position may already be
+   * an ending, which the next ending check calls.
+   */
+  private standingEndingCheck = false;
+  /** The board's ply at the match's first turn: the ply cap counts from here. */
+  private startPly = 0;
+  /** Outcomes the match's owner fixed with forceOutcomeAt, by ply. */
+  private ownerOutcomes = new Map<number, QCForcedOutcome>();
 
   // Time tracking
   private whiteMs = 0;
@@ -67,16 +99,31 @@ export class QCMatchRunner {
 
     const position = config.startingPosition
       ?? { startingFen: CLASSICAL_START_FEN, history: [] };
+    // A sandbox's history may hold moves played with turn order off, now or
+    // before its switch went back on (an undo restarts the match), so its
+    // replay ignores turn order. applySandboxToEngine then sets the switch
+    // as the match plays it.
+    if (config.sandbox) engine.setIgnoreTurnOrder(true);
     engine.initializeFromPosition(position);
 
-    this.startingData = fenToGameData(position.startingFen) ?? createClassicalStartGameData();
-
-    if (config.sandbox?.ignoreTurnOrder) {
-      engine.setIgnoreTurnOrder(true);
-    }
-    if (config.sandbox?.forceMeasurement) {
-      engine.setForceMeasurement(config.sandbox.forceMeasurement);
-    }
+    this.sandbox = config.sandbox
+      ? {
+          ignoreTurnOrder: config.sandbox.ignoreTurnOrder ?? false,
+          forceMeasurement: config.sandbox.forceMeasurement ?? "random",
+          respectWinCondition: config.sandbox.respectWinCondition ?? false,
+        }
+      : null;
+    this.sandboxLive = config.sandbox?.liveSettings ?? false;
+    this.sandboxVersion = 0;
+    // The endings are checked at the start, after any setup moves, and after
+    // every move (rules 1.0, End of the game). Before the first turn that is
+    // the starting position, or the position after the history this match
+    // starts from: a start with no king, or with the fifty-move counter at
+    // 100 or more, ends before anyone moves.
+    this.standingEndingCheck = true;
+    this.startPly = engine.getGameData().board.ply;
+    this.ownerOutcomes.clear();
+    this.applySandboxToEngine();
 
     if (config.timeControl) {
       this.whiteMs = config.clocks?.whiteMs ?? config.timeControl.initialSeconds * 1000;
@@ -91,7 +138,6 @@ export class QCMatchRunner {
   ): Promise<QCGameResult> {
     const { config } = this;
     const engine = this.engine!;
-    const startingData = this.startingData!;
     this.running = true;
     this.aborted = false;
 
@@ -100,30 +146,19 @@ export class QCMatchRunner {
     if (white.initialize) await white.initialize();
     if (black.initialize) await black.initialize();
 
-    const maxPly = config.maxPly ?? DEFAULT_MAX_PLY;
+    const maxPly = config.maxPly ?? Number.POSITIVE_INFINITY;
 
     // Game loop
     let consecutiveErrors = 0;
     const MAX_CONSECUTIVE_ERRORS = 3;
 
-    // Quantum health peak tracking
-    const peaks = { maxPropertyCount: 0, maxAncillaCount: 0, minTotalProbability: Infinity, plyAtMaxProperties: 0 };
-    const getQuantumHealth = (): QCQuantumHealthSnapshot | undefined => {
-      try { return (engine as any).quantum?.getHealthSnapshot?.(); } catch { return undefined; }
-    };
-    const updatePeaks = (h: QCQuantumHealthSnapshot | undefined, ply: number) => {
-      if (!h) return;
-      if (h.propertyCount > peaks.maxPropertyCount) { peaks.maxPropertyCount = h.propertyCount; peaks.plyAtMaxProperties = ply; }
-      if (h.ancillaCount > peaks.maxAncillaCount) peaks.maxAncillaCount = h.ancillaCount;
-      if (h.totalProbability < peaks.minTotalProbability) peaks.minTotalProbability = h.totalProbability;
-    };
 
     while (this.running && !this.aborted) {
       const gameData = engine.getGameData();
       const ply = gameData.board.ply;
 
-      if (ply >= maxPly) {
-        return this.endGame("draw", "max_ply", onEvent, undefined, peaks);
+      if (ply - this.startPly >= maxPly) {
+        return this.endGame("draw", "max_ply", onEvent);
       }
 
       const isWhiteTurn = ply % 2 === 0;
@@ -132,41 +167,57 @@ export class QCMatchRunner {
       const color: "white" | "black" = isWhiteTurn ? "white" : "black";
       const faultColor: "white" | "black" = color; // player whose turn it is
 
-      // Build view with legal moves
-      const ignoreTurnOrder = config.sandbox?.ignoreTurnOrder;
-      const view = engine.getView(ignoreTurnOrder);
-
-      // If the active player has quantum disabled, remove splits/merges
-      const playerQuantum = activePlayer.quantumEnabled ?? true;
-      if (!playerQuantum) {
-        view.legalMoves = {
-          standard: view.legalMoves.standard,
-          splits: [],
-          merges: [],
-          count: view.legalMoves.standard.length
-        };
-        view.quantumEnabled = false;
+      // Before the first turn, or after the win condition was turned on
+      // between moves, the position may already be an ending, which the
+      // ending check calls in the rules' order (a king gone, then the
+      // fifty-move and repetition rules, then no legal move). A king gone is
+      // read against the last move's capture, so one that move took is
+      // "checkmate" and one gone earlier, or missing from the start, reads
+      // as "measurement".
+      // The flag waits while the win condition is off again, so turning it
+      // on and back off before the next move calls nothing.
+      if (this.standingEndingCheck && this.winConditionsOn()) {
+        this.standingEndingCheck = false;
+        const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
+        if (standing) return this.endOnEnding(standing, onEvent);
       }
 
-      // Check stalemate (no legal moves)
-      if (view.legalMoves.count === 0) {
-        return this.endGame("draw", "stalemate", onEvent, undefined, peaks);
+      // A position with no legal move is over before anyone moves. With the
+      // win condition on, the check above or gameEndingAfterMove after the
+      // last move has already caught it, after the king and measured
+      // endings. With the win
+      // condition off a lab with live settings calls no ending, not even
+      // this draw: the runner waits for a setting to change (turn order off
+      // may give a move, or the win condition on calls the draw) or for a
+      // stop. With fixed settings nothing can change, so the game ends.
+      if (!engine.hasLegalMove()) {
+        if (this.winConditionsOn() || !this.sandboxLive) return this.endGame("draw", "stalemate", onEvent);
+        await this.untilSandboxChange();
+        continue;
       }
 
-      // Build clock
-      const clock = this.buildClock(isWhiteTurn);
+      // Build view with legal moves, under the settings in force now.
+      const settingsVersion = this.sandboxVersion;
+      let view = this.turnView(activePlayer);
+
+      // Build clock: the host's live clocks when it keeps them, else ours
+      const clock = config.clockSource ? config.clockSource(color) : this.buildClock(isWhiteTurn);
       this.turnStartedAt = Date.now();
 
-      // Build explorer for AI players
+      // An explorer for AI players. Lazy: the replay into its simulation
+      // runs only if the player touches it, so engines that search on their
+      // own board don't pay for it on their clock.
       let explorer: QCExplorer | null = null;
       if (activePlayer.control === "ai" && adapterFactory) {
-        explorer = createStackExplorer(engine, startingData, adapterFactory);
+        explorer = createLazyStackExplorer(engine, view.rules, adapterFactory);
       }
 
       // Ask the active player for their move
       let choice: QCMoveChoice;
+      let turnMs: number;
       try {
         choice = await activePlayer.chooseMove(view, explorer, clock);
+        turnMs = Date.now() - this.turnStartedAt;
       } catch (err) {
         const msg = (err as Error)?.message ?? String(err);
         const isOOM = msg.includes("OutOfMemory") || msg.includes("out of memory") || msg.includes("memory access out of bounds") || err instanceof RangeError;
@@ -180,32 +231,32 @@ export class QCMatchRunner {
           failureClass,
           errorMessage: msg,
           errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
-          quantumState: getQuantumHealth(),
-        }, peaks);
+        });
       } finally {
-        if (explorer && typeof (explorer as any).dispose === "function") {
-          (explorer as any).dispose();
-        }
+        explorer?.dispose();
       }
 
       if (this.aborted) {
-        return this.endGame("draw", "abort", onEvent, undefined, peaks);
+        return this.endGame("draw", "abort", onEvent);
       }
+
+      // How the player arrived at the move.
+      const choiceMeta = choice.meta;
 
       // Deduct time
       if (config.timeControl) {
-        const elapsed = Date.now() - this.turnStartedAt;
+        const elapsed = turnMs;
         if (isWhiteTurn) {
           this.whiteMs -= elapsed;
           if (this.whiteMs <= 0) {
-            return this.endGame("black", "timeout", onEvent, undefined, peaks);
+            return this.endGame("black", "timeout", onEvent);
           }
           this.whiteMs += config.timeControl.incrementSeconds * 1000;
           this.whiteMs = Math.min(this.whiteMs, config.timeControl.maxSeconds * 1000);
         } else {
           this.blackMs -= elapsed;
           if (this.blackMs <= 0) {
-            return this.endGame("white", "timeout", onEvent, undefined, peaks);
+            return this.endGame("white", "timeout", onEvent);
           }
           this.blackMs += config.timeControl.incrementSeconds * 1000;
           this.blackMs = Math.min(this.blackMs, config.timeControl.maxSeconds * 1000);
@@ -218,6 +269,16 @@ export class QCMatchRunner {
         });
       }
 
+      // A sandbox setting changed while the player chose: the move is the
+      // first under the new settings, so it is checked against them.
+      // A choice the new settings no longer allow (turn order turned on
+      // while the other side's piece was picked) is not the player's fault:
+      // ask again under the new settings.
+      if (this.sandboxVersion !== settingsVersion) {
+        view = this.turnView(activePlayer);
+        if (!isLegalChoice(choice, view.legalMoves)) continue;
+      }
+
       // Validate the choice against legal moves
       if (!isLegalChoice(choice, view.legalMoves)) {
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}:`, JSON.stringify(choice));
@@ -227,27 +288,47 @@ export class QCMatchRunner {
           faultPlayer: faultColor,
           failureClass: "quantum_divergence",
           attemptedMove: JSON.stringify(choice),
-          quantumState: getQuantumHealth(),
-        }, peaks);
+        });
       }
 
+      // The outcome the move's measurement must give, if anyone but the
+      // engine's draw decides it. Only the match's owner can: the server, a
+      // config hook, or forceOutcomeAt. Nothing on the player's choice is
+      // read, so a player cannot pick its own outcome (in play the rules
+      // draw it with its Born probability).
+      //
       // Server authority: resolve the canonical measurement outcome BEFORE
       // executing locally. This keeps the mover's quantum state in lockstep
       // with the server's RNG — without this, the mover commits a local
       // outcome and the opponent commits the server's outcome, silently
       // forking their simulations on every measurement.
+      let forced: QCForcedOutcome | null;
       if (config.serverAuthority && activePlayer.control !== "human_remote") {
-        const resolved = await config.serverAuthority.resolveServerOutcome(choice, ply);
-        if (!resolved) {
+        const verdict = await config.serverAuthority.resolveServerOutcome(choice, ply);
+        if (!verdict) {
+          // Same rule as an engine refusal below: a human picks again, an AI
+          // may resubmit the same move forever, so its rejections count.
           onEvent?.({ type: "error", ply, message: "Server rejected move" });
+          if (activePlayer.control === "ai" && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+            return this.endGame("draw", "abort", onEvent, {
+              faultPlayer: faultColor,
+              failureClass: "player_exception",
+              errorMessage: "Server rejected move",
+              attemptedMove: JSON.stringify(choice),
+              consecutiveErrors,
+            });
+          }
           continue;
         }
-        choice = resolved;
+        forced = verdict.outcome;
+      } else if (config.serverAuthority) {
+        forced = config.serverAuthority.remoteOutcome(choice, ply);
+      } else {
+        forced = this.ownerOutcomes.get(ply) ?? config.forcedOutcome?.(choice, ply) ?? null;
       }
 
-      // Apply server-forced measurement if the remote player provided one
-      if (choice._forceMeasurement) {
-        engine.setForceMeasurement(choice._forceMeasurement);
+      if (forced) {
+        engine.setForceMeasurement(forced);
       }
 
       // Execute the move
@@ -260,8 +341,8 @@ export class QCMatchRunner {
         const isOOM = msg.includes("OutOfMemory") || msg.includes("out of memory") || msg.includes("memory access out of bounds") || err instanceof RangeError;
         console.error(`[QCMatchRunner] executeMove threw for ${activePlayer.name} at ply ${ply} (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}${isOOM ? ", OOM" : ""}):`, msg);
         onEvent?.({ type: "error", ply, message: `Move execution error: ${msg}` });
-        if (choice._forceMeasurement) {
-          engine.setForceMeasurement("random");
+        if (forced) {
+          this.restoreForcing();
         }
         if (isOOM || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
           const reason = isOOM ? "oom" as const : "abort" as const;
@@ -271,16 +352,15 @@ export class QCMatchRunner {
             errorMessage: msg,
             errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
             attemptedMove: JSON.stringify(choice),
-            quantumState: getQuantumHealth(),
             consecutiveErrors,
-          }, peaks);
+          });
         }
         continue;
       }
 
-      // Reset force measurement after execution
-      if (choice._forceMeasurement) {
-        engine.setForceMeasurement("random");
+      // Back to the match's own forcing after an outcome the owner fixed
+      if (forced) {
+        this.restoreForcing();
       }
 
       if (!result.success) {
@@ -296,9 +376,8 @@ export class QCMatchRunner {
               failureClass: "player_exception",
               errorMessage: result.error,
               attemptedMove: JSON.stringify(choice),
-              quantumState: getQuantumHealth(),
               consecutiveErrors,
-            }, peaks);
+            });
           }
           continue;
         }
@@ -308,20 +387,16 @@ export class QCMatchRunner {
           faultPlayer: faultColor,
           failureClass: "execution_failure",
           attemptedMove: JSON.stringify(choice),
-          quantumState: getQuantumHealth(),
-        }, peaks);
+        });
       }
 
       consecutiveErrors = 0;
+      this.ownerOutcomes.delete(ply);
 
       // The move is now part of the game and can't be taken back (undo
       // rebuilds the position from scratch instead). Release the adapter's
       // undo state so it doesn't accumulate for the length of the game.
       engine.commitUndoStack();
-
-      // Capture quantum health after move
-      const health = getQuantumHealth();
-      updatePeaks(health, ply);
 
       // Emit move event
       await onEvent?.({
@@ -336,7 +411,8 @@ export class QCMatchRunner {
           merges: view.legalMoves.merges.length,
           total: view.legalMoves.count,
         },
-        quantumHealth: health,
+        ...(choiceMeta ? { choiceMeta } : {}),
+        turnMs,
       });
 
       // Notify inactive player
@@ -347,51 +423,156 @@ export class QCMatchRunner {
       // move doesn't appear until after the AI responds.
       await new Promise((r) => setTimeout(r, config.moveDelayMs ?? 0));
 
-      // Check win conditions (sandbox skips unless respectWinCondition is on)
-      const checkWin = !config.sandbox || config.sandbox.respectWinCondition;
-      if (checkWin) {
-        const winResult = engine.checkWinCondition();
-        if (winResult) {
-          const gd = engine.getGameData();
-          console.warn(`[QCMatchRunner] Win detected: ${winResult} after ply ${gd.board.ply}. Move: ${result.moveRecord.moveString}`);
-          console.warn(`[QCMatchRunner] Pieces:`, gd.board.pieces.join(""));
-          console.warn(`[QCMatchRunner] Probs:`, gd.board.probabilities.map(p => p.toFixed(2)).join(","));
-          if (winResult === "draw") {
-            // Mutual annihilation: one measurement removed both kings.
-            return this.endGame("draw", "annihilation", onEvent, undefined, peaks);
-          }
-          const winner = winResult === "white_win" ? "white" : "black";
-          // "checkmate" means the winning move took the king off his square;
-          // "measurement" means a collapse removed him without the move
-          // landing on him (the Copenhagen ending). Classified by what the
-          // move captured, NOT by whether it measured: a slide that measures
-          // its way through a superposed blocker and takes the king is still
-          // a capture (that one is the Tunneling feat, not Copenhagen).
-          // Known coarseness, accepted: a move onto the last surviving
-          // branch of a half-captured king whose measurement finds him
-          // already gone still reads as a capture here — the record cannot
-          // tell that sub-case apart, and attacking the king's own square
-          // reads as a capture win to the player anyway.
-          const kingCaptured =
-            (result.moveRecord.capturedPiece ?? "").toLowerCase() === "k";
-          return this.endGame(winner, kingCaptured ? "checkmate" : "measurement", onEvent, undefined, peaks);
-        }
-
-        // Check fifty-move rule
-        if (engine.checkFiftyMoveRule()) {
-          return this.endGame("draw", "fifty_move", onEvent, undefined, peaks);
-        }
+      // How the move ended the game, if it did: the ending check the relay
+      // and the correspondence server share (qc-core gameEnding.ts). A
+      // sandbox with the win condition off calls no ending here; with no
+      // legal move left the loop's top waits (live settings) or draws.
+      if (!this.winConditionsOn()) continue;
+      // This check covers the position the win condition was turned on in.
+      this.standingEndingCheck = false;
+      const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".", true);
+      if (ending?.kind === "over" && ending.reason !== "stalemate") {
+        console.warn(`[QCMatchRunner] Win detected: ${ending.result} after ply ${engine.getGameData().board.ply}. Move: ${result.moveRecord.moveString}`);
       }
+      if (ending) return this.endOnEnding(ending, onEvent);
     }
 
     // Should not reach here unless aborted
-    return this.endGame("draw", "abort", onEvent, undefined, peaks);
+    return this.endGame("draw", "abort", onEvent);
+  }
+
+  /**
+   * End the match on an ending gameEndingAfterMove found. A measured ending
+   * measures the board here, unless a server decides the game.
+   */
+  private async endOnEnding(ending: GameEnding, onEvent?: QCMatchEventHandler): Promise<QCGameResult> {
+    const engine = this.engine!;
+    if (ending.kind === "over") {
+      if (ending.reason !== "stalemate") {
+        const gd = engine.getGameData();
+        console.warn(`[QCMatchRunner] Pieces:`, gd.board.pieces.join(""));
+        console.warn(`[QCMatchRunner] Probs:`, gd.board.probabilities.map(p => p.toFixed(2)).join(","));
+      }
+      // "checkmate" means the winning move took the king off his square;
+      // "measurement" means a collapse removed him without the move
+      // landing on him (the Copenhagen ending). Classified by what the
+      // move captured, NOT by whether it measured: a slide that measures
+      // its way through a superposed blocker and takes the king is still
+      // a capture (that one is the Tunneling feat, not Copenhagen).
+      // Known coarseness, accepted: a move onto the last surviving
+      // branch of a half-captured king whose measurement finds him
+      // already gone still reads as a capture here — the record cannot
+      // tell that sub-case apart, and attacking the king's own square
+      // reads as a capture win to the player anyway.
+      const winner = ending.result === "white_win" ? "white" : ending.result === "black_win" ? "black" : "draw";
+      return this.endGame(winner, ending.reason, onEvent);
+    }
+    // Fifty-move rule and threefold repetition: the whole board is
+    // measured and the surviving kings decide. With a server deciding the
+    // game, the server measures and the runner waits to be stopped: the
+    // controller ends the game on the server's verdict, as it does for a
+    // timeout. Measuring here too would roll a second, different result.
+    if (this.config.serverAuthority) {
+      await this.untilAborted();
+      return this.endGame("draw", "abort", onEvent);
+    }
+    const outcome = engine.measureForEnding();
+    const winner = outcome === "white_win" ? "white" : outcome === "black_win" ? "black" : "draw";
+    return this.endGame(winner, ending.rule, onEvent);
+  }
+
+  /** Whether this match calls endings: always, except a sandbox with the win condition off. */
+  private winConditionsOn(): boolean {
+    return !this.sandbox || this.sandbox.respectWinCondition;
+  }
+
+  /**
+   * The view a player chooses from: the legal moves under the turn order in
+   * force. A player with quantum moves off (a bot setting, not a rule) is
+   * offered only standard moves, unless it has none: then it gets the whole
+   * list, since the rules, not the setting, say whether it can move.
+   */
+  private turnView(player: QCMatchConfig["white"]): QCEngineView {
+    const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
+    const playerQuantum = player.quantumEnabled ?? true;
+    if (!playerQuantum && view.legalMoves.standard.length > 0) {
+      view.legalMoves = {
+        standard: view.legalMoves.standard,
+        splits: [],
+        merges: [],
+        count: view.legalMoves.standard.length
+      };
+      view.quantumEnabled = false;
+    }
+    return view;
+  }
+
+  /** Push the sandbox settings into the engine. Outside the sandbox the engine keeps its defaults. */
+  private applySandboxToEngine(): void {
+    if (!this.engine || !this.sandbox) return;
+    this.engine.setIgnoreTurnOrder(this.sandbox.ignoreTurnOrder);
+    this.engine.setForceMeasurement(this.sandbox.forceMeasurement, { refuseImpossible: true });
+  }
+
+  /**
+   * Fix the measurement outcome of the move played at `ply`, for the code
+   * that owns the match and holds the runner (the puzzle editor replaying a
+   * recorded branch with its missing outcome), never for a player. It holds
+   * until a move is played at that ply. Ignored in a match with a server
+   * authority, whose server decides every outcome.
+   */
+  forceOutcomeAt(ply: number, outcome: QCForcedOutcome): void {
+    this.ownerOutcomes.set(ply, outcome);
+  }
+
+  /** The match's own forcing, after a move whose outcome the owner fixed. */
+  private restoreForcing(): void {
+    if (this.sandbox) this.applySandboxToEngine();
+    else this.engine?.setForceMeasurement("random");
+  }
+
+  /**
+   * Change the sandbox settings while the match runs. Each takes effect from
+   * the next move: the move a player is choosing now is checked and played
+   * under the new settings. Turning the win condition on calls an ending the
+   * position already stands in at the next ending check: before the next
+   * move if the runner is between moves or waiting on a position with no
+   * legal move, otherwise right after the move being chosen.
+   */
+  setSandboxSettings(settings: QCSandboxSettings): void {
+    if (!this.sandbox || !this.sandboxLive) {
+      throw new Error("QCMatchRunner: setSandboxSettings on a match without live sandbox settings");
+    }
+    if (settings.respectWinCondition && !this.sandbox.respectWinCondition) this.standingEndingCheck = true;
+    this.sandbox = { ...settings };
+    this.sandboxVersion++;
+    this.applySandboxToEngine();
+    for (const resolve of this.sandboxWaiters.splice(0)) resolve();
+  }
+
+  /** The sandbox settings in force, or null outside the sandbox. */
+  getSandboxSettings(): Readonly<QCSandboxSettings> | null {
+    return this.sandbox ? { ...this.sandbox } : null;
+  }
+
+  /** Resolves on the next sandbox settings change, or on abort. */
+  private untilSandboxChange(): Promise<void> {
+    if (this.aborted) return Promise.resolve();
+    return new Promise((resolve) => this.sandboxWaiters.push(resolve));
   }
 
   /** Abort a running match. */
   abort(): void {
     this.aborted = true;
     this.running = false;
+    for (const resolve of this.abortWaiters.splice(0)) resolve();
+    for (const resolve of this.sandboxWaiters.splice(0)) resolve();
+  }
+
+  /** Resolves once abort() has been called. */
+  private untilAborted(): Promise<void> {
+    if (this.aborted) return Promise.resolve();
+    return new Promise((resolve) => this.abortWaiters.push(resolve));
   }
 
   /** Get the current engine view (for spectating). */
@@ -421,19 +602,19 @@ export class QCMatchRunner {
     winner: "white" | "black" | "draw",
     reason: QCGameResult["reason"],
     onEvent?: QCMatchEventHandler,
-    diagnostics?: QCGameDiagnostics,
-    peaks?: { maxPropertyCount: number; maxAncillaCount: number; minTotalProbability: number; plyAtMaxProperties: number }
+    diagnostics?: QCGameDiagnostics
   ): QCGameResult {
     this.running = false;
     const engine = this.engine!;
+    const endingMeasurement = engine.getGameData().position.endingMeasurement;
 
     const result: QCGameResult = {
       winner,
       reason,
       totalPly: engine.getGameData().board.ply,
       moveHistory: [...engine.getMoveHistory()],
+      ...(endingMeasurement ? { endingMeasurement: endingMeasurement.map((m) => ({ ...m })) } : {}),
       ...(diagnostics ? { diagnostics } : {}),
-      ...(peaks && peaks.maxPropertyCount > 0 ? { quantumPeaks: peaks } : {}),
     };
 
     // Notify players
@@ -442,32 +623,5 @@ export class QCMatchRunner {
 
     onEvent?.({ type: "game_over", result });
     return result;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Validation helpers
-// ---------------------------------------------------------------------------
-
-function isLegalChoice(choice: QCMoveChoice, legalMoves: QCLegalMoveSet): boolean {
-  switch (choice.type) {
-    case "standard":
-      return legalMoves.standard.some(
-        (m) => m.from === choice.from && m.to === choice.to
-      );
-    case "split":
-      return legalMoves.splits.some(
-        (m) =>
-          m.from === choice.from &&
-          ((m.targetA === choice.targetA && m.targetB === choice.targetB) ||
-           (m.targetA === choice.targetB && m.targetB === choice.targetA))
-      );
-    case "merge":
-      return legalMoves.merges.some(
-        (m) =>
-          m.to === choice.to &&
-          ((m.sourceA === choice.sourceA && m.sourceB === choice.sourceB) ||
-           (m.sourceA === choice.sourceB && m.sourceB === choice.sourceA))
-      );
   }
 }

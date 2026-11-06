@@ -49,7 +49,7 @@ export function swissPairing(
   previousPairings: Set<string>
 ): [number, number][] {
   // Sort by score descending
-  const indexed = standings.map((s, i) => ({
+  const indexed = standings.map((s) => ({
     originalIdx: playerNames.indexOf(s.player),
     score: s.score,
     name: s.player

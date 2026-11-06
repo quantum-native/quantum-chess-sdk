@@ -4,7 +4,9 @@ import type {
   QCExplorer,
   QCGameResult,
   QCMoveChoice,
+  QCMoveMeta,
   QCMoveRecord,
+  QCMoveSource,
   QCPlayer
 } from "../types";
 import { SerialQueue } from "../serial-queue";
@@ -67,7 +69,8 @@ export class ModuleWorkerPlayer implements QCPlayer {
   ): Promise<QCMoveChoice> {
     const response = await this.requests.run(() => this.request({ type: "chooseMove", view, clock }));
     if (response.type !== "move") throw new Error("Custom AI worker did not return a move.");
-    return response.choice;
+    const { meta, ...choice } = response.choice;
+    return { ...(choice as QCMoveChoice), meta: readMeta(meta) };
   }
 
   onOpponentMove(move: QCMoveRecord, view: QCEngineView): void {
@@ -112,4 +115,26 @@ export class ModuleWorkerPlayer implements QCPlayer {
       worker.postMessage(message);
     });
   }
+}
+
+const MOVE_SOURCES: ReadonlySet<QCMoveSource> = new Set<QCMoveSource>([
+  "engine", "candidate", "retry", "king_guard", "certain_capture",
+  "fallback_d3", "fallback_d1", "random", "pure_sdk", "custom"
+]);
+
+/**
+ * The meta a worker AI sent, kept to the fields and types QCMoveMeta
+ * allows, since the module is someone else's code. An AI that sent none,
+ * or an unknown source, is recorded as "custom".
+ */
+function readMeta(raw: unknown): QCMoveMeta {
+  const m = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const source = MOVE_SOURCES.has(m.source as QCMoveSource) ? (m.source as QCMoveSource) : "custom";
+  const meta: QCMoveMeta = { source };
+  if (typeof m.reason === "string" && m.reason) meta.reason = m.reason.slice(0, 32);
+  for (const key of ["depth", "scoreCp", "engineMs", "kingRisk"] as const) {
+    const v = m[key];
+    if (typeof v === "number" && Number.isFinite(v)) meta[key] = v;
+  }
+  return meta;
 }

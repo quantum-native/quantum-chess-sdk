@@ -10,6 +10,8 @@
  * For pawns: separate tables for pushes and captures.
  */
 
+import { enPassantRankFor, isEmptyProbability, isFullProbability } from "./core";
+
 // ---------------------------------------------------------------------------
 // Board geometry helpers
 // ---------------------------------------------------------------------------
@@ -198,22 +200,17 @@ export function fastLegalTargets(
 ): number[] {
   const targets: number[] = [];
   const pt = piece.toLowerCase();
-  const PROB_EPSILON = 1e-6;
 
-  // Helper: can this piece land on target? (empty, or enemy, or same-color superposed)
-  const canLandOn = (sq: number): boolean => {
+  // Empty and full are the rules' own tests (qc-core rules.ts), so this
+  // generator and getLegalTargets cannot draw the line in different places.
+  const isFull = (sq: number): boolean => isFullProbability(probs[sq]);
+  const isEnemyLabel = (sq: number): boolean => {
     const tp = pieces[sq];
-    if (tp === "." || probs[sq] < PROB_EPSILON) return true; // empty
-    const targetWhite = tp >= "A" && tp <= "Z";
-    if (targetWhite !== isWhite) return true; // enemy piece (capture)
-    // Same color: can land if target is in superposition (excluded variant)
-    return probs[sq] < 1 - PROB_EPSILON;
+    return tp !== "." && (tp >= "A" && tp <= "Z") !== isWhite;
   };
 
-  // Helper: is square fully occupied (blocks sliding)?
-  const isFull = (sq: number): boolean => {
-    return pieces[sq] !== "." && probs[sq] > 1 - PROB_EPSILON;
-  };
+  // A piece lands on any square that is not full or carries an enemy label.
+  const canLandOn = (sq: number): boolean => !isFull(sq) || isEnemyLabel(sq);
 
   switch (pt) {
     case "n":
@@ -230,14 +227,17 @@ export function fastLegalTargets(
       const rank = isWhite ? 0 : 7;
       const kingSq = rank * 8 + 4;
       if (source === kingSq) {
+        // The side's own rook must stand on the corner: with no rook there
+        // the engine would write one onto f1/d1 and clear the corner.
+        const rook = isWhite ? "R" : "r";
         // King-side: K=bit 0 (white), k=bit 2 (black)
         const ksBit = isWhite ? 1 : 4;
-        if ((castleFlags & ksBit) && !isFull(kingSq + 1) && !isFull(kingSq + 2)) {
+        if ((castleFlags & ksBit) && pieces[kingSq + 3] === rook && !isFull(kingSq + 1) && !isFull(kingSq + 2)) {
           targets.push(kingSq + 2);
         }
         // Queen-side: Q=bit 1 (white), q=bit 3 (black)
         const qsBit = isWhite ? 2 : 8;
-        if ((castleFlags & qsBit) && !isFull(kingSq - 1) && !isFull(kingSq - 2) && !isFull(kingSq - 3)) {
+        if ((castleFlags & qsBit) && pieces[kingSq - 4] === rook && !isFull(kingSq - 1) && !isFull(kingSq - 2) && !isFull(kingSq - 3)) {
           targets.push(kingSq - 2);
         }
       }
@@ -281,19 +281,15 @@ export function fastLegalTargets(
         targets.push(t);
       }
 
-      // Captures: target must have enemy piece (or same-color superposed) or be en passant.
-      // Pawns can only capture diagonally — no excluded variant for pawns onto friendly pieces
-      // in standard chess. In quantum chess, a pawn CAN capture diagonally to a square with
-      // a superposed enemy piece (measurement), but NOT to a friendly superposed piece.
+      // Diagonals: onto a square that carries an enemy label and is not
+      // empty, or onto the en passant square when the other side set it
+      // (rank 6 for White, rank 3 for Black). Never onto a friendly label.
+      const epRank = enPassantRankFor(isWhite ? "white" : "black");
       for (const t of captures) {
-        if (t === enPassantSquare) {
+        if (isEnemyLabel(t) && !isEmptyProbability(probs[t])) {
           targets.push(t);
-        } else {
-          const tp = pieces[t];
-          if (tp === "." || probs[t] < PROB_EPSILON) continue;
-          const targetWhite = tp >= "A" && tp <= "Z";
-          if (targetWhite !== isWhite) targets.push(t); // enemy (capture variant)
-          // No excluded variant for pawn diagonal moves — pawns don't "exclude" through friendly pieces
+        } else if (t === enPassantSquare && rankOf(t) === epRank) {
+          targets.push(t);
         }
       }
       break;

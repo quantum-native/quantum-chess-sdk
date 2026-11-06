@@ -113,6 +113,10 @@ export function parseSan(san: string, gameData: QChessGameData): QChessMove {
 
   const source = candidates[0];
   const move = buildStandardMoveFromSquares(source, target, gameData);
+  const lastRank = sideToMove === "white" ? 7 : 0;
+  if (pieceLetter === "P" && getRank(target) === lastRank && !promotionLetter) {
+    throw new SanParseError(`Promotion "${san}" does not name a piece (e.g. "${targetSan}=Q")`, san);
+  }
   if (promotionLetter) {
     const promChar =
       sideToMove === "white"

@@ -4,8 +4,7 @@ import type {
   QCExplorer,
   QCMoveChoice,
   QCClock,
-  QCGameResult,
-  QCMoveRecord
+  QCGameResult
 } from "../types";
 
 /**

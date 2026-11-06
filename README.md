@@ -1,6 +1,8 @@
 # Quantum Chess SDK
 
-Build AI players for [Quantum Chess](https://quantumchess.net). The SDK provides the full quantum chess engine (legal moves, quantum state simulation, measurements) so you only need to implement one method: pick a move.
+Build AI players and run experiments for [Quantum Chess](https://quantumchess.net). The SDK carries the game's own engine (legal moves, quantum state simulation, measurements), so a player only has to implement one method: pick a move.
+
+This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). `SDK_SPEC` names the rules version, the record format and the SHA-256 of the engine build it ships, so a result can say exactly what it ran on, and `checkReferenceGames` checks this build against the reference games published with the rules.
 
 ## Install
 
@@ -8,7 +10,7 @@ Build AI players for [Quantum Chess](https://quantumchess.net). The SDK provides
 npm install @quantum-native/quantum-chess-sdk
 ```
 
-No registry configuration is needed — the package and its engine are on the
+No registry configuration is needed: the package and its engine are on the
 public npm registry. If install fails with a **404 / "not found" from
 `npm.pkg.github.com`**, your `.npmrc` is routing the `@quantum-native` scope to
 GitHub Packages. Remove that line so the scope resolves to public npm:
@@ -57,6 +59,11 @@ You return one of:
 { type: "merge", sourceA: 16, sourceB: 18, to: 1 }   // knight merges
 ```
 
+Two optional riders exist for rulesets that allow them; the engine refuses a rider the active rules forbid:
+
+- **`phaseQuarters`** -- a phase rotation of the moving piece, in quarter turns, snapped to a whole degree. Written `.p<degrees>` in a record, so `phaseQuarters: 1` is `.p90`. Needs `allowPhaseRotation`; any angle other than a whole quarter turn also needs `phaseAnyAngle`.
+- **`splitShare`** -- on a split or merge, the share of the piece sent to the first target, snapped to a whole percent strictly between 0 and 1. Written `.s<percent>`, so `splitShare: 0.25` is `.s25`. Needs `allowSplitStrength`. A merge at a share undoes the split at that share.
+
 ## Explorer (Lookahead)
 
 The `explorer` lets you try moves without affecting the real game. Apply a move, evaluate, then undo to try the next one:
@@ -71,15 +78,14 @@ async chooseMove(view, explorer, clock) {
   for (const move of view.legalMoves.standard) {
     const choice = { type: "standard" as const, from: move.from, to: move.to };
     const result = explorer.apply(choice);
+    if (!result.success) continue;   // refused: nothing changed, nothing to undo
 
-    if (result.success && !result.measured) {
-      const score = explorer.evaluate().score;
-      if (score > bestScore) {
-        bestScore = score;
-        bestMove = move;
-      }
-      explorer.undo();
+    const score = explorer.evaluate().score;
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = move;
     }
+    explorer.undo();                 // one undo for every successful apply
   }
 
   return { type: "standard", from: bestMove.from, to: bestMove.to };
@@ -88,45 +94,40 @@ async chooseMove(view, explorer, clock) {
 
 ### Explorer Methods
 
-- **`apply(choice, opts?)`** -- try a move, returns `{ success, measured, measurementPassProbability }`
-- **`undo()`** -- undo the last apply, restoring the previous position
-- **`evaluate()`** -- material + probability score (positive = white advantage)
-- **`view`** -- current game state at this node (pieces, probabilities, legal moves)
+- **`apply(choice, opts?)`** -- try a move, returns `{ success, measured, measurementPassed, measurementPassProbability }`. Every `success: true` result is paired with exactly one `undo()`; a `success: false` result changed nothing and must not be undone.
+- **`undo()`** -- undo the last apply. The position comes back exactly, quantum state included, even after a measurement.
+- **`fork(count?)`** -- independent explorers at the current position, for parallel search. Dispose each one you fork.
+- **`sample(count)`** -- measure the whole board `count` times on copies, without touching this explorer.
+- **`evaluate()`** -- material + probability score (positive = white advantage).
+- **`view`** -- current game state at this node (pieces, probabilities, legal moves).
 
 ### Handling Measurements
 
-Some moves trigger quantum measurements with probabilistic outcomes. When `result.measured` is true, branch on both outcomes:
+Some moves measure, and the outcome is random. `measurementPassProbability` is read before the move runs, so a search can play each branch with `forceMeasurement` and weight them:
 
 ```typescript
-const result = explorer.apply(choice);
-if (result.measured) {
-  const p = result.measurementPassProbability ?? 0.5;
-
-  const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+if (pass.success) {
   const passScore = explorer.evaluate().score;
   explorer.undo();
 
-  const fail = explorer.apply(choice, { forceMeasurement: "fail" });
-  const failScore = explorer.evaluate().score;
-  explorer.undo();
-
-  const expected = p * passScore + (1 - p) * failScore;
+  const p = pass.measurementPassProbability ?? 1;
+  if (pass.measured && p < 1) {      // a certain pass has no fail branch
+    explorer.apply(choice, { forceMeasurement: "fail" });
+    const failScore = explorer.evaluate().score;
+    explorer.undo();
+    const expected = p * passScore + (1 - p) * failScore;
+  }
 }
 ```
 
-> **Note on undo across measurements:** a measurement collapses quantum state, and
-> collapse is not reversible. `undo()` after a forced-measurement apply restores the
-> board bookkeeping exactly, but superpositions the measurement collapsed stay
-> collapsed. In the pattern above, the "fail" branch is evaluated on a slightly
-> drifted state (bounded, piece-conserving). This is the same tradeoff the built-in
-> AIs accept; for exact branch comparison, `fork()` a fresh explorer per branch
-> instead of reusing one via undo.
+`forceMeasurement` exists only inside the explorer. In a real game the engine draws every outcome with its Born probability, and nothing a player returns can change that.
 
 ## Standalone Engine (analysis / tools)
 
 Most AIs only implement `chooseMove` and let the match runner own the engine.
-To drive the engine yourself — a position explorer, analysis tool, or test
-harness — use the one-call helpers. Paste the same `position` string the app
+To drive the engine yourself (a position explorer, analysis tool, or test
+harness), use the one-call helpers. Paste the same `position` string the app
 shows (FEN, setup moves, and history all supported):
 
 ```typescript
@@ -151,7 +152,7 @@ string or a `QChessPosition` object, and an optional `{ rules }` override
 (defaults to `DEFAULT_RULES`).
 
 > **`setup` moves** build quantum state (superposition/entanglement) *before*
-> the game starts — they are not game moves. The FEN's active color decides
+> the game starts. They are not game moves. The FEN's active color decides
 > whose turn it is, regardless of how many setup moves there are.
 
 <details><summary>Manual construction (if you need full control)</summary>
@@ -164,7 +165,7 @@ import {
 
 const mod = await loadQCGameModule();               // load the engine once
 const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod), {
-  ...DEFAULT_RULES, allowCastling: false,           // override any rule field
+  ...DEFAULT_RULES, allowMerge: false,              // override any rule field
 });
 engine.initializeFromPosition(
   parsePositionString("position fen 2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1")!,
@@ -175,14 +176,54 @@ const explorer = createStackExplorer(
 ```
 </details>
 
-> **Migrating from `createQuantumForgePort` (≤ 0.2.2):** earlier builds exposed a
-> port-backed adapter constructed as
-> `new QuantumChessQuantumAdapter(createQuantumForgePort(QFW))`. Both that adapter
-> and `createQuantumForgePort` were removed — use `createPositionExplorer` /
-> `createAnalysisEngine` (or `QuantumChessQuantumAdapterWasm` directly). The
-> engine, explorer, and move APIs are unchanged, and the WASM adapter matches the
-> live game exactly — including captures through the explorer and `setupMoves`,
-> which the old adapter did not always reflect.
+## Records, Reproducibility and Conformance
+
+### Where randomness lives
+
+The SDK has no dice. The engine draws each measurement, and the record keeps the outcome on the move (`.m1` passed, `.m0` failed). Replaying a record forces every recorded outcome, so a game replays to the same position every time. There is no seed to set: a game is reproducible from its record, not from a generator, which is also how it works when the measurements come from quantum hardware.
+
+The code that builds a match can fix outcomes with `QCMatchConfig.forcedOutcome` (or `playMatch`'s `forcedOutcome` option), for example to replay a known line. Players never see it.
+
+### Writing a game record
+
+```typescript
+import { createGameRunner, matchRecordPgn, DEFAULT_RULES, PureSDKAdapter, RandomPlayer } from "@quantum-native/quantum-chess-sdk";
+
+const white = new PureSDKAdapter("SDK AI", { maxDepth: 2 });
+const black = new RandomPlayer("Random");
+const runner = await createGameRunner();
+const result = await runner.playMatch(white, black, { maxPly: 200 });
+
+const pgn = matchRecordPgn({ white, black, rules: DEFAULT_RULES }, result, {
+  headers: { Event: "My experiment", Round: "1" },
+});
+```
+
+The record is PGN 1.0: it carries `QCFormat`, `QCRules` and `QCRuleset` tags, every move with its measurement outcome, the measured ending when the game ended on one, and `FEN`/`QCSetup` when the game didn't start from the standard position. Pass the same rules and starting position the match ran with. A match the harness stopped (`max_ply`, `abort`) is recorded with result `*`.
+
+`parsePgn` reads a record back and `checkGameRecord(game, adapter)` replays it, throwing `RecordRefusedError` if any move is illegal, any outcome impossible, or the result wrong.
+
+### Checking this build against the rules
+
+```typescript
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import {
+  SDK_SPEC, checkReferenceGames, loadQCGameModule, QuantumChessQuantumAdapterWasm,
+} from "@quantum-native/quantum-chess-sdk";
+
+const file = JSON.parse(readFileSync(createRequire(import.meta.url).resolve(
+  `@quantum-native/quantum-chess-sdk/reference/qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`,
+), "utf8"));
+
+const mod = await loadQCGameModule();
+const mismatches = checkReferenceGames(file, () => new QuantumChessQuantumAdapterWasm(mod));
+console.log(SDK_SPEC, mismatches.length === 0 ? "conforms" : mismatches);
+```
+
+The reference games ship in the package. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within `REFERENCE_PROBABILITY_TOLERANCE`, 1e-9), counters, castling, every legal move, and measured endings. It returns the first difference per game, or an empty list. The same file lets an independent engine check itself against the rules.
+
+When you publish results, cite `SDK_SPEC` (rules version, PGN format, engine SHA-256) along with the package version.
 
 ## Playing Against Your AI
 
@@ -299,11 +340,10 @@ The full rules are published as a technical note, [Quantum Chess rules](https://
 This package is split-licensed; see [LICENSE.md](LICENSE.md).
 
 - **SDK code** (all TypeScript/JavaScript in this package): MIT.
-- **Engine binary** (`dist/wasm/qc-game.wasm`): proprietary. Built from closed source and licensed under the Quantum Native Engine License for community AI development, meaning building, testing and running AI players and analysis tools for Quantum Chess, entering the official app and sanctioned events, and personal, educational or research projects that are not themselves a product. Powering another game, product or service with it needs a separate license: licensing@quantumnative.io.
-
+- **Engine binary** (`dist/wasm/qc-game.wasm`): proprietary, built from closed source, under the Quantum Native Engine License v1.1. You may use it to build, test and run AI players and analysis tools, to enter the official app and sanctioned events, and for personal, educational and research work. Research use explicitly covers publishing your results, data and game records, testing the engine as a black box, and keeping unmodified copies of the package so others can reproduce your work. Powering another game, product or service with it needs a separate license: licensing@quantumnative.io.
 
 ## Trademarks and intended use
 
-This SDK exists so you can build AI players for the official Quantum Chess app and sanctioned events — that's what it's designed, documented, and supported for.
+This SDK exists so you can build AI players for the official Quantum Chess app and sanctioned events, and do research on the game. That's what it's designed, documented and supported for.
 
 QUANTUM CHESS® is a registered trademark of Christopher Cantwell (U.S. Reg. No. 5,242,360), used under license by Quantum Realm Games LLC; Quantum Native and Quantum Forge are trademarks of Quantum Realm Games LLC, doing business as Quantum Native. Neither license in this package grants any right to these names or logos, to the official app and its services (ranked play, tournaments, puzzles, multiplayer), or to official content. Branding a product, service, event, or tournament with these marks requires a license from licensing@quantumnative.io.
