@@ -1,6 +1,6 @@
 {
   "name": "@quantum-native/quantum-chess-sdk",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "description": "Quantum Chess SDK for AI research: the Rules 1.0 engine, match runner, explorer, research environment, PGN 1.0 records, a conformance check, a pinned reference bot and a bridge for other languages",

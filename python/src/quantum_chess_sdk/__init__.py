@@ -16,4 +16,4 @@ from .bridge import Bridge, BridgeError, default_install_dir
 from .env import Env, State, StepResult
 
 __all__ = ["Bridge", "BridgeError", "Env", "State", "StepResult", "default_install_dir"]
-__version__ = "0.1.0"
+__version__ = "1.0.0"

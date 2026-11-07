@@ -1,7 +1,7 @@
 import type { RulesConfig } from "./core";
 
 /**
- * Standard quantum chess rules: superposition, split/merge, checkmate
+ * Standard quantum chess rules: superposition, split/merge, king capture
  * objective. Castling, en passant and promotion are always on. Spread and
  * override fields to customize:  `{ ...DEFAULT_RULES, allowMerge: false }`.
  */

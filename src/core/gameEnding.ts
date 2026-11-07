@@ -23,9 +23,26 @@ import { getLegalTargets, getMergeTargets, getSplitTargets, type LegalTargetOpti
 import type { QChessGameData } from "./types";
 
 export type GameEnding =
-  | { kind: "over"; result: "white_win" | "black_win"; reason: "checkmate" | "measurement" }
-  | { kind: "over"; result: "draw"; reason: "annihilation" | "stalemate" }
+  | { kind: "over"; result: "white_win" | "black_win"; reason: "king_capture" | "measurement" }
+  | { kind: "over"; result: "draw"; reason: "annihilation" | "no_legal_move" }
   | { kind: "measure"; rule: MeasuredEndingRule };
+
+/**
+ * The name the app's stored games and its wire messages use for an ending.
+ * The rules call the two endings "king capture" and "no legal move", and so
+ * do the engine and the SDK. Games stored before Rules 1.0, and clients
+ * already installed, know them as "checkmate" and "stalemate", so whatever
+ * stores a reason or sends one to a client goes through here. Every other
+ * reason is the same in both.
+ */
+export function storedEndReason(reason: string): string {
+  return STORED_END_REASONS[reason] ?? reason;
+}
+
+export const STORED_END_REASONS: Readonly<Record<string, string>> = {
+  king_capture: "checkmate",
+  no_legal_move: "stalemate",
+};
 
 export interface GameEndingOptions {
   /** The legal-move options the game plays under (turn order, split and merge gates). */
@@ -66,7 +83,7 @@ export function hasLegalMove(gameData: QChessGameData, options: LegalTargetOptio
  * How the game ends after a move, or null if it goes on.
  *
  * `capturedPiece` is what stood on the move's target before it ('.' for an
- * empty square). It tells a capture of the king ("checkmate") from a king
+ * empty square). It tells a capture of the king ("king_capture") from a king
  * measured away elsewhere ("measurement").
  */
 export function gameEndingAfterMove(
@@ -78,11 +95,11 @@ export function gameEndingAfterMove(
     const kings = detectKingCapture(after);
     if (kings === "draw") return { kind: "over", result: "draw", reason: "annihilation" };
     if (kings) {
-      return { kind: "over", result: kings, reason: capturedPiece.toLowerCase() === "k" ? "checkmate" : "measurement" };
+      return { kind: "over", result: kings, reason: capturedPiece.toLowerCase() === "k" ? "king_capture" : "measurement" };
     }
     const rule = measuredEndingRuleReached(after);
     if (rule) return { kind: "measure", rule };
   }
-  if (!hasLegalMove(after, options.legal)) return { kind: "over", result: "draw", reason: "stalemate" };
+  if (!hasLegalMove(after, options.legal)) return { kind: "over", result: "draw", reason: "no_legal_move" };
   return null;
 }

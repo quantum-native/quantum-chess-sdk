@@ -37,7 +37,7 @@ export type QCEnvResult = "white_win" | "black_win" | "draw";
 /** Why the game ended: the reasons a match result uses, for the endings the rules call, plus the env's ply cap. */
 export type QCEnvEndReason = Extract<
   QCGameResult["reason"],
-  "checkmate" | "measurement" | "annihilation" | "stalemate" | "fifty_move" | "repetition" | "max_ply"
+  "king_capture" | "measurement" | "annihilation" | "no_legal_move" | "fifty_move" | "repetition" | "max_ply"
 >;
 
 export interface QCEnvOptions {

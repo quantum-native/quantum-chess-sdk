@@ -51,7 +51,7 @@ Native. All rights reserved. References to "Quantum Native" in this
 license mean Quantum Realm Games LLC.
 
 Version 1.1 adds the research terms in Section 3 and replaces version
-1.0 for the Engine Binary distributed with SDK 0.8.0 and later. You may
+1.0 for the Engine Binary distributed with SDK 1.0.0 and later. You may
 also apply version 1.1 to an Engine Binary you received under version
 1.0.
 

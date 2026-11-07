@@ -173,7 +173,7 @@ export class QCMatchRunner {
       // ending check calls in the rules' order (a king gone, then the
       // fifty-move and repetition rules, then no legal move). A king gone is
       // read against the last move's capture, so one that move took is
-      // "checkmate" and one gone earlier, or missing from the start, reads
+      // "king_capture" and one gone earlier, or missing from the start, reads
       // as "measurement".
       // The flag waits while the win condition is off again, so turning it
       // on and back off before the next move calls nothing.
@@ -192,7 +192,7 @@ export class QCMatchRunner {
       // may give a move, or the win condition on calls the draw) or for a
       // stop. With fixed settings nothing can change, so the game ends.
       if (!engine.hasLegalMove()) {
-        if (this.winConditionsOn() || !this.sandboxLive) return this.endGame("draw", "stalemate", onEvent);
+        if (this.winConditionsOn() || !this.sandboxLive) return this.endGame("draw", "no_legal_move", onEvent);
         await this.untilSandboxChange();
         continue;
       }
@@ -439,7 +439,7 @@ export class QCMatchRunner {
       // This check covers the position the win condition was turned on in.
       this.standingEndingCheck = false;
       const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".", true);
-      if (ending?.kind === "over" && ending.reason !== "stalemate") {
+      if (ending?.kind === "over" && ending.reason !== "no_legal_move") {
         console.warn(`[QCMatchRunner] Win detected: ${ending.result} after ply ${engine.getGameData().board.ply}. Move: ${result.moveRecord.moveString}`);
       }
       if (ending) return this.endOnEnding(ending, onEvent);
@@ -456,12 +456,12 @@ export class QCMatchRunner {
   private async endOnEnding(ending: GameEnding, onEvent?: QCMatchEventHandler): Promise<QCGameResult> {
     const engine = this.engine!;
     if (ending.kind === "over") {
-      if (ending.reason !== "stalemate") {
+      if (ending.reason !== "no_legal_move") {
         const gd = engine.getGameData();
         console.warn(`[QCMatchRunner] Pieces:`, gd.board.pieces.join(""));
         console.warn(`[QCMatchRunner] Probs:`, gd.board.probabilities.map(p => p.toFixed(2)).join(","));
       }
-      // "checkmate" means the winning move took the king off his square;
+      // "king_capture" means the winning move took the king off his square;
       // "measurement" means a collapse removed him without the move
       // landing on him (the Copenhagen ending). Classified by what the
       // move captured, NOT by whether it measured: a slide that measures

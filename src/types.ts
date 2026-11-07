@@ -412,14 +412,16 @@ export interface QCGameDiagnostics {
 export interface QCGameResult {
   winner: "white" | "black" | "draw";
   reason:
-    | "checkmate"
+    /** The winning move captured the losing king (Rules 1.0, king capture). */
+    | "king_capture"
     /** A measurement collapsed the losing king out of existence. */
     | "measurement"
     /** Mutual annihilation: one measurement removed both kings. Draw. */
     | "annihilation"
     | "resignation"
     | "timeout"
-    | "stalemate"
+    /** The side to move had no legal move. Draw (Rules 1.0). */
+    | "no_legal_move"
     /**
      * 100 half-moves without the piece count changing. The board was
      * measured; the surviving kings decided the winner.
