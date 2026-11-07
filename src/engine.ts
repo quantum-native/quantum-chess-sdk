@@ -36,6 +36,7 @@ import {
   isFullProbability,
   totalPieceCount,
   type MeasuredEndingRule,
+  type EndingMeasurement,
   moveSizeLimitMessage
 } from "./core";
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
@@ -469,10 +470,14 @@ export class QCEngine {
    * The outcomes are random, so only the party that decides the game may
    * call this, never a client whose server decides it.
    */
-  measureForEnding(): "white_win" | "black_win" | "draw" {
+  measureForEnding(recorded?: readonly EndingMeasurement[]): "white_win" | "black_win" | "draw" {
     // A position replayed with its recorded ending is measured already.
     if (!this.gameData.position.endingMeasurement) {
-      this.gameData = measureWholeBoard(this.gameData, this.quantum);
+      // Recorded outcomes are a record's, so they are held to it: one the
+      // position can't give is refused, not redrawn.
+      this.gameData = recorded
+        ? measureWholeBoard(this.gameData, this.quantum, recorded, true)
+        : measureWholeBoard(this.gameData, this.quantum);
     }
     return measuredEndingResult(this.gameData);
   }

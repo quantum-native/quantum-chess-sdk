@@ -251,10 +251,14 @@ env.dispose();
 `observe()` returns 21 planes of 64 float32s (`OBSERVATION_PLANES`,
 `OBSERVATION_LABELS`); the action index covers every standard move, split,
 merge and promotion in `ACTION_COUNT` slots, with `encodeAction` and
-`decodeAction` to convert. Both carry a version number
+`decodeAction` to convert. A split to two empty squares is one move in
+either order, and `legalActions()` lists it once, lower-numbered target
+first. Both carry a version number
 (`OBSERVATION_VERSION`, `ACTION_VERSION`), so a trained model can say what
 it was trained on. `undo()` takes back any move, a measured ending
-included, and `clone()` copies the environment for search.
+included, and `clone()` copies the environment for search. `reset()` and
+`clone()` build the new game first and leave the old one untouched if that
+fails.
 `step(action, { outcome: "m1" })` fixes a measurement's outcome; that is a
 simulator facility, which a game on quantum hardware doesn't have.
 
@@ -270,9 +274,13 @@ it was drawn. `measurementLuck(moves)` sums outcome less odds from White's
 side. Its mean is zero whoever is playing, so it is a control variate:
 `luckAdjustedElo(games, weight)` takes the measurement luck out of a score
 with a weight you fixed beforehand (from `fitLuckWeight` on calibration
-games), keeping the expected score and narrowing its interval.
-`eloFromGames`, `bradleyTerry` and `sprt` are there for the usual
-comparisons.
+games). The adjusted mean score keeps the plain one's expectation. Its
+interval is narrower only when the weight lies between 0 and twice the
+best weight (Cov(S, L) / Var(L)); a weight far off can widen it.
+`eloFromGames` and `eloFromPairs` give adjusted Wald intervals that keep
+their width at a perfect or zero score, `sprt` is the generalized SPRT
+over the outcomes' distribution, and `bradleyTerry` refuses a set of games
+no finite rating fits unless you give it `priorDraws`.
 
 ### Many matches at once
 
@@ -305,8 +313,14 @@ bot.dispose();   // it runs its engine in a worker thread; dispose it or the pro
 
 The reference bot is one pinned build of aqaqaq, the engine behind the
 app's bots, at full strength with a fixed search depth and a fixed engine
-seed. Given the same game it plays the same moves, so a result against it
-can be reproduced from the game's record. `REFERENCE_BOT_BUILD` names the
+seed. It takes a certain king capture without searching, and otherwise
+plays the engine's move unless a one-ply king guard finds that move loses
+the king with more than 99% odds, in which case it plays a safe
+alternative. Nothing it does reads a clock: no pondering, every search runs
+to its depth, and a search the ten-minute safety cap cuts short is an
+error. `REFERENCE_BOT_POLICY` states these settings, and the SDK paper
+defines the guard. Given the same game it plays the same moves on any
+machine, so a result against it can be reproduced from the game's record. `REFERENCE_BOT_BUILD` names the
 build and the SHA-256 of its files, and the bot refuses to start on any
 other build. The engine binary ships in `ai/`.
 

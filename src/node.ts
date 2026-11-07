@@ -18,12 +18,13 @@
 export { NodeXBoardAdapter, type EffectiveOptions, type EngineClock, type NodeXBoardAdapterOptions, type XBoardSearchStats } from "./adapters/node-xboard-adapter";
 
 // Many matches at once across worker threads, each with its own engine.
-export { playMatchesInParallel, type MatchJob, type MatchJobResult, type ParallelMatchOptions } from "./parallel-matches";
+export { playMatchesInParallel, type MatchJob, type MatchJobOptions, type MatchJobResult, type ParallelMatchOptions } from "./parallel-matches";
 
 // The reference bot: one pinned aqaqaq build at a fixed depth and seed.
 export {
   REFERENCE_BOT_BUILD,
   REFERENCE_BOT_DEPTHS,
+  REFERENCE_BOT_POLICY,
   createReferenceBot,
   verifyReferenceBotBuild,
   type ReferenceBotOptions,

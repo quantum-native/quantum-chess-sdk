@@ -16,6 +16,20 @@ import { pathToFileURL } from "node:url";
 import { Worker, type WorkerOptions } from "node:worker_threads";
 
 import type { PlayMatchOptions, PlayedMatch } from "./game-runner";
+import type { QCForcedOutcome } from "./types";
+
+/**
+ * A match's options as data, since a job crosses threads by structured
+ * clone: everything but onEvent, and fixed outcomes by ply instead of a
+ * function.
+ */
+export interface MatchJobOptions extends Omit<PlayMatchOptions, "onEvent" | "forcedOutcome"> {
+  /**
+   * Measurement outcomes fixed by ply, numbered as QCMatchConfig.forcedOutcome
+   * numbers them; a ply not listed is drawn by the engine.
+   */
+  forcedOutcomes?: Readonly<Record<number, QCForcedOutcome>>;
+}
 
 /** One match to play. */
 export interface MatchJob {
@@ -23,8 +37,7 @@ export interface MatchJob {
   white: string;
   /** Handed to createPlayer for Black. */
   black: string;
-  /** The match's options; everything but onEvent, which can't cross threads. */
-  options?: Omit<PlayMatchOptions, "onEvent">;
+  options?: MatchJobOptions;
 }
 
 /** What became of a job: the match as played, or why it couldn't be. */
@@ -71,14 +84,32 @@ function workerScript(): { script: string | URL; eval?: true } {
   };
 }
 
+/** Where a job holds something structured clone can't carry (a function, a class instance), or null. */
+function uncloneable(value: unknown, path: string): string | null {
+  if (typeof value === "function" || typeof value === "symbol") return path;
+  if (value === null || typeof value !== "object") return null;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return path;
+  for (const [k, v] of Object.entries(value)) {
+    const found = uncloneable(v, `${path}.${k}`);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Play every job, at most `workers` at a time, and resolve with one result
  * per job in the order given. A job that fails gets an error and the rest
- * carry on; a worker that dies is replaced.
+ * carry on; a worker that dies is replaced. Rejects, before playing
+ * anything, when a job holds something that can't cross to a worker.
  */
 export async function playMatchesInParallel(jobs: readonly MatchJob[], options: ParallelMatchOptions): Promise<MatchJobResult[]> {
   const results: MatchJobResult[] = new Array(jobs.length);
   if (jobs.length === 0) return results;
+  for (let i = 0; i < jobs.length; i++) {
+    const found = uncloneable(jobs[i], `jobs[${i}]`);
+    if (found) throw new Error(`playMatchesInParallel: ${found} can't cross to a worker thread; jobs are plain data (fixed outcomes go in options.forcedOutcomes)`);
+  }
   const playersModule = options.players instanceof URL
     ? options.players.href
     : /^[a-z]+:/i.test(options.players) ? options.players : pathToFileURL(options.players).href;
@@ -106,7 +137,14 @@ export async function playMatchesInParallel(jobs: readonly MatchJob[], options: 
           return;
         }
         current = next++;
-        worker.postMessage({ index: current, job: jobs[current] });
+        try {
+          worker.postMessage({ index: current, job: jobs[current] });
+        } catch (e) {
+          const index = current;
+          current = null;
+          finish({ job: jobs[index], index, error: `job could not be sent to a worker: ${e instanceof Error ? e.message : String(e)}` });
+          feed();
+        }
       };
       worker.on("message", (msg: FromWorker) => {
         if (msg.type === "ready") {

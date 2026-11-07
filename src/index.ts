@@ -32,6 +32,7 @@ export type {
   QCForcedOutcome,
   QCExplorer,
   QCExplorerResult,
+  QCExplorerEnding,
   QCPositionEval,
   QCSample
 } from "./types";

@@ -1,6 +1,9 @@
 // The reference bot: one pinned build of the aqaqaq engine, searching to a
-// fixed depth with a fixed seed for its own choices, so its strength is the
-// same on any machine and a paper can name the opponent it measured against.
+// fixed depth with a fixed seed for its own choices, behind the one-ply king
+// guard, so its moves are the same on any machine and a paper can name the
+// opponent it measured against. Nothing it does reads a clock: it ignores the
+// game's, the engine does not ponder, the guard runs to the end, and a
+// search that runs out of its safety cap is an error, not a move.
 // Node only. The build ships in the package's ai/ folder and is checked
 // against its SHA-256 before it runs.
 //
@@ -30,6 +33,29 @@ export const REFERENCE_BOT_BUILD = Object.freeze({
   strength: 100,
 });
 
+/**
+ * How the bot turns a search into a move, as data a run's record can carry.
+ * The constructor builds the bot from these values, so the record and the
+ * bot can't disagree.
+ */
+export const REFERENCE_BOT_POLICY = Object.freeze({
+  /** The engine does not think between moves. */
+  ponder: false,
+  /** Every search runs to the bot's depth; one the safety cap cuts short is an error. */
+  fixedDepthOnly: true,
+  /** A move the engine's search didn't produce is an error, not a stand-in. */
+  strict: true,
+  /**
+   * Take a certain king capture without searching, and replace a searched
+   * move that loses the king for certain when one that doesn't exists.
+   */
+  kingGuard: true,
+  /** The guard runs to the end, never to a deadline. */
+  guardTimeLimit: false,
+  /** The game's clock is not read. */
+  readsClock: false,
+});
+
 /** Search depths with a measured strength. Other depths run, but have no row in the table. */
 export const REFERENCE_BOT_DEPTHS = [1, 2, 3, 4, 6, 8] as const;
 
@@ -49,8 +75,9 @@ export interface ReferenceBotOptions {
   name?: string;
   /**
    * Safety cap on one move's thinking, in ms. Default ten minutes, so the
-   * depth, not the clock, ends every search; a search the cap cuts short
-   * plays a weaker move than its depth's row says.
+   * depth ends every search. A search the cap cuts short throws
+   * AqaqaqFallbackError("search_timed_out"), and the match scores it as an
+   * error of the bot's, never as a move.
    */
   maxTimeMs?: number;
   /** Folder holding the engine build. Default the package's own ai/ folder. */
@@ -99,6 +126,9 @@ class ReferenceBot implements QCPlayer {
       movegenPly: REFERENCE_BOT_BUILD.movegenPly,
       seed,
       difficulty: REFERENCE_BOT_BUILD.strength,
+      // Pondering fills the hash table for as long as the gap before the
+      // next command lasts, which a busy machine stretches.
+      ponder: REFERENCE_BOT_POLICY.ponder,
     });
     this.inner = new AqaqaqAdapter(port, {
       difficulty: REFERENCE_BOT_BUILD.strength,
@@ -106,9 +136,12 @@ class ReferenceBot implements QCPlayer {
       maxTimeMs: options.maxTimeMs ?? 600_000,
       quantumEnabled: this.quantumEnabled,
       taste: this.quantumEnabled ? NEUTRAL_AQAQAQ_TASTE : { ...NEUTRAL_AQAQAQ_TASTE, ownQuantum: false },
-      // A move the engine's search didn't produce is an error, not a
-      // stand-in: the match scores it as the bot's loss, with its cause.
-      strict: true,
+      // A refused or cut-short search throws, and the match ends with the
+      // bot's player_exception, which a measurement counts as a failed game.
+      strict: REFERENCE_BOT_POLICY.strict,
+      kingGuard: REFERENCE_BOT_POLICY.kingGuard,
+      guardTimeLimit: REFERENCE_BOT_POLICY.guardTimeLimit,
+      fixedDepthOnly: REFERENCE_BOT_POLICY.fixedDepthOnly,
     });
   }
 
@@ -116,8 +149,12 @@ class ReferenceBot implements QCPlayer {
     return this.inner.initialize();
   }
 
-  chooseMove(view: QCEngineView, explorer: QCExplorer | null, clock: QCClock | null): Promise<QCMoveChoice> {
-    return this.inner.chooseMove(view, explorer, clock);
+  /** The game's clock is not read: the depth decides how long a move takes. */
+  chooseMove(view: QCEngineView, explorer: QCExplorer | null, _clock: QCClock | null): Promise<QCMoveChoice> {
+    // The king guard looks with the match's explorer; without one the bot
+    // would be a different player.
+    if (!explorer) return Promise.reject(new Error("reference bot: the match gave no explorer, which its king guard needs"));
+    return this.inner.chooseMove(view, explorer, null);
   }
 
   onGameOver(result: QCGameResult): void {

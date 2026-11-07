@@ -22,6 +22,10 @@ is the one the rules' reference games were exported on.
   wrong result.
 - Explorer `undo()` is now exact across measurements, so both branches of a
   measurement can be searched on one explorer.
+- A move that ends the game ends it in the explorer too. `explorer.ending`
+  gives the reason and the odds of each result; for 50-move and repetition
+  the odds are exact and nothing is drawn, so a search stays deterministic.
+  The ended position has no legal moves, and `undo()` reopens it.
 - 50-move and threefold repetition end the game by measuring the board, as
   the rules say, and the result comes from that measurement.
 - `QCEnv`, a step-at-a-time environment: legal actions as indices,
@@ -32,8 +36,13 @@ is the one the rules' reference games were exported on.
 - Every measured move in a match's history carries
   `measurementPassProbability`, the exact odds it had. `measurementLuck`
   and `luckAdjustedElo` take measurement luck out of a score with a weight
-  fixed in advance; `eloFromGames`, `bradleyTerry` and `sprt` rate and
-  compare players.
+  fixed in advance.
+- Statistics for comparing players: `eloFromGames` and `eloFromPairs` with
+  adjusted Wald intervals that keep their width at a perfect score; `sprt`,
+  the generalized SPRT over the outcomes' distribution, whose error rates
+  stay near the ones asked for even when it stops after a few games; and
+  `bradleyTerry`, which refuses games no finite rating fits and fits that
+  don't converge, with `priorDraws` to regularize.
 - `view.pairs` gives a player the joint occupancy and relative phase of
   every pair of superposed squares.
 - `playMatch` returns the game's PGN 1.0 record and can start from setup
@@ -41,12 +50,21 @@ is the one the rules' reference games were exported on.
 - A Node entry, `@quantum-native/quantum-chess-sdk/node`:
   `playMatchesInParallel` plays many matches across worker threads;
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
-  at a fixed depth and engine seed, so a result against it can be
-  reproduced; `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
+  at a fixed depth and engine seed with a one-ply king guard, reading no
+  clock (`REFERENCE_BOT_POLICY`), so a result against it can be reproduced
+  on any machine; `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
 - A Python package, `quantum-chess-sdk`, drives the bridge. It carries no
   engine.
+- The environment's `reset()` and `clone()` build the new game before
+  touching the old one, so a refused start leaves the environment as it
+  was. `legalActions()` lists a split to two empty squares once, with the
+  lower-numbered target first.
+- `playMatch` checks its starting position under Rules 1.0, and the record
+  it writes carries the setup the engine played.
+- Conformance never counts a NaN, infinite or out-of-range probability as a
+  match. The bridge sends observations little-endian on any host.
 - Also exported: `moveStringToChoice`, `isLegalChoice`, `legalMoveStrings`,
   `LazyStackExplorer`, `budgetMs`, the one-ply king-safety helpers, and the
   ruleset tag helpers (`rulesetTagValue`, `parseRulesetTag`,
@@ -75,6 +93,11 @@ is the one the rules' reference games were exported on.
 - `QCMoveChoice` no longer takes `_forceMeasurement`. Only the code that
   builds a match fixes outcomes, through `QCMatchConfig.forcedOutcome`.
 - `createExplorer` and `QCExplorerImpl` are gone; use `createStackExplorer`.
+- `QCExplorer` has an `ending` property, and `QCPositionEval` an `ending`
+  field. An explorer you write yourself must provide it.
+- A parallel match job fixes outcomes with `options.forcedOutcomes`, a
+  record from ply to outcome, since a function can't cross to a worker
+  thread. A job that can't be sent is refused before any match starts.
 - `isFiftyMoveDraw`, `pgnToMoveStrings`, `applyClassicalShadowMove` and the
   incremental `zobrist*` helpers are gone. Read a record's position with
   `pgnPosition`.

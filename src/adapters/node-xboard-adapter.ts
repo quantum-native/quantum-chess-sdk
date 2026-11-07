@@ -214,6 +214,15 @@ export interface NodeXBoardAdapterOptions {
    * from that search on.
    */
   difficulty?: number;
+  /**
+   * Whether the engine thinks on the opponent's time (xboard `hard`/`easy`).
+   * Default true. Pondering runs from the engine's move until the adapter
+   * sends `force`, and what it puts in the hash table changes the next
+   * search, so how long that gap lasts on a busy machine changes the moves.
+   * False sends `easy`, for a player that must play the same moves on any
+   * machine.
+   */
+  ponder?: boolean;
 }
 
 /** Every constructor option, so the constructor can refuse a key it does not know. */
@@ -224,6 +233,7 @@ const CONSTRUCTOR_OPTIONS: Record<keyof NodeXBoardAdapterOptions, true> = {
   clock: true,
   seed: true,
   difficulty: true,
+  ponder: true,
 };
 
 export class NodeXBoardAdapter implements EnginePort {
@@ -299,6 +309,7 @@ export class NodeXBoardAdapter implements EnginePort {
    *  qcePlyOverride; env fallback is AQAQAQ_MOVEGEN_PLY, default 1. */
   private movegenPlyOverride: number | undefined;
   private readonly clock: EngineClock;
+  private readonly ponder: boolean;
   /** `option Seed`, sent once per engine when set. */
   private readonly seed: number | undefined;
 
@@ -344,6 +355,7 @@ export class NodeXBoardAdapter implements EnginePort {
     this.qcePlyOverride = options?.qcePly;
     this.movegenPlyOverride = options?.movegenPly;
     this.clock = options?.clock ?? "wall";
+    this.ponder = options?.ponder ?? true;
     if (this.clock === "thread-cpu" && !this.useWorker) {
       // In process the engine shares the main thread, and its CPU clock with it.
       throw new Error('NodeXBoardAdapter: clock "thread-cpu" needs useWorker');
@@ -787,6 +799,7 @@ export class NodeXBoardAdapter implements EnginePort {
 
     // Enable thinking output (depth/score/nodes/pv)
     await this.send("post");
+    if (!this.ponder) await this.send("easy");
 
     // Apply initial options
     await this.setOptions("w", NEUTRAL_AQAQAQ_TASTE);
@@ -951,6 +964,7 @@ export class NodeXBoardAdapter implements EnginePort {
     // engine's score lines never reach us in worker mode and latestEvalCp
     // stays null. Matches the in-process init path.
     await this.send("post");
+    if (!this.ponder) await this.send("easy");
     await this.setOptions("w", NEUTRAL_AQAQAQ_TASTE);
   }
 

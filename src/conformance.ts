@@ -163,7 +163,11 @@ export function comparePositions(
     const e = expected.squares[name] ?? { label: ".", p: 0 };
     const a = actual.squares[name] ?? { label: ".", p: 0 };
     if (e.label !== a.label) return { field: `squares.${name}.label`, expected: e.label, actual: a.label };
-    if (Math.abs(e.p - a.p) > REFERENCE_PROBABILITY_TOLERANCE) return { field: `squares.${name}.p`, expected: e.p, actual: a.p };
+    // Written so a NaN, an infinity or a value outside [0, 1] on either side is a difference, never a match.
+    const valid = (p: number) => Number.isFinite(p) && p >= 0 && p <= 1;
+    if (!valid(e.p) || !valid(a.p) || !(Math.abs(e.p - a.p) <= REFERENCE_PROBABILITY_TOLERANCE)) {
+      return { field: `squares.${name}.p`, expected: e.p, actual: a.p };
+    }
   }
   return null;
 }

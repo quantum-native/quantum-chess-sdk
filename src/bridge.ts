@@ -85,7 +85,7 @@ export class BridgeSession {
       case "env.legal":
         return { actions: Array.from(this.env(args).legalActions()) };
       case "env.observe":
-        return { planes: Buffer.from(this.env(args).observe().buffer).toString("base64") };
+        return { planes: littleEndianFloat32(this.env(args).observe()).toString("base64") };
       case "env.chance":
         return this.env(args).chance(moveOf(args.move));
       case "env.step": {
@@ -226,4 +226,11 @@ export async function serveBridge(): Promise<void> {
     process.stdout.write(JSON.stringify(reply) + "\n");
   }
   session.dispose();
+}
+
+/** The floats as little-endian float32 bytes, the protocol's order on any host. */
+export function littleEndianFloat32(xs: Float32Array): Buffer {
+  const out = Buffer.alloc(xs.length * 4);
+  for (let i = 0; i < xs.length; i++) out.writeFloatLE(xs[i], i * 4);
+  return out;
 }

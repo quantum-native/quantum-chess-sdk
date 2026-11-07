@@ -252,10 +252,16 @@ function assess(explorer: QCExplorer, choice: QCMoveChoice, moverWhite: boolean)
   const list = branches(explorer, choice, () => {
     const board = explorer.view.gameData.board;
     const material = explorer.evaluate().materialBalance * (moverWhite ? 1 : -1);
-    // Taking the enemy king ends the game: there is no reply.
-    const risk: KingRisk = kingTotal(board, !moverWhite) <= EPS
-      ? { lo: 0, hi: 0 }
-      : threat(explorer, moverWhite);
+    const ending = explorer.ending;
+    // A move that ends the game has no reply. The mover's risk is the
+    // chance the ending goes against the mover: none for a king capture, the
+    // measurement's odds for a fifty-move or repetition ending.
+    const lost = ending ? (moverWhite ? ending.odds.blackWin : ending.odds.whiteWin) : null;
+    const risk: KingRisk = lost !== null
+      ? { lo: lost, hi: lost }
+      : kingTotal(board, !moverWhite) <= EPS
+        ? { lo: 0, hi: 0 }
+        : threat(explorer, moverWhite);
     return { risk, material };
   });
   if (!list) return null;

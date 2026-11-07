@@ -9,6 +9,10 @@
  * - Undo restores the quantum state exactly, including across measurements
  *   (see QCEngine.undoMove), so both branches of a measurement are searched
  *   from the same position.
+ * - A move that ends the game ends it here too, by the same rule the match
+ *   applies (QCEngine.gameEndingAfterMove). A fifty-move or repetition
+ *   ending is a chance node: the explorer gives its exact odds and does not
+ *   draw the measurement, so search stays deterministic.
  * - Dispose the simulation when the search is done.
  */
 
@@ -16,6 +20,7 @@ import {
   detectKingCapture,
   isEmptyProbability,
   isFullProbability,
+  type GameEnding,
   type QChessGameData,
   type QChessPosition,
   type RulesConfig,
@@ -26,6 +31,7 @@ import { exactPassProbability } from "./outcome-odds";
 import { viewWithPairs } from "./pairs";
 import type {
   QCExplorer,
+  QCExplorerEnding,
   QCExplorerResult,
   QCEngineView,
   QCMoveChoice,
@@ -54,6 +60,42 @@ interface UndoEntry {
   cachedLegalMoves: QCLegalMoveSet | null;
 }
 
+const NO_MOVES: QCLegalMoveSet = Object.freeze({ standard: [], splits: [], merges: [], count: 0 }) as QCLegalMoveSet;
+
+/**
+ * Exact chances of each result when the board is measured whole, as the
+ * fifty-move and repetition rules end a game: a side wins when its king
+ * survives and the other's doesn't, and otherwise it is a draw. A king is
+ * one piece, so its squares are never occupied together and its chance of
+ * surviving is the sum of theirs; both survive with the sum of the joint
+ * occupancies of a white-king square and a black-king square.
+ */
+export function measuredEndingOdds(gameData: Readonly<QChessGameData>, quantum: QuantumChessAdapter): QCExplorerEnding["odds"] {
+  const white: number[] = [];
+  const black: number[] = [];
+  const { pieces, probabilities } = gameData.board;
+  for (let sq = 0; sq < 64; sq++) {
+    if (isEmptyProbability(probabilities[sq])) continue;
+    if (pieces[sq] === "K") white.push(sq);
+    else if (pieces[sq] === "k") black.push(sq);
+  }
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const pWhite = clamp(white.reduce((a, sq) => a + probabilities[sq], 0));
+  const pBlack = clamp(black.reduce((a, sq) => a + probabilities[sq], 0));
+  let pBoth = 0;
+  for (const w of white) {
+    for (const b of black) {
+      pBoth += isFullProbability(probabilities[w]) ? probabilities[b]
+        : isFullProbability(probabilities[b]) ? probabilities[w]
+        : quantum.jointProbabilities(w, b).p11;
+    }
+  }
+  pBoth = clamp(Math.min(pBoth, pWhite, pBlack));
+  const whiteWin = pWhite - pBoth;
+  const blackWin = pBlack - pBoth;
+  return { whiteWin, blackWin, draw: clamp(1 - whiteWin - blackWin) };
+}
+
 // ---------------------------------------------------------------------------
 // StackExplorer
 // ---------------------------------------------------------------------------
@@ -68,6 +110,7 @@ export class StackExplorer implements QCExplorer {
 
   private undoStack: UndoEntry[] = [];
   private _cachedLegalMoves: QCLegalMoveSet | null = null;
+  private _ending: QCExplorerEnding | null = null;
 
   constructor(
     engine: QCEngine,
@@ -81,6 +124,24 @@ export class StackExplorer implements QCExplorer {
     this.adapterFactory = adapterFactory;
     this.depth = depth;
     this._dispose = dispose;
+    // A position handed to search can already be over (the game's last move ended it).
+    this._ending = this.endingNow(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
+  }
+
+  get ending(): QCExplorerEnding | null {
+    return this._ending;
+  }
+
+  private endingNow(capturedPiece: string): QCExplorerEnding | null {
+    const e: GameEnding | null = this.engine.gameEndingAfterMove(capturedPiece, true);
+    if (!e) return null;
+    if (e.kind === "measure") {
+      return { reason: e.rule, odds: measuredEndingOdds(this.engine.getGameData(), this.engine.getQuantum()) };
+    }
+    return {
+      reason: e.reason,
+      odds: { whiteWin: e.result === "white_win" ? 1 : 0, blackWin: e.result === "black_win" ? 1 : 0, draw: e.result === "draw" ? 1 : 0 },
+    };
   }
 
   /** Destroy the search simulation. Call after chooseMove returns. */
@@ -102,6 +163,7 @@ export class StackExplorer implements QCExplorer {
    * explorer never offers a split or merge that apply() would refuse.
    */
   private legalMoves(): QCLegalMoveSet {
+    if (this._ending) return NO_MOVES;
     if (!this._cachedLegalMoves) {
       this._cachedLegalMoves = this.engine.getView().legalMoves;
     }
@@ -130,8 +192,17 @@ export class StackExplorer implements QCExplorer {
       if (piece === "." || isEmptyProbability(prob)) continue;
       materialBalance += (PIECE_VALUES[piece] ?? 0) * prob;
     }
+    const ending = this._ending;
+    if (ending) {
+      return {
+        score: 10000 * (ending.odds.whiteWin - ending.odds.blackWin),
+        materialBalance,
+        isCheckmate: ending.reason === "king_capture" || ending.reason === "measurement" || ending.reason === "annihilation",
+        isStalemate: ending.reason === "no_legal_move",
+        ending
+      };
+    }
     const kingCapture = detectKingCapture(gd);
-    const legalMoves = this.legalMoves();
     return {
       score: kingCapture === "white_win" ? 10000
            : kingCapture === "black_win" ? -10000
@@ -139,7 +210,8 @@ export class StackExplorer implements QCExplorer {
            : materialBalance,
       materialBalance,
       isCheckmate: kingCapture !== null,
-      isStalemate: kingCapture === null && legalMoves.count === 0
+      isStalemate: kingCapture === null && this.legalMoves().count === 0,
+      ending: null
     };
   }
 
@@ -203,6 +275,7 @@ export class StackExplorer implements QCExplorer {
     choice: QCMoveChoice,
     options?: { forceMeasurement?: "pass" | "fail" }
   ): QCExplorerResult {
+    if (this._ending) return { success: false, explorer: this, measured: false };
     const savedLegalMoves = this._cachedLegalMoves;
     this._cachedLegalMoves = null;
 
@@ -226,12 +299,14 @@ export class StackExplorer implements QCExplorer {
     }
 
     this.undoStack.push({ cachedLegalMoves: savedLegalMoves });
+    this._ending = this.endingNow(result.moveRecord.capturedPiece ?? ".");
     return {
       success: true,
       explorer: this,
       measured: result.moveRecord.wasMeasurement,
       measurementPassed: result.moveRecord.measurementPassed,
-      ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {})
+      ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
+      ...(this._ending ? { ending: this._ending } : {})
     };
   }
 
@@ -240,6 +315,8 @@ export class StackExplorer implements QCExplorer {
     if (!entry) return;
     this._cachedLegalMoves = entry.cachedLegalMoves;
     this.engine.undoMove();
+    // A move is applied only while the game goes on, so the position before it had no ending.
+    this._ending = null;
   }
 }
 
@@ -325,6 +402,10 @@ export class LazyStackExplorer implements QCExplorer {
 
   get view(): QCEngineView {
     return this.real().view;
+  }
+
+  get ending(): QCExplorerEnding | null {
+    return this.real().ending;
   }
 
   apply(choice: QCMoveChoice, options?: { forceMeasurement?: "pass" | "fail" }): QCExplorerResult {

@@ -245,6 +245,8 @@ export interface QCMoveMeta {
   engineMs?: number;
   /** King-capture chance of the played move as the guard measured it, 0..1. */
   kingRisk?: number;
+  /** For a king_guard move: the king-capture chance of the move the search picked and the guard refused, 0..1. */
+  engineKingRisk?: number;
 }
 
 /** A player's move choice. One of three shapes depending on move type. */
@@ -294,6 +296,12 @@ export interface QCExplorer {
   evaluate(): QCPositionEval;
   sample(count: number): QCSample[];
   /**
+   * How the game ended at this position, or null while it goes on. Once it
+   * has ended the position has no legal moves and apply() refuses every
+   * move; undo() goes back.
+   */
+  readonly ending: QCExplorerEnding | null;
+  /**
    * Destroy this explorer's simulation. The match runner disposes the
    * explorer it hands a player; a player disposes every explorer it forks.
    */
@@ -306,13 +314,36 @@ export interface QCExplorerResult {
   measured: boolean;
   measurementPassed?: boolean;
   measurementPassProbability?: number;
+  /** Set when the move ended the game. */
+  ending?: QCExplorerEnding;
+}
+
+/**
+ * The end of a game in a search. For fifty_move and repetition the rules
+ * end the game by measuring the board, and the result depends on which
+ * kings survive. The explorer does not draw that measurement: `odds` are
+ * its exact chances, from the kings' joint occupancy, so a search can
+ * weight every result. Any other ending is decided, and its odds are 1 for
+ * the result.
+ */
+export interface QCExplorerEnding {
+  reason: "king_capture" | "measurement" | "annihilation" | "no_legal_move" | "fifty_move" | "repetition";
+  odds: { whiteWin: number; blackWin: number; draw: number };
 }
 
 export interface QCPositionEval {
+  /**
+   * Material from White's side; at an ending, 10000 times (White's chance of
+   * winning less Black's).
+   */
   score: number;
   materialBalance: number;
+  /** The game is over and the result is a king's loss (king_capture, measurement or annihilation). */
   isCheckmate: boolean;
+  /** The game is over because the side to move has no legal move. */
   isStalemate: boolean;
+  /** The ending, as QCExplorer.ending gives it; null while the game goes on. */
+  ending: QCExplorerEnding | null;
 }
 
 export interface QCSample {

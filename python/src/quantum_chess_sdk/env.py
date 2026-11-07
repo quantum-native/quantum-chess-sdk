@@ -14,6 +14,7 @@ quantum hardware does not have.
 from __future__ import annotations
 
 import base64
+import sys
 from array import array
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
@@ -82,7 +83,11 @@ class Env:
         determines the quantum state.
         """
         planes = array("f")
+        if planes.itemsize != 4:
+            raise RuntimeError("this Python's array('f') is not float32")
         planes.frombytes(base64.b64decode(self._call("env.observe")["planes"]))
+        if sys.byteorder == "big":
+            planes.byteswap()  # the bridge sends little-endian float32
         return planes
 
     def observe_numpy(self):  # type: ignore[no-untyped-def]

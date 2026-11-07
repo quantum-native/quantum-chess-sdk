@@ -10,7 +10,7 @@
  *   console.log(result.winner);
  */
 
-import { CLASSICAL_START_FEN, type RulesConfig } from "./core";
+import { CLASSICAL_START_FEN, QC_RULES_VERSION, type RulesConfig } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
 import { matchRecordPgn, type MatchRecordOptions } from "./record";
@@ -19,7 +19,8 @@ import type {
   QCPlayer,
   QCGameResult,
   QCMatchConfig,
-  QCMatchEvent
+  QCMatchEvent,
+  QCMoveMeta
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,12 @@ export interface PlayedMatch extends QCGameResult {
    * under and its start. It replays to the board the match ended on.
    */
   pgn: string;
+  /**
+   * What each move's player said about it (`QCMoveChoice.meta`), by ply from
+   * the match's first move, null where it said nothing. For a bot: which path
+   * produced the move (its search, its king guard, a fallback) and why.
+   */
+  moveMeta: (QCMoveMeta | null)[];
 }
 
 // ---------------------------------------------------------------------------
@@ -133,11 +140,14 @@ export async function createGameRunner(): Promise<GameRunner> {
         moveDelayMs: options.moveDelayMs,
         timeControl: options.timeControl,
         forcedOutcome: options.forcedOutcome,
+        // The record says Rules 1.0, so the start is replayed under them: an
+        // illegal setup or history move, or an outcome it can't have, is refused.
         startingPosition: options.startingFen || options.setupMoves?.length || options.history
           ? {
               startingFen: options.startingFen ?? CLASSICAL_START_FEN,
               ...(options.setupMoves?.length ? { setupMoves: options.setupMoves } : {}),
-              history: options.history ?? []
+              history: options.history ?? [],
+              rulesVersion: QC_RULES_VERSION
             }
           : undefined,
       };
@@ -151,9 +161,25 @@ export async function createGameRunner(): Promise<GameRunner> {
       };
       const runner = new QCMatchRunner(config);
 
+      // Move events arrive once per move played, in order.
+      const moveMeta: (QCMoveMeta | null)[] = [];
+      const onEvent = (event: QCMatchEvent) => {
+        if (event.type === "move") moveMeta.push(event.choiceMeta ?? null);
+        return options.onEvent?.(event);
+      };
       try {
-         const result = await runner.run(quantum, options.onEvent, adapterFactory);
-         return { ...result, pgn: matchRecordPgn(config, result, options.record) };
+         const result = await runner.run(quantum, onEvent, adapterFactory);
+         // The record carries the setup as the engine played it, each
+         // measurement with its outcome, not as the caller wrote it.
+         const played = runner.getEngine()?.getGameData().position;
+         const recorded: QCMatchConfig = config.startingPosition && played?.setupMoves
+           ? { ...config, startingPosition: { ...config.startingPosition, setupMoves: [...played.setupMoves] } }
+           : config;
+         return {
+           ...result,
+           pgn: matchRecordPgn(recorded, result, options.record),
+           moveMeta,
+         };
       } finally {
          quantum.dispose();
          live.delete(quantum);

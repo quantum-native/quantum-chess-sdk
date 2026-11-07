@@ -120,20 +120,28 @@ export class QCEnv {
     this.maxPly = options.maxPly ?? Number.POSITIVE_INFINITY;
     this.quantumFactory = options.quantumFactory;
     this.start = toPosition(options.start);
-    this.quantum = this.quantumFactory();
-    this.engine = new QCEngine(this.quantum, this.rules);
-    this.reset();
+    const built = this.build(this.start);
+    this.quantum = built.quantum;
+    this.engine = built.engine;
+    this.adopt(built);
   }
 
   /**
    * Start over from the options' start, or from `start`. A start whose
    * history already reached an ending is refused, as a record that plays on
-   * past its ending is.
+   * past its ending is. The new position is built on a fresh simulation and
+   * replaces the old one only once it is built, so a refused reset leaves
+   * the environment exactly as it was.
    */
   reset(start?: string | QChessPosition): this {
     this.assertLive();
-    if (start !== undefined) this.start = toPosition(start);
-    this.replay(this.start);
+    const next = start !== undefined ? toPosition(start) : this.start;
+    const built = this.build(next);
+    this.quantum.dispose();
+    this.start = next;
+    this.quantum = built.quantum;
+    this.engine = built.engine;
+    this.adopt(built);
     return this;
   }
 
@@ -271,7 +279,17 @@ export class QCEnv {
   clone(): QCEnv {
     this.assertLive();
     const copy = new QCEnv({ rules: this.rules, maxPly: this.maxPly, quantumFactory: this.quantumFactory, start: this.start });
-    copy.replay(this.position());
+    let built: Built;
+    try {
+      built = copy.build(this.position());
+    } catch (e) {
+      copy.dispose();
+      throw e;
+    }
+    copy.quantum.dispose();
+    copy.quantum = built.quantum;
+    copy.engine = built.engine;
+    copy.adopt(built);
     return copy;
   }
 
@@ -334,12 +352,47 @@ export class QCEnv {
     return { result, reason: ending.rule, measured: { snapshot } };
   }
 
-  /** Rebuild at `position`, which extends this env's start; undo stops there. */
-  private replay(position: QChessPosition): void {
-    this.engine.initializeFromPosition({ ...position, rulesVersion: QC_RULES_VERSION });
-    this.undoFloor = this.engine.getMoveHistory().length;
-    this.endings = [];
-    const standing = this.engine.gameEndingAfterMove(this.engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
-    this.ending = standing ? this.resolve(standing) : null;
+  /**
+   * A fresh simulation and engine at `position` (this env's start or a
+   * position extending it), with the ending standing there. A recorded
+   * ending measurement is applied after the history, so the ending keeps
+   * the rule that made it (a repetition stays a repetition even when the
+   * measurement then removes a king). Nothing on this env changes; on a
+   * refusal the new simulation is disposed and the error thrown.
+   */
+  private build(position: QChessPosition): Built {
+    const quantum = this.quantumFactory();
+    try {
+      const engine = new QCEngine(quantum, this.rules);
+      const { endingMeasurement, ...moves } = position;
+      engine.initializeFromPosition({ ...moves, rulesVersion: QC_RULES_VERSION });
+      const undoFloor = engine.getMoveHistory().length;
+      const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
+      if (endingMeasurement && standing?.kind !== "measure") {
+        throw new Error("QCEnv: the position has an ending measurement, but its moves reach no measured ending");
+      }
+      let ending: Ending | null = null;
+      if (standing?.kind === "over") ending = { result: standing.result, reason: standing.reason };
+      // Undo can't go below the floor, so a standing measured ending keeps no snapshot.
+      else if (standing?.kind === "measure") ending = { result: engine.measureForEnding(endingMeasurement), reason: standing.rule };
+      return { quantum, engine, undoFloor, ending };
+    } catch (e) {
+      quantum.dispose();
+      throw e;
+    }
   }
+
+  /** Take on a built position's bookkeeping; the caller has already swapped in its engine and simulation. */
+  private adopt(built: Built): void {
+    this.undoFloor = built.undoFloor;
+    this.endings = [];
+    this.ending = built.ending;
+  }
+}
+
+interface Built {
+  quantum: QuantumChessAdapter;
+  engine: QCEngine;
+  undoFloor: number;
+  ending: Ending | null;
 }

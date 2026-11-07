@@ -25,7 +25,11 @@ port.on("message", async ({ index, job }: { index: number; job: MatchJob }) => {
     players.push(white);
     const black = await createPlayer(job.black, "black", job);
     players.push(black);
-    const played = await runner.playMatch(white, black, job.options);
+    const { forcedOutcomes, ...rest } = job.options ?? {};
+    const played = await runner.playMatch(white, black, {
+      ...rest,
+      ...(forcedOutcomes ? { forcedOutcome: (_choice, ply) => forcedOutcomes[ply] ?? null } : {}),
+    });
     port.postMessage({ type: "done", index, played });
   } catch (e) {
     port.postMessage({ type: "failed", index, error: e instanceof Error ? e.message : String(e) });

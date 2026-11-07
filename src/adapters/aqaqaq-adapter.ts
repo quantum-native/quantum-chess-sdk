@@ -169,6 +169,23 @@ export interface AqaqaqOptions {
    */
   kingGuard?: boolean;
   /**
+   * Whether the king guard works to a deadline. Default true: it gets
+   * GUARD_SHARE of the move's budget, at most GUARD_MAX_MS, and lets the
+   * engine's move stand when that runs out, so a busy machine can change
+   * what is played. False: the guard always finishes and none of its time
+   * comes out of the search, so the move depends only on the position and
+   * the engine's search. The reference bot runs this way.
+   */
+  guardTimeLimit?: boolean;
+  /**
+   * The search must end by reaching `maxDepthPly`, never its time limit. A
+   * search that stopped short of the depth with its time spent throws
+   * AqaqaqFallbackError("search_timed_out"), whatever `strict` says. For a
+   * player whose moves must not depend on the machine (the reference bot).
+   * A search the engine ends early on its own (a forced line) is kept.
+   */
+  fixedDepthOnly?: boolean;
+  /**
    * What the bot values, sent with each of its own searches; evals always
    * run neutral. With `ownQuantum` false no path (engine, alternative line,
    * king guard, fallback) plays a split or merge. Default neutral.
@@ -194,6 +211,8 @@ export class AqaqaqFallbackError extends Error {
 /** The guard's share of the move budget, and its ceiling in ms. */
 const GUARD_SHARE = 0.15;
 const GUARD_MAX_MS = 500;
+/** fixedDepthOnly: a search that used this share of its time limit ran out of it. */
+const TIMED_OUT_SHARE = 0.95;
 /** The PureSDK fallbacks' time, inside what is left of the budget. */
 const FALLBACK_MIN_MS = 250;
 const FALLBACK_D3_MAX_MS = 2000;
@@ -269,7 +288,8 @@ export class AqaqaqAdapter implements QCPlayer {
     const startedAt = Date.now();
     const budget = budgetMs(clock, this.options.maxTimeMs ?? 5000);
     const deadline = startedAt + budget;
-    const guardMs = this.kingGuard && explorer
+    // Without a time limit the guard takes nothing from the search's budget.
+    const guardMs = this.kingGuard && explorer && this.options.guardTimeLimit !== false
       ? Math.min(GUARD_MAX_MS, Math.round(budget * GUARD_SHARE))
       : 0;
 
@@ -281,10 +301,11 @@ export class AqaqaqAdapter implements QCPlayer {
 
     this.loadHistory(view);
     let result: EngineResult;
+    const limits = searchLimits(deadline - Date.now() - guardMs);
     try {
       result = await this.ai.getBestMove({
         ...this.searchOptions(view),
-        ...searchLimits(deadline - Date.now() - guardMs)
+        ...limits
       });
     } catch (err) {
       // Engine failed entirely (timeout, crash, refused history, ended the
@@ -293,6 +314,7 @@ export class AqaqaqAdapter implements QCPlayer {
       return this.fallback(view, explorer, deadline, reasonForEngineError(err), err);
     }
     this.lastTelemetry = result.telemetry ?? [];
+    this.refuseTimedOut(result, limits);
     const searched = searchMeta(result);
 
     // The engine plays on its own simulator (QCE), which can diverge from
@@ -361,6 +383,18 @@ export class AqaqaqAdapter implements QCPlayer {
     }
   }
 
+  /** fixedDepthOnly: a search its time limit stopped short of the depth is not this player's move. */
+  private refuseTimedOut(result: EngineResult, limits: { maxTimeMs: number; maxDepthPly?: number }): void {
+    if (!this.options.fixedDepthOnly) return;
+    const depth = this.options.maxDepthPly;
+    if (depth === undefined) throw new Error("AqaqaqAdapter: fixedDepthOnly needs maxDepthPly");
+    const reached = result.depth ?? 0;
+    const spent = (result.engineMs ?? result.timeMs ?? 0) >= TIMED_OUT_SHARE * limits.maxTimeMs;
+    if (limits.maxDepthPly !== undefined || (reached < depth && spent)) {
+      throw new AqaqaqFallbackError("search_timed_out");
+    }
+  }
+
   private refuseInStrict(reason: string, cause?: unknown): void {
     if (this.options.strict) throw new AqaqaqFallbackError(reason, cause);
   }
@@ -383,8 +417,11 @@ export class AqaqaqAdapter implements QCPlayer {
     }
     // The guard gets guardMs from when it starts, and never runs past the
     // move's deadline plus that share: a search that overran eats into it.
+    // Without a time limit it runs to the end.
     const now = Date.now();
-    const guardDeadline = Math.min(now + guardMs, deadline + guardMs);
+    const guardDeadline = this.options.guardTimeLimit === false
+      ? Number.POSITIVE_INFINITY
+      : Math.min(now + guardMs, deadline + guardMs);
     // No time left at all: looking would mean replaying the game into the
     // explorer on a clock that is already spent.
     if (now >= guardDeadline) {
@@ -401,7 +438,8 @@ export class AqaqaqAdapter implements QCPlayer {
           reason: g.replacedBy === "candidate" ? "king_lost_safe_line" : "king_lost_safe_move",
           depth,
           engineMs,
-          kingRisk: g.risk ?? undefined
+          kingRisk: g.risk ?? undefined,
+          engineKingRisk: g.engineRisk ?? undefined
         })
       };
     }
