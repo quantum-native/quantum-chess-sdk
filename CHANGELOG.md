@@ -55,10 +55,12 @@ is the one the rules' reference games were exported on.
 **Breaking:**
 
 - Node 22 or later.
-- Game endings use the rules' words. `QCGameResult.reason` and the
-  environment's `reason` say `king_capture` (was `checkmate`) and
-  `no_legal_move` (was `stalemate`). The `objective: "checkmate"` setting
-  is unchanged.
+- Game endings and goals use the rules' words. `QCGameResult.reason` and
+  the environment's `reason` say `king_capture` (was `checkmate`) and
+  `no_legal_move` (was `stalemate`), and `RulesConfig.objective` is
+  `"king_capture"` (was `"checkmate"`). `currentObjective` and
+  `withCurrentObjective` read a stored rules object that still has the old
+  name.
 - Riders follow Rules 1.0. A phase rotation is `.p<degrees>` (`.p90` for a
   quarter turn, was `.p1`), and `.a<millidegrees>` is gone. A split share is
   `.s<percent>` (`.s25`, was `.s2500`).

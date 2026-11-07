@@ -10,7 +10,7 @@ export const DEFAULT_RULES: RulesConfig = {
   allowSplit: true,
   allowMerge: true,
   allowPhaseRotation: false,
-  objective: "checkmate",
+  objective: "king_capture",
 };
 
 /** Classical chess rules: quantum and split/merge disabled. */

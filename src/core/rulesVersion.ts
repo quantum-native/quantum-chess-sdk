@@ -65,7 +65,7 @@ export function rulesFromRulesetSwitches(sw: RulesetSwitches): RulesConfig {
     allowPhaseRotation: sw.phase,
     phaseAnyAngle: sw.phase,
     allowSplitStrength: sw.share,
-    objective: "checkmate"
+    objective: "king_capture"
   };
 }
 

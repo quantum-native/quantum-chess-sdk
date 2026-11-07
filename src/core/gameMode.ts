@@ -14,7 +14,33 @@ export type GameModeId =
 export type PlayerSide = "white" | "black";
 export type PlayerControl = "human_local" | "human_remote" | "ai";
 export type MatchmakingType = "none" | "casual" | "ranked";
-export type ObjectiveType = "checkmate" | "puzzle";
+/**
+ * What a game is played for. "king_capture" is a game won by capturing the
+ * king (Rules 1.0, Sec. 7); "puzzle" is a puzzle's own goal.
+ */
+export type ObjectiveType = "king_capture" | "puzzle";
+
+/**
+ * Objective names written before Rules 1.0's wording. An installed app, a
+ * relay or a save from before the rename can still send or hold them.
+ */
+const OBJECTIVE_RENAMES: Readonly<Record<string, ObjectiveType>> = { checkmate: "king_capture" };
+
+/**
+ * An objective as received or stored, under today's name. Anything that is
+ * not an old name comes back unchanged, so a check after this still refuses
+ * a value that was never an objective.
+ */
+export function currentObjective(value: unknown): unknown {
+  return typeof value === "string" && Object.hasOwn(OBJECTIVE_RENAMES, value) ? OBJECTIVE_RENAMES[value] : value;
+}
+
+/** A received or stored rules object with its objective under today's name. */
+export function withCurrentObjective<T extends object>(rules: T): T {
+  if (!("objective" in rules)) return rules;
+  const objective = currentObjective((rules as { objective: unknown }).objective);
+  return objective === (rules as { objective: unknown }).objective ? rules : { ...rules, objective };
+}
 export type StartingPositionType = "classical" | "custom";
 
 export interface PlayerConfig {
@@ -79,7 +105,7 @@ const BASE_RULES: RulesConfig = {
   allowSplit: true,
   allowMerge: true,
   allowPhaseRotation: false,
-  objective: "checkmate"
+  objective: "king_capture"
 };
 
 /**
