@@ -317,7 +317,7 @@ seed. It takes a certain king capture without searching, and otherwise
 plays the engine's move unless a one-ply king guard finds that move loses
 the king with more than 99% odds, in which case it plays a safe
 alternative. Nothing it does reads a clock: no pondering, every search runs
-to its depth, and a search the ten-minute safety cap cuts short is an
+to its depth, and a search the thirty-minute safety cap cuts short is an
 error. `REFERENCE_BOT_POLICY` states these settings, and the SDK paper
 defines the guard. Given the same game it plays the same moves on any
 machine, so a result against it can be reproduced from the game's record. `REFERENCE_BOT_BUILD` names the

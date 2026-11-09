@@ -52,7 +52,7 @@ is the one the rules' reference games were exported on.
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
   at a fixed depth and engine seed with a one-ply king guard, reading no
   clock (`REFERENCE_BOT_POLICY`), so a result against it can be reproduced
-  on any machine; `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
+  on any machine, with measured strength at depths 1 to 4; `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
 - A Python package, `quantum-chess-sdk`, drives the bridge. It carries no

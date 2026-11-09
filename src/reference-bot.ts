@@ -54,10 +54,21 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
   guardTimeLimit: false,
   /** The game's clock is not read. */
   readsClock: false,
+  /**
+   * The safety cap on one move's thinking, in ms: thirty minutes. It only
+   * stops a search that runs away; a search it cuts short is the bot's
+   * error, never a move.
+   */
+  safetyCapMs: 1_800_000,
 });
 
-/** Search depths with a measured strength. Other depths run, but have no row in the table. */
-export const REFERENCE_BOT_DEPTHS = [1, 2, 3, 4, 6, 8] as const;
+/**
+ * Search depths with a measured strength. Other depths run, but have no row
+ * in the table. Depth 6 and 8 searches on entangled boards ran past a
+ * ten-minute cap 30 times in the 730 games that had them (strength run of
+ * 2026-11-08), so the table stops at 4.
+ */
+export const REFERENCE_BOT_DEPTHS = [1, 2, 3, 4] as const;
 
 export interface ReferenceBotOptions {
   /** Search depth in plies, 1 to 20. The table covers REFERENCE_BOT_DEPTHS. */
@@ -74,8 +85,9 @@ export interface ReferenceBotOptions {
   /** Display name. Default "aqaqaq-<build> d<depth>". */
   name?: string;
   /**
-   * Safety cap on one move's thinking, in ms. Default ten minutes, so the
-   * depth ends every search. A search the cap cuts short throws
+   * Safety cap on one move's thinking, in ms. Default
+   * REFERENCE_BOT_POLICY.safetyCapMs (thirty minutes), so the depth ends
+   * every search; a bot given another cap is not the policy's bot. A search the cap cuts short throws
    * AqaqaqFallbackError("search_timed_out"), and the match scores it as an
    * error of the bot's, never as a move.
    */
@@ -133,7 +145,7 @@ class ReferenceBot implements QCPlayer {
     this.inner = new AqaqaqAdapter(port, {
       difficulty: REFERENCE_BOT_BUILD.strength,
       maxDepthPly: depth,
-      maxTimeMs: options.maxTimeMs ?? 600_000,
+      maxTimeMs: options.maxTimeMs ?? REFERENCE_BOT_POLICY.safetyCapMs,
       quantumEnabled: this.quantumEnabled,
       taste: this.quantumEnabled ? NEUTRAL_AQAQAQ_TASTE : { ...NEUTRAL_AQAQAQ_TASTE, ownQuantum: false },
       // A refused or cut-short search throws, and the match ends with the
