@@ -77,7 +77,12 @@ async function main() {
   const file: ReferenceGamesFile = JSON.parse(readFileSync(new URL(`qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`, refDir), "utf8"));
 
   console.log(`Rules ${file.rulesVersion} reference games (${file.games.length})`);
-  assert(file.engineSha256 === wasmSha, "the reference games were exported on this engine build");
+  // The file is published and never changes, so it names the build it was
+  // exported on (d7fd6457), not this one. A later build conforms by
+  // replaying every game, below; the engine fixes of 2026-11-09 and 11-10
+  // changed the engine's hash and none of the file's positions.
+  assert(/^[0-9a-f]{64}$/.test(file.engineSha256), "the reference games name the engine build they were exported on");
+  if (file.engineSha256 !== wasmSha) console.log(`  exported on ${file.engineSha256.slice(0, 8)}, replayed on ${wasmSha.slice(0, 8)}`);
   const misses = checkReferenceGames(file, newQuantum);
   for (const m of misses) console.log(`  ${m.game} @${m.position} ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
   assert(misses.length === 0, "every reference game replays exactly");

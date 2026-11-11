@@ -4,4 +4,4 @@
  * name the build they were exported on the same way. The engine-copies test
  * fails until this matches the built binary, so a rebuild must update it.
  */
-export const QC_GAME_WASM_SHA256 = "d7fd6457038289d370d972fa1b17c54d8e8ff94c51fe36511cef26137d11084b";
+export const QC_GAME_WASM_SHA256 = "53bcb4fd50fe9c2a9c744b18b15dbb33d0fb26e6e6dcd7261682acf665c5ad1d";

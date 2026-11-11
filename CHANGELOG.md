@@ -3,8 +3,12 @@
 ## 1.0.0 (unreleased)
 
 **Rules 1.0 and PGN 1.0.** The SDK now implements the published Quantum
-Chess Rules 1.0 and reads and writes Quantum Chess PGN 1.0. The engine build
-is the one the rules' reference games were exported on.
+Chess Rules 1.0 and reads and writes Quantum Chess PGN 1.0. The engine replays
+every one of the rules' reference games exactly. It is a later build than
+the one they were exported on, with two fixes that change none of their
+positions: a split or merge slide the move size limit allows no longer
+throws part way through, and a move tried and undone inside another
+undone move no longer leaves the quantum state wider.
 
 **New for research:**
 
@@ -52,7 +56,8 @@ is the one the rules' reference games were exported on.
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
   at a fixed depth and engine seed with a one-ply king guard, reading no
   clock (`REFERENCE_BOT_POLICY`), so a result against it can be reproduced
-  on any machine, with measured strength at depths 1 to 4; `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
+  on any machine, with measured strength at depths 1 to 4
+  (`REFERENCE_BOT_STRENGTH`, the SDK paper's table); `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
 - A Python package, `quantum-chess-sdk`, drives the bridge. It carries no
@@ -129,6 +134,12 @@ is not a whole quarter turn and `.s<n>` is a strength of n/10000, e.g.
 **Breaking: a fraction of a quarter turn is refused, not rounded.** Under
 rules without `phaseAnyAngle`, `phaseQuarters: 1.4` used to play as 1; it now
 fails with an error.
+
+**A simulator failure is an Error.** If the simulator throws part way
+through a move, the engine undoes the move and throws an Error that names
+the failure. If the undo fails too, the Error names both and says the
+simulator no longer holds the game's position, and `undoMove` reports its
+own failures the same way. Before, a bare number could arrive.
 
 **Breaking: `QuantumChessAdapter` has two more methods.** `stateSizeBound(move)`
 and `maxStateSize()`. The engine refuses a move whose entangled state could

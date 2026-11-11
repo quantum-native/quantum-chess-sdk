@@ -66,6 +66,15 @@ export type MeasurementForceMode = "random" | "m0" | "m1";
  * probabilities, and the measurement animation dropped the eye from a
  * superposed piece the capture had just collapsed off its path.
  */
+/**
+ * A simulator throw as text. The game library's C++ exceptions reach JS as
+ * the bare number of the exception's address.
+ */
+function thrownText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return typeof err === "number" ? `WebAssembly exception ${err}` : `exception ${String(err)}`;
+}
+
 function applyMeasurementForcing(move: QChessMove, mode: MeasurementForceMode): void {
   if (mode === "random") {
     move.doesMeasurement = false;
@@ -580,20 +589,46 @@ export class QCEngine {
 
     const phaseQuarters = normalizePhaseQuarters(choice.phaseQuarters);
     let result: QCMoveExecutionResult;
-    switch (choice.type) {
-      case "standard":
-        result = this.executeStandardMove(choice.from, choice.to, choice.promotion, phaseQuarters);
-        break;
-      case "split":
-        result = this.executeSplitMove(
-          choice.from, choice.targetA, choice.targetB, phaseQuarters, normalizeSplitShare(choice.splitShare)
+    try {
+      switch (choice.type) {
+        case "standard":
+          result = this.executeStandardMove(choice.from, choice.to, choice.promotion, phaseQuarters);
+          break;
+        case "split":
+          result = this.executeSplitMove(
+            choice.from, choice.targetA, choice.targetB, phaseQuarters, normalizeSplitShare(choice.splitShare)
+          );
+          break;
+        case "merge":
+          result = this.executeMergeMove(
+            choice.sourceA, choice.sourceB, choice.to, phaseQuarters, normalizeSplitShare(choice.splitShare)
+          );
+          break;
+      }
+    } catch (err) {
+      // The simulator threw part way through the move. The move size limit
+      // refuses every move whose state could pass the simulator's cap, so
+      // this is a defect; it stays an error. Undo what the move did first:
+      // left as it was, the simulator holds a move the game never played,
+      // and the next move runs on it. A WebAssembly exception reaches here
+      // as a bare number, so it is wrapped in an Error. The undo can throw
+      // too (it ran out of the memory the move had, game 403 of the
+      // reference bot's strength run, 2026-11-10), and its throw would
+      // otherwise reach the caller as a bare number with no word of the
+      // move.
+      try {
+        this.quantum.undoRecordedOps(this.quantum.stopRecording());
+        this.quantum.restoreBookkeeping(undoEntry.adapterBookkeeping);
+      } catch (undoErr) {
+        throw new Error(
+          `QCEngine.executeMove: the simulator failed part way through the move (${thrownText(err)}), and undoing it failed too (${thrownText(undoErr)}); the simulator no longer holds the game's position`,
+          { cause: undoErr },
         );
-        break;
-      case "merge":
-        result = this.executeMergeMove(
-          choice.sourceA, choice.sourceB, choice.to, phaseQuarters, normalizeSplitShare(choice.splitShare)
-        );
-        break;
+      }
+      this.gameData = undoEntry.gameData;
+      this.moveHistory.length = undoEntry.moveHistoryLength;
+      if (err instanceof Error) throw err;
+      throw new Error(`QCEngine.executeMove: the simulator failed part way through the move (${thrownText(err)}); the move was undone`, { cause: err });
     }
 
     const recordedOps = this.quantum.stopRecording();
@@ -635,7 +670,14 @@ export class QCEngine {
     // We trust the adapter's undoRecordedOps to no-op when nothing
     // needs undoing; the shape of entry.recordedOps is opaque to us.
     if (entry.recordedOps !== undefined) {
-      this.quantum.undoRecordedOps(entry.recordedOps);
+      try {
+        this.quantum.undoRecordedOps(entry.recordedOps);
+      } catch (err) {
+        throw new Error(
+          `QCEngine.undoMove: the simulator failed undoing the move (${thrownText(err)}); it no longer holds the game's position`,
+          { cause: err },
+        );
+      }
     }
 
     // Restore adapter bookkeeping (per-square quantum property slots, etc.)
