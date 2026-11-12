@@ -28,6 +28,10 @@ from typing import Any, Dict, List, Optional, Sequence
 
 PROTOCOL = 1
 PACKAGE = "@quantum-native/quantum-chess-sdk"
+# The SDK releases this package drives. `install` asks npm for one of them,
+# so it never brings in a release from before the bridge or a later major one.
+SDK_MAJOR = 1
+INSTALL_SPEC = f"{PACKAGE}@^{SDK_MAJOR}.0.0"
 BRIDGE_SCRIPT = Path("dist") / "bridge-main.js"
 
 

@@ -139,5 +139,23 @@ class BridgeTest(unittest.TestCase):
         return str(raised.exception.code)
 
 
+class PackagingTest(unittest.TestCase):
+    """The version is written in two places, and `install` asks npm for the SDK releases it drives."""
+
+    def test_versions_agree_and_install_names_this_major(self) -> None:
+        import re
+
+        import quantum_chess_sdk
+        from quantum_chess_sdk.bridge import INSTALL_SPEC, SDK_MAJOR
+
+        pyproject = (HERE.parent / "pyproject.toml").read_text()
+        declared = re.search(r'^version = "([^"]+)"$', pyproject, re.M)
+        self.assertIsNotNone(declared)
+        self.assertEqual(declared.group(1), quantum_chess_sdk.__version__)
+        self.assertEqual(int(quantum_chess_sdk.__version__.split(".")[0]), SDK_MAJOR)
+        self.assertEqual(INSTALL_SPEC, f"@quantum-native/quantum-chess-sdk@^{SDK_MAJOR}.0.0")
+        self.assertTrue((HERE.parent / "LICENSE").read_text().startswith("MIT License"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .bridge import PACKAGE, Bridge, default_install_dir
+from .bridge import INSTALL_SPEC, PACKAGE, Bridge, default_install_dir
 
 
 def main(argv: list) -> int:
@@ -31,7 +31,7 @@ def main(argv: list) -> int:
     if not (target / "package.json").exists():
         (target / "package.json").write_text('{"private": true}\n')
     print(f"installing {PACKAGE} into {target}; the engine it carries is under its own licence (see its LICENSE.md)")
-    return subprocess.call([npm, "install", "--no-fund", "--no-audit", PACKAGE], cwd=target)
+    return subprocess.call([npm, "install", "--no-fund", "--no-audit", INSTALL_SPEC], cwd=target)
 
 
 if __name__ == "__main__":

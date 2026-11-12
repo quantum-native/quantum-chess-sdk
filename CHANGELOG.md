@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-11-12)
 
 **Rules 1.0 and PGN 1.0.** The SDK now implements the published Quantum
 Chess Rules 1.0 and reads and writes Quantum Chess PGN 1.0. The engine replays
@@ -60,8 +60,9 @@ undone move no longer leaves the quantum state wider.
   (`REFERENCE_BOT_STRENGTH`, the SDK paper's table); `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
-- A Python package, `quantum-chess-sdk`, drives the bridge. It carries no
-  engine.
+- A Python package, `quantum-chess-sdk` on PyPI, drives the bridge. It
+  carries no engine and is under the MIT License. Its `install` command
+  installs an SDK 1 release.
 - The environment's `reset()` and `clone()` build the new game before
   touching the old one, so a refused start leaves the environment as it
   was. `legalActions()` lists a split to two empty squares once, with the
