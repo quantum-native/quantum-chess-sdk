@@ -12,6 +12,7 @@
 import {
   CLASSICAL_START_FEN,
   QC_RULES_VERSION,
+  fenToGameData,
   parsePositionString,
   type EndingMeasurement,
   type QChessGameData,
@@ -24,12 +25,12 @@ import {
   type QuantumChessAdapter,
 } from "../quantum";
 
-import { QCEngine } from "../engine";
+import { QCEngine, ReplayRefusedError } from "../engine";
 import { exactPassProbability } from "../outcome-odds";
 import { isLegalChoice } from "../move-choice";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "../record";
 import { DEFAULT_RULES } from "../rules-presets";
-import type { QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
+import type { QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord, QCMoveRefusal } from "../types";
 import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./encoding";
 
 export type QCEnvResult = "white_win" | "black_win" | "draw";
@@ -39,6 +40,21 @@ export type QCEnvEndReason = Extract<
   QCGameResult["reason"],
   "king_capture" | "measurement" | "annihilation" | "no_legal_move" | "fifty_move" | "repetition" | "max_ply"
 >;
+
+/**
+ * Why the environment refused a call: one of the five move refusals, or
+ * "bad_start" for a start position that doesn't read or whose moves don't
+ * replay under the rules. The bridge sends the same word as its error code.
+ */
+export type QCEnvRefusal = QCMoveRefusal | "bad_start";
+
+/** A call the environment refused. Nothing changed. `code` says which refusal it was. */
+export class QCEnvError extends Error {
+  override readonly name = "QCEnvError";
+  constructor(readonly code: QCEnvRefusal, message: string) {
+    super(message);
+  }
+}
 
 export interface QCEnvOptions {
   /** Rules to play under. Default DEFAULT_RULES. */
@@ -90,8 +106,10 @@ interface Ending {
 function toPosition(start: string | QChessPosition | undefined): QChessPosition {
   if (start === undefined) return { startingFen: CLASSICAL_START_FEN, history: [] };
   if (typeof start !== "string") return start;
-  const parsed = parsePositionString(start.startsWith("position") ? start : `position fen ${start}`);
-  if (!parsed) throw new Error(`QCEnv: could not read the start position "${start}"`);
+  // A position string opens with "position" or, without that word, with "fen". Anything else is a FEN alone.
+  const first = start.trim().split(/\s+/)[0];
+  const parsed = parsePositionString(first === "position" || first === "fen" ? start : `fen ${start}`);
+  if (!parsed) throw new QCEnvError("bad_start", `QCEnv: could not read the start position "${start}"`);
   return parsed;
 }
 
@@ -127,9 +145,10 @@ export class QCEnv {
   }
 
   /**
-   * Start over from the options' start, or from `start`. A start whose
-   * history already reached an ending is refused, as a record that plays on
-   * past its ending is. The new position is built on a fresh simulation and
+   * Start over from the options' start, or from `start`. A start that
+   * doesn't read, or whose moves don't replay under the rules (a history
+   * that plays on past an ending included), is refused with the QCEnvError
+   * "bad_start". The new position is built on a fresh simulation and
    * replaces the old one only once it is built, so a refused reset leaves
    * the environment exactly as it was.
    */
@@ -190,34 +209,55 @@ export class QCEnv {
 
   /**
    * The odds of a move's measurement, exact, from the state now; null when
-   * the move doesn't measure. Splits and merges never measure.
+   * the move doesn't measure. Splits and merges never measure. Refused, as
+   * step refuses it, once the game is over and for a move that isn't legal:
+   * a move that can't be played has no odds.
    */
   chance(move: QCMoveChoice | number): QCChance | null {
     this.assertLive();
-    const choice = typeof move === "number" ? decodeAction(move) : move;
+    const choice = this.legalChoice("chance", move);
     const pass = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
     return pass === undefined ? null : { pass };
   }
 
+  /** The move as a choice, once the game is on and the move is legal under the ruleset; else the refusal. */
+  private legalChoice(what: "step" | "chance", move: QCMoveChoice | number): QCMoveChoice {
+    if (this.done) throw new QCEnvError("game_over", `QCEnv.${what}: the game is over; reset() or undo() first`);
+    const named = typeof move === "number" ? `action ${move}` : JSON.stringify(move);
+    let choice: QCMoveChoice;
+    try {
+      choice = typeof move === "number" ? decodeAction(move) : move;
+    } catch {
+      // An index outside the action space, or one of the promotion block's unused indices, names no move.
+      throw new QCEnvError("illegal_move", `QCEnv.${what}: ${named} is not a legal move`);
+    }
+    if (!isLegalChoice(choice, this.engine.getView().legalMoves) || this.engine.rulesetRefusal(choice)) {
+      throw new QCEnvError("illegal_move", `QCEnv.${what}: ${named} is not a legal move`);
+    }
+    return choice;
+  }
+
   /**
    * Play a move. `outcome` fixes the measurement's outcome instead of letting
-   * the engine draw it (simulator only); an outcome the position cannot give
-   * is refused with an error, and nothing changes. An illegal move throws.
+   * the engine draw it (simulator only).
+   *
+   * A refused step throws a QCEnvError and changes nothing. The refusals, in
+   * the order they are checked: the game is over ("game_over"); the move
+   * isn't legal under the ruleset, a rider the ruleset forbids included
+   * ("illegal_move"); an outcome was given for a move that doesn't measure
+   * ("no_measurement"); the outcome given can't happen ("impossible_outcome");
+   * the move size limit refuses the move ("size_limit").
    */
   step(move: QCMoveChoice | number, options: { outcome?: QCForcedOutcome } = {}): QCStepResult {
     this.assertLive();
-    if (this.done) throw new Error("QCEnv.step: the game is over; reset() or undo() first");
-    const choice = typeof move === "number" ? decodeAction(move) : move;
-    const view = this.engine.getView();
-    if (!isLegalChoice(choice, view.legalMoves)) {
-      throw new Error(`QCEnv.step: ${typeof move === "number" ? `action ${move}` : JSON.stringify(move)} is not a legal move`);
-    }
+    const choice = this.legalChoice("step", move);
     const passProbability = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
     if (options.outcome) {
-      const p = passProbability ?? 1;
-      const impossible = options.outcome === "m1" ? p === 0 : p === 1;
-      if (passProbability === undefined || impossible) {
-        throw new Error(`QCEnv.step: outcome ${options.outcome} cannot happen for this move`);
+      if (passProbability === undefined) {
+        throw new QCEnvError("no_measurement", `QCEnv.step: outcome ${options.outcome} was given for a move that doesn't measure`);
+      }
+      if (options.outcome === "m1" ? passProbability === 0 : passProbability === 1) {
+        throw new QCEnvError("impossible_outcome", `QCEnv.step: outcome ${options.outcome} cannot happen for this move`);
       }
       this.engine.setForceMeasurement(options.outcome, { refuseImpossible: true });
     }
@@ -227,7 +267,10 @@ export class QCEnv {
     } finally {
       if (options.outcome) this.engine.setForceMeasurement("random");
     }
-    if (!executed.success) throw new Error(`QCEnv.step: the engine refused the move: ${executed.error ?? "unknown"}`);
+    if (!executed.success) {
+      const code = executed.refusal === "size_limit" || executed.refusal === "impossible_outcome" ? executed.refusal : "illegal_move";
+      throw new QCEnvError(code, `QCEnv.step: the engine refused the move: ${executed.error ?? "it is not legal"}`);
+    }
 
     const mover = this.sideToMoveBefore(executed.gameData);
     const ending = this.engine.gameEndingAfterMove(executed.moveRecord.capturedPiece ?? ".", true);
@@ -361,15 +404,23 @@ export class QCEnv {
    * refusal the new simulation is disposed and the error thrown.
    */
   private build(position: QChessPosition): Built {
+    if (!fenToGameData(position.startingFen)) {
+      throw new QCEnvError("bad_start", `QCEnv: could not read the start position's FEN "${position.startingFen}"`);
+    }
     const quantum = this.quantumFactory();
     try {
       const engine = new QCEngine(quantum, this.rules);
       const { endingMeasurement, ...moves } = position;
-      engine.initializeFromPosition({ ...moves, rulesVersion: QC_RULES_VERSION });
+      try {
+        engine.initializeFromPosition({ ...moves, rulesVersion: QC_RULES_VERSION });
+      } catch (e) {
+        if (e instanceof ReplayRefusedError) throw new QCEnvError("bad_start", `QCEnv: the start position doesn't replay: ${e.message}`);
+        throw e;
+      }
       const undoFloor = engine.getMoveHistory().length;
       const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
       if (endingMeasurement && standing?.kind !== "measure") {
-        throw new Error("QCEnv: the position has an ending measurement, but its moves reach no measured ending");
+        throw new QCEnvError("bad_start", "QCEnv: the position has an ending measurement, but its moves reach no measured ending");
       }
       let ending: Ending | null = null;
       if (standing?.kind === "over") ending = { result: standing.result, reason: standing.reason };

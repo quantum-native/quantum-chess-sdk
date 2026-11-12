@@ -18,6 +18,8 @@
 # Also copied:
 #   - the rules paper's reference games, into reference/, which the package
 #     ships and the conformance test replays;
+#   - the SDK specification's test vectors and the note on their layout, into
+#     reference/ as well, which checkTestVectors runs;
 #   - the reference bot's pinned aqaqaq build, into ai/;
 #   - the Python package, into python/.
 set -euo pipefail
@@ -71,6 +73,11 @@ done
 REF="$(cd "$MONO/.." && pwd)/docs/papers/qc-rules/reference"
 rm -rf "$SDK/reference"; mkdir -p "$SDK/reference"
 cp "$REF/"qc-rules-*-reference-games.json "$SDK/reference/"
+
+# --- test vectors: the SDK specification's published file ---
+VEC="$(cd "$MONO/.." && pwd)/docs/papers/qc-sdk/reference"
+cp "$VEC/"qc-sdk-*-test-vectors.json "$SDK/reference/"
+cp "$VEC/README.md" "$SDK/reference/qc-sdk-test-vectors.md"
 
 # --- the reference bot's engine build ---
 rm -rf "$SDK/ai"; mkdir -p "$SDK/ai"

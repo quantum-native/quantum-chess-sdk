@@ -57,6 +57,7 @@ class Env:
     def __init__(self, bridge: "Bridge", env_id: int):
         self._bridge = bridge
         self._id = env_id
+        self._closed = False
         self.observation_size: int = bridge.hello["observation"]["size"]
         self.observation_planes: int = bridge.hello["observation"]["planes"]
         self.action_count: int = bridge.hello["action"]["count"]
@@ -98,12 +99,22 @@ class Env:
         return np.frombuffer(raw, dtype="<f4").reshape(self.observation_planes, 8, 8).copy()
 
     def chance(self, move: Move) -> Optional[float]:
-        """The chance the move's measurement passes, read from the state now; None if it doesn't measure."""
+        """The chance the move's measurement passes, read from the state now; None if it doesn't measure.
+
+        Refused, as a step is, once the game is over (``game_over``) and for a
+        move that isn't legal (``illegal_move``).
+        """
         r = self._call("env.chance", move=move)
         return None if r is None else float(r["pass"])
 
     def step(self, move: Move, outcome: Optional[str] = None) -> StepResult:
-        """Play a move. ``outcome`` fixes its measurement ("m1" passes, "m0" fails); one that can't happen is refused."""
+        """Play a move. ``outcome`` fixes its measurement ("m1" passes, "m0" fails).
+
+        A refused step raises :class:`BridgeError` and changes nothing. Its
+        ``code`` is ``game_over``, ``illegal_move``, ``no_measurement`` (an
+        outcome for a move that doesn't measure), ``impossible_outcome`` (an
+        outcome that can't happen) or ``size_limit``.
+        """
         r = self._call("env.step", move=move, **({} if outcome is None else {"outcome": outcome}))
         return StepResult(
             move=r["move"],
@@ -136,6 +147,10 @@ class Env:
         return str(self._call("env.record", **args)["pgn"])
 
     def close(self) -> None:
+        """Close the environment. Closing it a second time does nothing."""
+        if self._closed:
+            return
+        self._closed = True
         self._bridge.call("env.close", env=self._id)
 
     @staticmethod

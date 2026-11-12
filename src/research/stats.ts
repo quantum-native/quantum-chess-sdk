@@ -215,9 +215,10 @@ const SPRT_PRIOR_COUNT = 1e-3;
  * are Wald's approximate error rates for a test that looks after every
  * unit, and the GSPRT reaches them asymptotically. In simulation with
  * alpha = beta = 0.05, looking after every game, with elo1 from 40 to 200
- * and draw rates from 0 to 80 percent, the error rates measured 3 to 7
- * percent. A normal approximation with the running variance plugged in, the
- * usual shortcut, measured up to 14 percent on the same runs.
+ * and draw rates from 0 to 80 percent, the error rates measured 3.1 to 5.9
+ * percent (research/sprt-simulation.ts). A normal approximation with the
+ * running variance plugged in, the usual shortcut, measured up to 14 percent
+ * on the same runs.
  */
 export function sprt(counts: GameCounts | PairCounts, options: SprtOptions): SprtResult {
   const alpha = options.alpha ?? 0.05;

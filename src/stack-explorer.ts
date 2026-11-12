@@ -27,6 +27,7 @@ import {
 } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
+import { isLegalChoice } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import { viewWithPairs } from "./pairs";
 import type {
@@ -35,6 +36,7 @@ import type {
   QCExplorerResult,
   QCEngineView,
   QCMoveChoice,
+  QCMoveRefusal,
   QCPositionEval,
   QCSample,
   QCLegalMoveSet
@@ -270,32 +272,54 @@ export class StackExplorer implements QCExplorer {
    * unless `options.forceMeasurement` picks a branch; either way the result
    * carries `measurementPassProbability`, the probability the move would
    * have gone through, so a search can weight both branches.
+   *
+   * A move is refused in the five cases QCEnv.step refuses one, and the
+   * result's `refusal` names the case. An outcome the position can't give is
+   * one of them: before 1.0 the explorer played the other outcome and said
+   * the move succeeded, so a search scored a branch that can't happen.
    */
   apply(
     choice: QCMoveChoice,
     options?: { forceMeasurement?: "pass" | "fail" }
   ): QCExplorerResult {
-    if (this._ending) return { success: false, explorer: this, measured: false };
-    const savedLegalMoves = this._cachedLegalMoves;
-    this._cachedLegalMoves = null;
+    const refused = (refusal: QCMoveRefusal, passProbability?: number): QCExplorerResult => ({
+      success: false,
+      explorer: this,
+      refusal,
+      measured: false,
+      ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
+    });
+    if (this._ending) return refused("game_over");
+    const forced = options?.forceMeasurement;
+    // The refusals come in QCEnv.step's order: an illegal move is refused as
+    // illegal before its outcome is looked at. Without a fixed outcome the
+    // engine's own legality check below is the only one needed, and a search
+    // that applies moves without reading the legal list pays for no list.
+    if (forced && (!isLegalChoice(choice, this.legalMoves()) || this.engine.rulesetRefusal(choice))) return refused("illegal_move");
 
     // Read the pass probability off the pre-move state — once the move has
     // run, the superposition it describes is gone.
     const passProbability = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
 
-    if (options?.forceMeasurement) {
-      this.engine.setForceMeasurement(options.forceMeasurement === "pass" ? "m1" : "m0");
+    if (forced) {
+      if (passProbability === undefined) return refused("no_measurement");
+      if (forced === "pass" ? passProbability === 0 : passProbability === 1) return refused("impossible_outcome", passProbability);
     }
 
-    const result = this.engine.executeMove(choice);
-
-    if (options?.forceMeasurement) {
-      this.engine.setForceMeasurement("random");
+    const savedLegalMoves = this._cachedLegalMoves;
+    this._cachedLegalMoves = null;
+    if (forced) this.engine.setForceMeasurement(forced === "pass" ? "m1" : "m0", { refuseImpossible: true });
+    let result;
+    try {
+      result = this.engine.executeMove(choice);
+    } finally {
+      if (forced) this.engine.setForceMeasurement("random");
     }
 
     if (!result.success) {
       this._cachedLegalMoves = savedLegalMoves;
-      return { success: false, explorer: this, measured: false };
+      const refusal = result.refusal === "size_limit" || result.refusal === "impossible_outcome" ? result.refusal : "illegal_move";
+      return refused(refusal, refusal === "illegal_move" ? undefined : passProbability);
     }
 
     this.undoStack.push({ cachedLegalMoves: savedLegalMoves });
@@ -310,13 +334,14 @@ export class StackExplorer implements QCExplorer {
     };
   }
 
-  undo(): void {
+  undo(): boolean {
     const entry = this.undoStack.pop();
-    if (!entry) return;
+    if (!entry) return false;
     this._cachedLegalMoves = entry.cachedLegalMoves;
     this.engine.undoMove();
     // A move is applied only while the game goes on, so the position before it had no ending.
     this._ending = null;
+    return true;
   }
 }
 
@@ -414,8 +439,8 @@ export class LazyStackExplorer implements QCExplorer {
     return result.explorer === inner ? { ...result, explorer: this } : result;
   }
 
-  undo(): void {
-    this.real().undo();
+  undo(): boolean {
+    return this.real().undo();
   }
 
   fork(count?: number): QCExplorer[] {

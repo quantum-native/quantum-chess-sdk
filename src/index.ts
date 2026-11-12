@@ -32,6 +32,7 @@ export type {
   QCForcedOutcome,
   QCExplorer,
   QCExplorerResult,
+  QCMoveRefusal,
   QCExplorerEnding,
   QCPositionEval,
   QCSample
@@ -57,15 +58,17 @@ export {
   type ReferenceResult,
   type ReferenceSquare,
 } from "./conformance";
-export { SDK_SPEC, type SdkSpec } from "./spec";
+export { BRIDGE_PROTOCOL, SDK_RELEASE, SDK_SPEC, type SdkSpec } from "./spec";
 export { gameRecordPgn, matchRecordPgn, pgnResultOf, type MatchRecordOptions, type RecordedGame } from "./record";
 
 // Research: a step-at-a-time environment, fixed-size encodings of positions
 // and moves, and match statistics.
 export {
   QCEnv,
+  QCEnvError,
   type QCChance,
   type QCEnvEndReason,
+  type QCEnvRefusal,
   type QCEnvOptions,
   type QCEnvResult,
   type QCStepResult,

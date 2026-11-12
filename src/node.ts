@@ -32,4 +32,7 @@ export {
 export { REFERENCE_BOT_STRENGTH } from "./reference-bot-strength";
 
 // The line protocol other languages (the Python package) drive the SDK through.
-export { BRIDGE_PROTOCOL, BridgeSession, serveBridge } from "./bridge";
+export { BridgeRequestError, BridgeSession, serveBridge, type BridgeErrorCode, type BridgeReply } from "./bridge";
+
+// The check against the SDK specification's test vectors (the package's reference folder).
+export { TEST_VECTORS_FORMAT, checkTestVectors, type TestVectorMismatch, type TestVectorsFile } from "./test-vectors";

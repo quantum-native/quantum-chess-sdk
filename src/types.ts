@@ -285,11 +285,21 @@ export type QCForcedOutcome = "m0" | "m1";
  * then call undo() to restore and try the next move.
  */
 export interface QCExplorer {
+  /**
+   * Play a move. `forceMeasurement` fixes its measurement's outcome ("pass"
+   * is the record's m1, "fail" its m0). A refused move changes nothing and
+   * pushes nothing to undo: the result has `success: false` and says why in
+   * `refusal`.
+   */
   apply(
     choice: QCMoveChoice,
     options?: { forceMeasurement?: "pass" | "fail" }
   ): QCExplorerResult;
-  undo(): void;
+  /**
+   * Take back the last applied move. False, and nothing changes, at the
+   * position the explorer was made at.
+   */
+  undo(): boolean;
   fork(count?: number): QCExplorer[];
   readonly view: QCEngineView;
   readonly depth: number;
@@ -308,11 +318,29 @@ export interface QCExplorer {
   dispose(): void;
 }
 
+/**
+ * Why a move was refused, by the environment's step or the explorer's apply.
+ * The same five cases, under the same names, on the bridge:
+ * - game_over: the game has ended;
+ * - illegal_move: the move isn't a legal move of the position under its ruleset;
+ * - no_measurement: an outcome was fixed for a move that doesn't measure;
+ * - impossible_outcome: the outcome fixed has probability at most epsilon;
+ * - size_limit: the move size limit refuses the move (qc-core moveSizeLimit.ts).
+ */
+export type QCMoveRefusal = "game_over" | "illegal_move" | "no_measurement" | "impossible_outcome" | "size_limit";
+
 export interface QCExplorerResult {
   explorer: QCExplorer;
   success: boolean;
+  /** Set when `success` is false. */
+  refusal?: QCMoveRefusal;
   measured: boolean;
   measurementPassed?: boolean;
+  /**
+   * The move's pass probability in the state before it. Set for every
+   * measuring move, a refused one included, so a search that fixed an
+   * outcome the position can't give still reads the weight (0 or 1).
+   */
   measurementPassProbability?: number;
   /** Set when the move ended the game. */
   ending?: QCExplorerEnding;
@@ -441,7 +469,13 @@ export interface QCGameDiagnostics {
 
 /** Result of a completed game. */
 export interface QCGameResult {
-  winner: "white" | "black" | "draw";
+  /**
+   * Who won, or "draw". Null for a match stopped with the reason "abort",
+   * which has no result: an experiment counts it as a failed game, never as
+   * a draw. A match stopped at its ply limit ("max_ply") reads "draw", and
+   * its record's result is "*".
+   */
+  winner: "white" | "black" | "draw" | null;
   reason:
     /** The winning move captured the losing king (Rules 1.0, king capture). */
     | "king_capture"
@@ -488,8 +522,14 @@ export interface QCMoveExecutionResult {
   gameData: QChessGameData;
   moveRecord: QCMoveRecord;
   measurementText: string;
-  /** Present when the move was rejected due to an impossible forced measurement. */
+  /** Present when the engine refused a move the legal set holds, or one the ruleset forbids: the sentence to show. */
   error?: string;
+  /**
+   * Which refusal `error` is: the ruleset forbids the choice (a rider or a
+   * move kind it has no switch for), the move size limit refused it, or the
+   * outcome fixed for its measurement can't happen.
+   */
+  refusal?: "ruleset" | "size_limit" | "impossible_outcome";
 }
 
 /** The server's answer to a move it accepted. */

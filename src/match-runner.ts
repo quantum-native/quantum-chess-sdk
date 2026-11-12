@@ -238,7 +238,7 @@ export class QCMatchRunner {
       }
 
       if (this.aborted) {
-        return this.endGame("draw", "abort", onEvent);
+        return this.endGame(null, "abort", onEvent);
       }
 
       // How the player arrived at the move.
@@ -280,8 +280,10 @@ export class QCMatchRunner {
         if (!isLegalChoice(choice, view.legalMoves)) continue;
       }
 
-      // Validate the choice against legal moves
-      if (!isLegalChoice(choice, view.legalMoves)) {
+      // Validate the choice against the legal moves. A phase or a share the
+      // ruleset has no switch for makes the choice illegal too: the legal
+      // list doesn't carry riders, so the engine says whether they are allowed.
+      if (!isLegalChoice(choice, view.legalMoves) || engine.rulesetRefusal(choice)) {
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}:`, JSON.stringify(choice));
         onEvent?.({ type: "error", ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` });
         const winner = isWhiteTurn ? "black" : "white";
@@ -311,7 +313,7 @@ export class QCMatchRunner {
           // may resubmit the same move forever, so its rejections count.
           onEvent?.({ type: "error", ply, message: "Server rejected move" });
           if (activePlayer.control === "ai" && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-            return this.endGame("draw", "abort", onEvent, {
+            return this.endGame(null, "abort", onEvent, {
               faultPlayer: faultColor,
               failureClass: "player_exception",
               errorMessage: "Server rejected move",
@@ -352,9 +354,10 @@ export class QCMatchRunner {
         if (forced) {
           this.restoreForcing();
         }
+        // The engine failed, not the player: the match stops with no result.
+        // ("oom" is the player's own failure while choosing, which it loses.)
         if (isOOM || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-          const reason = isOOM ? "oom" as const : "abort" as const;
-          return this.endGame("draw", reason, onEvent, {
+          return this.endGame(null, "abort", onEvent, {
             faultPlayer: faultColor,
             failureClass: isOOM ? "execution_oom" : "player_exception",
             errorMessage: msg,
@@ -374,12 +377,12 @@ export class QCMatchRunner {
       if (!result.success) {
         if (result.error) {
           // The engine refused the move (an impossible forced measurement, or
-          // a state past the simulator's cap): let the player try again. A
+          // the move size limit): let the player try again. A
           // human picks another move; an AI may pick the same one forever,
           // so its refusals count toward the error limit.
           onEvent?.({ type: "error", ply, message: result.error });
           if (activePlayer.control === "ai" && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-            return this.endGame("draw", "abort", onEvent, {
+            return this.endGame(null, "abort", onEvent, {
               faultPlayer: faultColor,
               failureClass: "player_exception",
               errorMessage: result.error,
@@ -446,7 +449,7 @@ export class QCMatchRunner {
     }
 
     // Should not reach here unless aborted
-    return this.endGame("draw", "abort", onEvent);
+    return this.endGame(null, "abort", onEvent);
   }
 
   /**
@@ -482,7 +485,7 @@ export class QCMatchRunner {
     // timeout. Measuring here too would roll a second, different result.
     if (this.config.serverAuthority) {
       await this.untilAborted();
-      return this.endGame("draw", "abort", onEvent);
+      return this.endGame(null, "abort", onEvent);
     }
     const outcome = engine.measureForEnding();
     const winner = outcome === "white_win" ? "white" : outcome === "black_win" ? "black" : "draw";
@@ -607,7 +610,7 @@ export class QCMatchRunner {
   }
 
   private endGame(
-    winner: "white" | "black" | "draw",
+    winner: QCGameResult["winner"],
     reason: QCGameResult["reason"],
     onEvent?: QCMatchEventHandler,
     diagnostics?: QCGameDiagnostics

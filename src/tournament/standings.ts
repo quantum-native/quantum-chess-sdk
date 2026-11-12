@@ -19,6 +19,8 @@ export function computeStandings(
     const whiteStats = stats.get(match.white);
     const blackStats = stats.get(match.black);
     if (!whiteStats || !blackStats) continue;
+    // An aborted match has no result: it scores nothing for either player.
+    if (match.result.winner === null) continue;
 
     whiteStats.opponents.push(match.black);
     blackStats.opponents.push(match.white);

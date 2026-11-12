@@ -223,7 +223,9 @@ console.log(SDK_SPEC, mismatches.length === 0 ? "conforms" : mismatches);
 
 The reference games ship in the package. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within `REFERENCE_PROBABILITY_TOLERANCE`, 1e-9), counters, castling, every legal move, and measured endings. It returns the first difference per game, or an empty list. The same file lets an independent engine check itself against the rules.
 
-When you publish results, cite `SDK_SPEC` (rules version, PGN format, engine SHA-256) along with the package version.
+The package also ships the test vectors of the SDK specification, `reference/qc-sdk-1.0-test-vectors.json`, with a note on their layout beside them (`reference/qc-sdk-test-vectors.md`). They cover the action index, the observation planes, the legal moves and pairs of a set of positions, whole bridge sessions line by line, and the statistics. A reader who never saw this code wrote them from the specification, so they check the SDK against the text and let another implementation check itself the same way. `checkTestVectors(file, newQuantum)`, from the `/node` entry, runs them and returns every mismatch, or an empty list.
+
+When you publish results, cite `SDK_SPEC` (the SDK release, rules version, PGN format, encoding and protocol versions, and engine SHA-256).
 
 ## Research
 

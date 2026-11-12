@@ -40,6 +40,9 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.sdk.spec["rulesVersion"], "1.0")
         self.assertEqual(self.sdk.spec["pgnFormatVersion"], "1.0")
         self.assertEqual(len(self.sdk.spec["engineSha256"]), 64)
+        self.assertEqual(self.sdk.spec["sdkRelease"], "1.0.0")
+        self.assertEqual(self.sdk.spec["bridgeProtocol"], 1)
+        self.assertEqual((self.sdk.spec["observationVersion"], self.sdk.spec["actionVersion"]), (1, 1))
 
     def test_random_games_record_and_undo(self) -> None:
         rng = random.Random(3)
@@ -74,10 +77,12 @@ class BridgeTest(unittest.TestCase):
         env.undo()
         self.assertTrue(env.step("a1-a8", outcome="m1").passed)
         env.undo()
-        with self.assertRaisesRegex(BridgeError, "cannot happen"):
-            env.step("e1-d1", outcome="m1")
-        with self.assertRaisesRegex(BridgeError, "not a legal move"):
-            env.step("a1-h8")
+        self.assertEqual(self.code(lambda: env.step("e1-d1", outcome="m1")), "no_measurement")
+        self.assertEqual(self.code(lambda: env.step("a1-h8")), "illegal_move")
+        self.assertEqual(self.code(lambda: env.chance("a1-h8")), "illegal_move")
+        self.assertEqual(self.code(lambda: env.step("a1-a8.m1", outcome="m0")), "bad_move")
+        self.assertEqual(self.code(lambda: env.step("zz")), "bad_move")
+        self.assertEqual(env.state().ply, 0)
         pairs = env.pairs()
         self.assertEqual(len(pairs), 1)
         self.assertAlmostEqual(pairs[0]["p11"], 0.0, places=12)
@@ -87,13 +92,32 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(copy.state().ply, 1)
         copy.close()
         env.close()
+        env.close()  # a second close does nothing
+        self.assertEqual(self.code(lambda: env.state()), "unknown_env")
+
+    def test_certain_capture_and_game_over(self) -> None:
+        env = self.sdk.env(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1", max_ply=1)
+        self.assertEqual(env.chance("a1-a2"), 1.0)
+        self.assertEqual(self.code(lambda: env.step("a1-a2", outcome="m0")), "impossible_outcome")
+        r = env.step("a1-a2")
+        self.assertEqual((r.move, r.measured, r.passed, r.truncated, r.reason), ("a1-a2.m1", True, True, True, "max_ply"))
+        self.assertEqual(self.code(lambda: env.step("e8-e7")), "game_over")
+        self.assertEqual(self.code(lambda: env.chance("e8-e7")), "game_over")
+        env.close()
 
     def test_bad_ruleset_and_unknown_env(self) -> None:
-        with self.assertRaisesRegex(BridgeError, "not one the rules name"):
-            self.sdk.env(ruleset="merge split")
-        with self.assertRaisesRegex(BridgeError, "does not exist"):
-            self.sdk.call("env.state", env=999)
+        self.assertEqual(self.code(lambda: self.sdk.env(ruleset="merge split")), "bad_ruleset")
+        self.assertEqual(self.code(lambda: self.sdk.env(start="position fen nonsense")), "bad_start")
+        self.assertEqual(self.code(lambda: self.sdk.call("env.state", env=999)), "unknown_env")
+        self.assertEqual(self.code(lambda: self.sdk.call("env.close", env=999)), "unknown_env")
+        self.assertEqual(self.code(lambda: self.sdk.call("nope")), "unknown_op")
+        self.assertEqual(self.code(lambda: self.sdk.call("env.state")), "bad_request")
         self.assertIsNotNone(self.sdk.check_record("garbage"))
+
+    def code(self, call) -> str:  # type: ignore[no-untyped-def]
+        with self.assertRaises(BridgeError) as raised:
+            call()
+        return str(raised.exception.code)
 
 
 if __name__ == "__main__":

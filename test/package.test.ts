@@ -5,6 +5,8 @@
  * - SDK_SPEC names the engine binary in dist/wasm by its SHA-256, and the
  *   rules paper's reference games were exported on that same build.
  * - Every reference game replays position by position (checkReferenceGames).
+ * - SDK_SPEC.sdkRelease is package.json's version, and every test vector
+ *   published with the SDK specification passes (checkTestVectors).
  * - A finished match writes a PGN 1.0 record that reads back, passes the
  *   record check, and replays to the board the match ended on.
  *
@@ -18,6 +20,7 @@ import {
   checkGameRecord, checkReferenceGames, loadQCGameModule, matchRecordPgn, parsePgn, pgnPosition,
   type ReferenceGamesFile,
 } from "../dist/index.js";
+import { checkTestVectors, type TestVectorsFile } from "../dist/node.js";
 
 /** Names of a wasm module's custom sections (id 0). */
 function customSections(bytes: Uint8Array): string[] {
@@ -86,6 +89,24 @@ async function main() {
   const misses = checkReferenceGames(file, newQuantum);
   for (const m of misses) console.log(`  ${m.game} @${m.position} ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
   assert(misses.length === 0, "every reference game replays exactly");
+
+  console.log("SDK_SPEC names this package's version");
+  const pkg: { version: string } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert(SDK_SPEC.sdkRelease === pkg.version, `SDK_SPEC.sdkRelease ${SDK_SPEC.sdkRelease} is package.json's version ${pkg.version}`);
+
+  const sdkVersion = SDK_SPEC.sdkRelease.split(".").slice(0, 2).join(".");
+  const vectorsName = `qc-sdk-${sdkVersion}-test-vectors.json`;
+  assert(readdirSync(refDir).includes(vectorsName), `test vectors for SDK ${sdkVersion} ship`);
+  const vectors: TestVectorsFile = JSON.parse(readFileSync(new URL(vectorsName, refDir), "utf8"));
+  const cases = [vectors.actions, vectors.notActions, vectors.notEncodable, vectors.positions, vectors.bridge, vectors.statistics]
+    .reduce((n, section) => n + (section?.length ?? 0), 0);
+  console.log(`SDK ${vectors.sdkVersion} test vectors (${cases})`);
+  const mismatches = checkTestVectors(vectors, newQuantum);
+  for (const m of mismatches.slice(0, 20)) {
+    console.log(`  ${m.section}[${m.index}] ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
+  }
+  assert(cases > 300, "the test vector file has its cases");
+  assert(mismatches.length === 0, `every test vector passes (${mismatches.length} don't)`);
 
   console.log("Match record round trip");
   for (let k = 0; k < 3; k++) {

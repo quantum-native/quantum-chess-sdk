@@ -62,7 +62,7 @@ export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = 
 }
 
 /** The PGN result of a match result. A game stopped by the harness, not by the rules, has none. */
-export function pgnResultOf(winner: "white" | "black" | "draw", reason: QCGameResult["reason"]): PgnResult {
+export function pgnResultOf(winner: QCGameResult["winner"], reason: QCGameResult["reason"]): PgnResult {
   if (reason === "max_ply" || reason === "abort") return "*";
   return winner === "white" ? "1-0" : winner === "black" ? "0-1" : "1/2-1/2";
 }

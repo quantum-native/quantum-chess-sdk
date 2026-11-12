@@ -95,7 +95,7 @@ interface ChoiceRiders {
  * names on `gameData`, or null when the reader refuses it (a piece letter,
  * x, w, ep or promotion letter the board contradicts) or the rules do not
  * make it legal there under `options`. Which riders a mode allows is the
- * caller's to check (checkChoiceAgainstRules for play).
+ * caller's to check (rulesetRefusal for play).
  */
 function legalMoveOn(
   gameData: QChessGameData,
@@ -355,7 +355,7 @@ export class QCEngine {
     if (!move) throw new ReplayRefusedError(kind, ms, gameData.board.ply);
     // A game move's riders must be ones this game's mode allows; a setup
     // move may carry any the rules define.
-    const refusal = checked && kind === "history" ? this.checkChoiceAgainstRules(moveToChoice(move)) : null;
+    const refusal = checked && kind === "history" ? this.rulesetRefusal(moveToChoice(move)) : null;
     if (refusal) throw new ReplayRefusedError(kind, ms, gameData.board.ply, refusal);
 
     const captured = capturedPieceOf(gameData, move);
@@ -565,14 +565,15 @@ export class QCEngine {
    * This is the primary move execution method used by QCMatchRunner.
    */
   executeMove(choice: QCMoveChoice): QCMoveExecutionResult {
-    const ruleError = this.checkChoiceAgainstRules(choice);
+    const ruleError = this.rulesetRefusal(choice);
     if (ruleError) {
       return {
         success: false,
         gameData: this.gameData,
         moveRecord: { moveString: "", notation: "", ply: this.gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: ruleError
+        error: ruleError,
+        refusal: "ruleset"
       };
     }
 
@@ -711,11 +712,14 @@ export class QCEngine {
   }
 
   /**
-   * Reject a choice the active ruleset forbids. The legal move set is
-   * already gated the same way; this is the enforcement backstop for
-   * callers that bypass it (direct engine use, remote inputs).
+   * Why the active ruleset forbids a choice, or null when it allows it: a
+   * phase rotation or a share the ruleset has no switch for, or a split or
+   * merge under a ruleset without them. Such a choice is not a legal move.
+   * The legal move set is gated on the move kinds the same way; the riders
+   * are on the choice alone, so the match and the environment ask here, and
+   * executeMove refuses again for callers that skip them.
    */
-  private checkChoiceAgainstRules(choice: QCMoveChoice): string | null {
+  rulesetRefusal(choice: QCMoveChoice): string | null {
     const phaseQuarters = normalizePhaseQuarters(choice.phaseQuarters);
     if (phaseQuarters && !(this.rules.quantumEnabled && this.rules.allowPhaseRotation)) {
       return "Phase rotation is not allowed by the active ruleset.";
@@ -803,7 +807,8 @@ export class QCEngine {
         gameData,
         moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: sizeRefusal
+        error: sizeRefusal,
+        refusal: "size_limit"
       };
     }
 
@@ -814,7 +819,8 @@ export class QCEngine {
         gameData,
         moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`
+        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
+        refusal: "impossible_outcome"
       };
     }
 
@@ -914,7 +920,8 @@ export class QCEngine {
         gameData,
         moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: sizeRefusal
+        error: sizeRefusal,
+        refusal: "size_limit"
       };
     }
 
@@ -925,7 +932,8 @@ export class QCEngine {
         gameData,
         moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`
+        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
+        refusal: "impossible_outcome"
       };
     }
 
@@ -989,7 +997,8 @@ export class QCEngine {
         gameData,
         moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: sizeRefusal
+        error: sizeRefusal,
+        refusal: "size_limit"
       };
     }
 
@@ -1000,7 +1009,8 @@ export class QCEngine {
         gameData,
         moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
         measurementText: "",
-        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`
+        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
+        refusal: "impossible_outcome"
       };
     }
 

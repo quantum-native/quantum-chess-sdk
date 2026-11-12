@@ -38,7 +38,19 @@ def default_install_dir() -> Path:
 
 
 class BridgeError(RuntimeError):
-    """The SDK refused a request, or the bridge could not be started."""
+    """The SDK refused a request, or the bridge could not be started.
+
+    ``code`` is the error code the bridge sent with a refused request:
+    ``bad_request``, ``unknown_op``, ``unknown_env``, ``bad_ruleset``,
+    ``bad_start``, ``bad_move``, ``game_over``, ``illegal_move``,
+    ``no_measurement``, ``impossible_outcome``, ``size_limit`` or
+    ``internal``. It is ``None`` when the failure is this client's own: the
+    bridge could not be started, has exited, or sent a reply out of order.
+    """
+
+    def __init__(self, message: str, code: Optional[str] = None):
+        super().__init__(message)
+        self.code = code
 
 
 def _find_command(command: Optional[Sequence[str]], sdk_dir: Optional[str]) -> List[str]:
@@ -94,8 +106,13 @@ class Bridge:
             raise BridgeError(f"the SDK speaks bridge protocol {self.hello.get('protocol')}, this package speaks {PROTOCOL}")
 
     @property
-    def spec(self) -> Dict[str, str]:
-        """Rules version, PGN format version and the engine binary's SHA-256: cite these."""
+    def spec(self) -> Dict[str, Any]:
+        """What the SDK implements: cite these.
+
+        Keys ``sdkRelease``, ``rulesVersion``, ``pgnFormatVersion`` and
+        ``engineSha256`` (strings), and ``observationVersion``,
+        ``actionVersion`` and ``bridgeProtocol`` (integers).
+        """
         return dict(self.hello["spec"])
 
     def call(self, op: str, **args: Any) -> Any:
@@ -115,7 +132,8 @@ class Bridge:
         if reply.get("id") != rid:
             raise BridgeError(f"reply {reply.get('id')} answers no request in flight (expected {rid})")
         if not reply.get("ok"):
-            raise BridgeError(reply.get("error", "unknown error"))
+            error = reply.get("error") or {}
+            raise BridgeError(error.get("message", "unknown error"), error.get("code"))
         return reply.get("result")
 
     def env(self, ruleset: Optional[str] = None, start: Optional[str] = None, max_ply: Optional[int] = None) -> "Env":

@@ -17,8 +17,8 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RandomPlayer, createGameRunner, checkGameRecord, parsePgn, QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../dist/index.js";
-import { BRIDGE_PROTOCOL, REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel, verifyReferenceBotBuild } from "../dist/node.js";
+import { BRIDGE_PROTOCOL, RandomPlayer, createGameRunner, checkGameRecord, parsePgn, QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../dist/index.js";
+import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel, verifyReferenceBotBuild } from "../dist/node.js";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 

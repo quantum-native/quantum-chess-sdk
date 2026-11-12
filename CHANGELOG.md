@@ -74,10 +74,34 @@ undone move no longer leaves the quantum state wider.
   `LazyStackExplorer`, `budgetMs`, the one-ply king-safety helpers, and the
   ruleset tag helpers (`rulesetTagValue`, `parseRulesetTag`,
   `rulesFromRulesetSwitches`).
+- The SDK specification's test vectors ship in the package as
+  `reference/qc-sdk-1.0-test-vectors.json`, with a note on their layout
+  beside them. They cover the action index, observation planes, legal moves
+  and pairs of a set of positions, whole bridge sessions and the statistics.
+  A reader who never saw the SDK's code wrote them from the specification.
+  `checkTestVectors`, in the Node entry, runs them.
+- `SDK_SPEC` also names the SDK release (`sdkRelease`) and the versions of
+  the observation planes, the action index and the bridge protocol.
+- A refused move says why. The environment, the explorer and the bridge
+  share five names: `game_over`, `illegal_move`, `no_measurement`,
+  `impossible_outcome` and `size_limit`. A rider the ruleset doesn't allow
+  is an `illegal_move` in all three, and `chance` refuses what `step`
+  refuses. An explorer's refused `apply` returns `success: false` with a
+  `refusal`, and one that fixed an outcome the position can't give is
+  refused instead of played.
+- The bridge reads a move string against the board, so a string with the
+  wrong piece letter is an `illegal_move`, and it accepts a start written
+  without the word `position`.
 
 **Breaking:**
 
 - Node 22 or later.
+- A match stopped with the reason `abort` has `winner: null`. It has no
+  result, so count it as a failed game and never as a draw.
+- A bridge error is `{"code", "message"}`, where it was a string. The Python
+  client's `BridgeError` carries the code as `code`.
+- `BRIDGE_PROTOCOL` is in the main entry, where it was in the Node entry.
+- An explorer's `undo()` returns whether it took a move back.
 - Game endings and goals use the rules' words. `QCGameResult.reason` and
   the environment's `reason` say `king_capture` (was `checkmate`) and
   `no_legal_move` (was `stalemate`), and `RulesConfig.objective` is

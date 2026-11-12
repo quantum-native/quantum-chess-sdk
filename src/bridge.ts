@@ -5,7 +5,7 @@
 //
 //   -> {"id": 1, "op": "env.new", "args": {"ruleset": "split merge"}}
 //   <- {"id": 1, "ok": true, "result": {"env": 1}}
-//   <- {"id": 2, "ok": false, "error": "env 9 does not exist"}
+//   <- {"id": 2, "ok": false, "error": {"code": "unknown_env", "message": "env 9 does not exist"}}
 //
 // Ops: hello, env.new, env.reset, env.state, env.legal, env.observe,
 // env.chance, env.step, env.undo, env.clone, env.pairs, env.record,
@@ -21,8 +21,10 @@ import { createInterface } from "node:readline";
 
 import {
   gameDataToPositionString,
+  parseMoveString,
   parsePgn,
   parseRulesetTag,
+  promotionInMoversCase,
   rulesFromRulesetSwitches,
   rulesetTagValue,
   type RulesConfig,
@@ -41,13 +43,52 @@ import {
   decodeAction,
   encodeAction,
 } from "./research/encoding";
-import { QCEnv, type QCStepResult } from "./research/env";
+import { QCEnv, QCEnvError, type QCEnvRefusal, type QCStepResult } from "./research/env";
 import { DEFAULT_RULES } from "./rules-presets";
-import { SDK_SPEC } from "./spec";
+import { BRIDGE_PROTOCOL, SDK_SPEC } from "./spec";
 import type { QCForcedOutcome, QCMoveChoice } from "./types";
 
-/** Version of this line protocol. A change that breaks a client is a new version. */
-export const BRIDGE_PROTOCOL = 1;
+export { BRIDGE_PROTOCOL };
+
+/**
+ * Why a request failed, as the error reply's `code`.
+ *
+ *   bad_request   the line is not a JSON object, or a field is missing or of the wrong type
+ *   unknown_op    the op is not one of the protocol's
+ *   unknown_env   no open environment has that handle
+ *   bad_ruleset   the ruleset is not one the rules name
+ *   bad_start     the start position doesn't read, or its moves don't replay
+ *   bad_move      a move string that doesn't read as a move, an outcome given
+ *                 twice with two values or to an op that takes none, a move
+ *                 the action index can't spell, or an index that is no move
+ *   game_over, illegal_move, no_measurement, impossible_outcome, size_limit
+ *                 the environment refused the move (QCEnvRefusal)
+ *   internal      the bridge itself failed; the environment may be unusable
+ */
+export type BridgeErrorCode =
+  | "bad_request"
+  | "unknown_op"
+  | "unknown_env"
+  | "bad_ruleset"
+  | "bad_move"
+  | QCEnvRefusal
+  | "internal";
+
+/** A request the bridge answers with an error reply. Nothing changed. */
+export class BridgeRequestError extends Error {
+  override readonly name = "BridgeRequestError";
+  constructor(readonly code: BridgeErrorCode, message: string) {
+    super(message);
+  }
+}
+
+export interface BridgeReply {
+  /** The request's id, or null when the line had none or didn't read. */
+  id: unknown;
+  ok: boolean;
+  result?: unknown;
+  error?: { code: BridgeErrorCode; message: string };
+}
 
 type Args = Record<string, unknown>;
 
@@ -58,6 +99,33 @@ export class BridgeSession {
 
   constructor(private readonly quantumFactory: () => QuantumChessQuantumAdapterWasm) {}
 
+  /** The reply to one request line. Never throws: a failure is an error reply. */
+  reply(line: string): BridgeReply {
+    let id: unknown = null;
+    try {
+      let req: unknown;
+      try {
+        req = JSON.parse(line);
+      } catch {
+        throw new BridgeRequestError("bad_request", "the line is not JSON");
+      }
+      if (typeof req !== "object" || req === null || Array.isArray(req)) {
+        throw new BridgeRequestError("bad_request", "a request is a JSON object");
+      }
+      const { id: reqId, op, args } = req as { id?: unknown; op?: unknown; args?: unknown };
+      id = reqId ?? null;
+      if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
+        throw new BridgeRequestError("bad_request", "args must be an object");
+      }
+      return { id, ok: true, result: this.handle(str(op, "op"), (args ?? {}) as Args) ?? null };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      const code: BridgeErrorCode = e instanceof BridgeRequestError || e instanceof QCEnvError ? e.code : "internal";
+      return { id, ok: false, error: { code, message } };
+    }
+  }
+
+  /** One op's result. A request the bridge refuses throws a BridgeRequestError or the environment's QCEnvError. */
   handle(op: string, args: Args): unknown {
     switch (op) {
       case "hello":
@@ -69,28 +137,45 @@ export class BridgeSession {
           defaultRuleset: rulesetTagValue(DEFAULT_RULES),
         };
       case "env.new": {
+        const maxPly = args.maxPly === undefined || args.maxPly === null ? undefined : int(args.maxPly, "maxPly");
+        if (maxPly !== undefined && maxPly < 1) throw new BridgeRequestError("bad_request", "maxPly must be 1 or more");
         const env = new QCEnv({
           quantumFactory: this.quantumFactory,
           rules: rulesOf(args.ruleset),
-          ...(args.start !== undefined ? { start: str(args.start, "start") } : {}),
-          ...(args.maxPly !== undefined ? { maxPly: int(args.maxPly, "maxPly") } : {}),
+          ...(args.start !== undefined && args.start !== null ? { start: str(args.start, "start") } : {}),
+          ...(maxPly !== undefined ? { maxPly } : {}),
         });
         return { env: this.add(env) };
       }
-      case "env.reset":
-        this.env(args).reset(args.start === undefined ? undefined : str(args.start, "start"));
-        return this.state(this.env(args));
+      case "env.reset": {
+        const env = this.env(args);
+        env.reset(args.start === undefined || args.start === null ? undefined : str(args.start, "start"));
+        return this.state(env);
+      }
       case "env.state":
         return this.state(this.env(args));
       case "env.legal":
         return { actions: Array.from(this.env(args).legalActions()) };
       case "env.observe":
         return { planes: littleEndianFloat32(this.env(args).observe()).toString("base64") };
-      case "env.chance":
-        return this.env(args).chance(moveOf(args.move));
+      case "env.chance": {
+        const env = this.env(args);
+        const move = moveOf(args.move);
+        spellsTheBoardsMove(env, args.move);
+        return env.chance(move);
+      }
       case "env.step": {
-        const outcome = args.outcome === undefined || args.outcome === null ? undefined : outcomeOf(args.outcome);
-        return stepResult(this.env(args).step(moveOf(args.move), outcome ? { outcome } : {}));
+        const env = this.env(args);
+        // A move string's own outcome suffix fixes the outcome, as the outcome argument does.
+        const suffix = outcomeSuffixOf(args.move);
+        const named = args.outcome === undefined || args.outcome === null ? undefined : outcomeOf(args.outcome);
+        if (suffix && named && suffix !== named) {
+          throw new BridgeRequestError("bad_move", `move "${String(args.move)}" ends in .${suffix} and the outcome argument says ${named}`);
+        }
+        const outcome = named ?? suffix;
+        const move = moveOf(args.move, true);
+        spellsTheBoardsMove(env, args.move);
+        return stepResult(env.step(move, outcome ? { outcome } : {}));
       }
       case "env.undo":
         return { undone: this.env(args).undo() };
@@ -98,29 +183,45 @@ export class BridgeSession {
         return { env: this.add(this.env(args).clone()) };
       case "env.pairs":
         return { pairs: this.env(args).view.pairs };
-      case "env.record":
+      case "env.record": {
+        const env = this.env(args);
         return {
-          pgn: this.env(args).record({
-            ...(args.white !== undefined ? { white: str(args.white, "white") } : {}),
-            ...(args.black !== undefined ? { black: str(args.black, "black") } : {}),
+          pgn: env.record({
+            ...(args.white !== undefined && args.white !== null ? { white: str(args.white, "white") } : {}),
+            ...(args.black !== undefined && args.black !== null ? { black: str(args.black, "black") } : {}),
           }),
         };
+      }
       case "env.close": {
         const id = int(args.env, "env");
-        this.envs.get(id)?.dispose();
-        return { closed: this.envs.delete(id) };
+        this.env(args).dispose();
+        this.envs.delete(id);
+        return { closed: true };
       }
-      case "action.encode":
-        return { action: encodeAction(moveOf(args.move) as QCMoveChoice) };
-      case "action.decode":
-        return { move: decodeAction(int(args.action, "action")) };
+      case "action.encode": {
+        // An index that is a move encodes to itself.
+        const move = moveOf(args.move);
+        try {
+          return { action: encodeAction(typeof move === "number" ? decodeAction(move) : move) };
+        } catch (e) {
+          throw new BridgeRequestError("bad_move", e instanceof Error ? e.message : String(e));
+        }
+      }
+      case "action.decode": {
+        const action = int(args.action, "action");
+        try {
+          return { move: decodeAction(action) };
+        } catch (e) {
+          throw new BridgeRequestError("bad_move", e instanceof Error ? e.message : String(e));
+        }
+      }
       case "record.check": {
         const game = parsePgn(str(args.pgn, "pgn"));
         if (!game) return { ok: false, error: "not a PGN record" };
         const quantum = this.quantumFactory();
         try {
           checkGameRecord(game, quantum);
-          return { ok: true };
+          return { ok: true, error: null };
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) };
         } finally {
@@ -128,7 +229,7 @@ export class BridgeSession {
         }
       }
       default:
-        throw new Error(`unknown op ${op}`);
+        throw new BridgeRequestError("unknown_op", `unknown op ${op}`);
     }
   }
 
@@ -146,7 +247,7 @@ export class BridgeSession {
   private env(args: Args): QCEnv {
     const id = int(args.env, "env");
     const env = this.envs.get(id);
-    if (!env) throw new Error(`env ${id} does not exist`);
+    if (!env) throw new BridgeRequestError("unknown_env", `env ${id} does not exist`);
     return env;
   }
 
@@ -163,12 +264,12 @@ export class BridgeSession {
 }
 
 function str(v: unknown, what: string): string {
-  if (typeof v !== "string") throw new Error(`${what} must be a string`);
+  if (typeof v !== "string") throw new BridgeRequestError("bad_request", `${what} must be a string`);
   return v;
 }
 
 function int(v: unknown, what: string): number {
-  if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`${what} must be an integer`);
+  if (typeof v !== "number" || !Number.isInteger(v)) throw new BridgeRequestError("bad_request", `${what} must be an integer`);
   return v;
 }
 
@@ -176,20 +277,49 @@ function int(v: unknown, what: string): number {
 function rulesOf(v: unknown): RulesConfig {
   if (v === undefined || v === null) return DEFAULT_RULES;
   const sw = parseRulesetTag(str(v, "ruleset"));
-  if (!sw) throw new Error(`ruleset "${String(v)}" is not one the rules name (switches split, merge, phase, share, in that order)`);
+  if (!sw) {
+    throw new BridgeRequestError("bad_ruleset", `ruleset "${String(v)}" is not one the rules name (switches split, merge, phase, share, in that order)`);
+  }
   return { ...DEFAULT_RULES, ...rulesFromRulesetSwitches(sw) };
 }
 
-function moveOf(v: unknown): QCMoveChoice | number {
+/** A move from an action index or a move string. Only env.step reads an outcome suffix, so only it takes one. */
+function moveOf(v: unknown, takesOutcome = false): QCMoveChoice | number {
   if (typeof v === "number") return int(v, "move");
   const choice = moveStringToChoice(str(v, "move"));
-  if (!choice) throw new Error(`move "${String(v)}" does not read as a move`);
+  if (!choice) throw new BridgeRequestError("bad_move", `move "${String(v)}" does not read as a move`);
+  if (!takesOutcome && outcomeSuffixOf(v)) {
+    throw new BridgeRequestError("bad_move", `move "${String(v)}" names an outcome, which only env.step takes`);
+  }
   return choice;
+}
+
+/**
+ * A move string given to an environment spells the move the board makes, as a
+ * record's move does: a piece letter, x, w or ep the position contradicts
+ * names no legal move there. The squares alone would play, so the string is
+ * read on the board before they do. A finished game is left to the
+ * environment, which refuses with game_over first.
+ */
+function spellsTheBoardsMove(env: QCEnv, v: unknown): void {
+  if (typeof v !== "string" || env.done) return;
+  const gameData = env.gameData;
+  if (!parseMoveString(promotionInMoversCase(gameData, v), gameData)) {
+    throw new QCEnvError("illegal_move", `move "${v}" is not a legal move: its piece letter, x, w, ep or promotion disagrees with the position`);
+  }
+}
+
+/** The outcome a move string ends in (".m1" or ".m0", before any riders), if it has one. */
+function outcomeSuffixOf(v: unknown): QCForcedOutcome | undefined {
+  if (typeof v !== "string") return undefined;
+  const move = parseMoveString(v);
+  if (!move?.doesMeasurement) return undefined;
+  return move.measurementOutcome === 1 ? "m1" : "m0";
 }
 
 function outcomeOf(v: unknown): QCForcedOutcome {
   if (v === "m0" || v === "m1") return v;
-  throw new Error(`outcome must be "m1" (passes) or "m0" (fails)`);
+  throw new BridgeRequestError("bad_request", `outcome must be "m1" (passes) or "m0" (fails)`);
 }
 
 function stepResult(r: QCStepResult) {
@@ -214,16 +344,7 @@ export async function serveBridge(): Promise<void> {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of lines) {
     if (line.trim() === "") continue;
-    let id: unknown = null;
-    let reply: unknown;
-    try {
-      const req = JSON.parse(line) as { id?: unknown; op?: unknown; args?: Args };
-      id = req.id ?? null;
-      reply = { id, ok: true, result: session.handle(str(req.op, "op"), req.args ?? {}) ?? null };
-    } catch (e) {
-      reply = { id, ok: false, error: e instanceof Error ? e.message : String(e) };
-    }
-    process.stdout.write(JSON.stringify(reply) + "\n");
+    process.stdout.write(JSON.stringify(session.reply(line)) + "\n");
   }
   session.dispose();
 }
