@@ -326,6 +326,10 @@ machine, so a result against it can be reproduced from the game's record. `REFER
 build and the SHA-256 of its files, and the bot refuses to start on any
 other build. The engine binary ships in `ai/`.
 
+Its measured strength at depths 1 to 4 is in `REFERENCE_BOT_STRENGTH`. The 600 games behind those
+ratings, and the scripts for every measurement the SDK paper reports, are in
+[`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
+
 ### From Python
 
 The `quantum-chess-sdk` Python package drives this package over a pipe

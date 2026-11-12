@@ -60,6 +60,9 @@ undone move no longer leaves the quantum state wider.
   (`REFERENCE_BOT_STRENGTH`, the SDK paper's table); `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
+- `research/` in this repository holds the scripts and the 600-game strength
+  run behind the measurements the SDK paper reports. The npm package doesn't
+  ship it.
 - A Python package, `quantum-chess-sdk` on PyPI, drives the bridge. It
   carries no engine and is under the MIT License. Its `install` command
   installs an SDK 1 release.

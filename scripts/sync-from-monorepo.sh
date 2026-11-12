@@ -21,6 +21,8 @@
 #   - the SDK specification's test vectors and the note on their layout, into
 #     reference/ as well, which checkTestVectors runs;
 #   - the reference bot's pinned aqaqaq build, into ai/;
+#   - the scripts and the strength run behind the specification's measurements,
+#     into research/, which the repository carries and the package doesn't;
 #   - the Python package, into python/.
 set -euo pipefail
 
@@ -100,5 +102,27 @@ botWant="$(sed -n 's/^ *wasmSha256: "\([0-9a-f]*\)".*/\1/p' "$DST/reference-bot.
 botHave="$(shasum -a 256 "$SDK/ai/aqaqaq-$build.wasm" | cut -d' ' -f1)"
 [ "$botWant" = "$botHave" ] || { echo "ai/aqaqaq-$build.wasm is $botHave but reference-bot.ts names $botWant"; exit 1; }
 [ "$(ls "$SDK/ai/"*.wasm | wc -l | tr -d ' ')" = 1 ] || { echo "ai/ holds more than the one pinned build"; exit 1; }
+
+# --- the measurements the SDK specification quotes (its section "Measurements") ---
+# research/ holds the three scripts and the strength run the specification
+# names, with README.md, which this repository owns. The monorepo's research
+# folder holds much more; only what the specification points to comes here.
+RS="$PKGS/qc-sdk/research"
+RD="$SDK/research"
+rm -rf "$RD/state-size" "$RD/sprt-simulation" "$RD/reference-bot"; rm -f "$RD/"*.ts
+mkdir -p "$RD/state-size" "$RD/sprt-simulation" "$RD/reference-bot/runs/$build"
+cp "$RS/state-size.ts" "$RS/sprt-simulation.ts" "$RD/"
+cp "$RS/state-size/results.json" "$RD/state-size/"
+cp "$RS/sprt-simulation/results.json" "$RD/sprt-simulation/"
+cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
+for f in games.json games.pgn guard.json strength.json; do
+  cp "$RS/reference-bot/runs/$build/$f" "$RD/reference-bot/runs/$build/"
+done
+sed -i '' 's#@quantum-native/quantum-chess-core#../src/core#g; s#@quantum-native/quantum-chess-quantum#../src/quantum#g; s#packages/qc-sdk/research/#research/#g' "$RD/"*.ts
+sed -i '' 's#@quantum-native/quantum-chess-core#../../src/core#g; s#@quantum-native/quantum-chess-quantum#../../src/quantum#g; s#packages/qc-sdk/research/#research/#g' "$RD/reference-bot/"*.ts
+if grep -l '@quantum-native/quantum-chess-\(core\|quantum\)' "$RD/"*.ts "$RD/reference-bot/"*.ts; then
+  echo "a research script still imports a monorepo package"; exit 1
+fi
+[ -f "$RD/README.md" ] || { echo "research/README.md is missing"; exit 1; }
 
 echo "Done. Engine $have, reference bot aqaqaq-$build."

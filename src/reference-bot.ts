@@ -201,7 +201,11 @@ class ReferenceBot implements QCPlayer {
   }
 }
 
-/** A reference bot at the given depth. Each one runs its engine in its own worker thread. */
-export function createReferenceBot(options: ReferenceBotOptions): QCPlayer {
+/**
+ * A reference bot at the given depth. Each one runs its engine in its own
+ * worker thread, which `dispose()` stops. A Node process stays up until every
+ * bot it made is disposed.
+ */
+export function createReferenceBot(options: ReferenceBotOptions): QCPlayer & { dispose(): void } {
   return new ReferenceBot(options);
 }

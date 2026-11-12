@@ -1,9 +1,9 @@
 # Quantum Chess SDK test vectors
 
 `qc-sdk-1.0-test-vectors.json` checks a build against version 1.0 of the SDK
-specification (Sec. "Reporting a result"). A reader who had not seen the
-SDK's code wrote every expected value from the specification, the rules and
-the PGN paper. The file is archived with the specification, the npm package
+specification (Sec. "Reporting a result"). Every expected value was written from the
+specification, the rules and the PGN paper, without reference to the SDK's
+code. The file is archived with the specification, the npm package
 ships it in its `reference` folder, and `checkTestVectors` in the package's
 Node entry runs it.
 
