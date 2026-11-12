@@ -54,6 +54,11 @@ export interface PlayMatchOptions {
   onEvent?: (event: QCMatchEvent) => void | Promise<void>;
   /** Tags for the match's record (Event, Site, Date, Round) and the QCRelease tag. */
   record?: MatchRecordOptions;
+  /**
+   * Stops the match when it aborts: the match ends with the reason `abort`
+   * and no winner, once the player that is choosing has answered.
+   */
+  signal?: AbortSignal;
 }
 
 /** A finished match: the runner's result and the game's PGN 1.0 record. */
@@ -152,13 +157,19 @@ export async function createGameRunner(): Promise<GameRunner> {
           : undefined,
       };
 
-      const quantum = createAdapter();
-      live.add(quantum);
-      const adapterFactory = () => {
-         const a = createAdapter();
-         live.add(a);
-         return a;
+      // Every simulation this match makes, its explorers' included. An
+      // explorer releases its own, and the match's end releases whatever is
+      // left and forgets them all, so a runner that plays many matches
+      // doesn't keep one entry per turn for as long as it lives.
+      const mine: QuantumChessQuantumAdapterWasm[] = [];
+      const track = () => {
+        const a = createAdapter();
+        mine.push(a);
+        live.add(a);
+        return a;
       };
+      const quantum = track();
+      const adapterFactory = track;
       const runner = new QCMatchRunner(config);
 
       // Move events arrive once per move played, in order.
@@ -167,8 +178,14 @@ export async function createGameRunner(): Promise<GameRunner> {
         if (event.type === "move") moveMeta.push(event.choiceMeta ?? null);
         return options.onEvent?.(event);
       };
+      const stop = () => runner.abort();
       try {
-         const result = await runner.run(quantum, onEvent, adapterFactory);
+         // Set up first, as run() does, so a signal that was already aborted
+         // stops the match before anyone is asked for a move.
+         runner.initialize(quantum, config);
+         if (options.signal?.aborted) stop();
+         else options.signal?.addEventListener("abort", stop, { once: true });
+         const result = await runner.runLoop(onEvent, adapterFactory);
          // The record carries the setup as the engine played it, each
          // measurement with its outcome, not as the caller wrote it.
          const played = runner.getEngine()?.getGameData().position;
@@ -181,8 +198,11 @@ export async function createGameRunner(): Promise<GameRunner> {
            moveMeta,
          };
       } finally {
-         quantum.dispose();
-         live.delete(quantum);
+         options.signal?.removeEventListener("abort", stop);
+         for (const a of mine) {
+           a.dispose();
+           live.delete(a);
+         }
       }
     },
 

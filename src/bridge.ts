@@ -20,12 +20,14 @@
 import { createInterface } from "node:readline";
 
 import {
+  PGN_FORMAT_TAG,
+  QC_RULES_VERSION,
   gameDataToPositionString,
   parseMoveString,
   parsePgn,
-  parseRulesetTag,
+  pgnRulesVersion,
   promotionInMoversCase,
-  rulesFromRulesetSwitches,
+  rulesVersionNotice,
   rulesetTagValue,
   type RulesConfig,
 } from "./core";
@@ -44,7 +46,7 @@ import {
   encodeAction,
 } from "./research/encoding";
 import { QCEnv, QCEnvError, type QCEnvRefusal, type QCStepResult } from "./research/env";
-import { DEFAULT_RULES } from "./rules-presets";
+import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
 import { BRIDGE_PROTOCOL, SDK_SPEC } from "./spec";
 import type { QCForcedOutcome, QCMoveChoice } from "./types";
 
@@ -56,7 +58,7 @@ export { BRIDGE_PROTOCOL };
  *   bad_request   the line is not a JSON object, or a field is missing or of the wrong type
  *   unknown_op    the op is not one of the protocol's
  *   unknown_env   no open environment has that handle
- *   bad_ruleset   the ruleset is not one the rules name
+ *   bad_ruleset   the ruleset is not one the record format names
  *   bad_start     the start position doesn't read, or its moves don't replay
  *   bad_move      a move string that doesn't read as a move, an outcome given
  *                 twice with two values or to an op that takes none, a move
@@ -194,8 +196,10 @@ export class BridgeSession {
       }
       case "env.close": {
         const id = int(args.env, "env");
-        this.env(args).dispose();
+        const env = this.env(args);
+        // The handle goes first: if the release throws, no handle is left naming a released environment.
         this.envs.delete(id);
+        env.dispose();
         return { closed: true };
       }
       case "action.encode": {
@@ -218,6 +222,25 @@ export class BridgeSession {
       case "record.check": {
         const game = parsePgn(str(args.pgn, "pgn"));
         if (!game) return { ok: false, error: "not a PGN record" };
+        // The format marks QCFormat "always" (Quantum Chess PGN, Sec. 2).
+        // checkGameRecord opens a record without it as recorded, unchecked,
+        // for the app's games from before the format. Here "ok" means a
+        // valid record of the format, so such a record isn't one.
+        if (game.headers[PGN_FORMAT_TAG] === undefined) {
+          return { ok: false, error: "It doesn't say which record format it is written in (no QCFormat tag)" };
+        }
+        // The format gives Variant one value.
+        if (game.headers.Variant !== undefined && game.headers.Variant !== "Quantum") {
+          return { ok: false, error: `Its Variant tag says ${game.headers.Variant}, and a Quantum Chess record says Quantum` };
+        }
+        // The replay below runs under the rules this SDK implements. A record
+        // of another rules version (the first number counts, as the rules
+        // number their versions) could replay here and still not be valid
+        // under its own rules, or the other way round, so it isn't judged.
+        const recordedRules = pgnRulesVersion(game);
+        if (recordedRules !== null && rulesVersionNotice(recordedRules) !== null) {
+          return { ok: false, error: `It was played under rules ${recordedRules}, and this SDK checks a record under rules ${QC_RULES_VERSION}` };
+        }
         const quantum = this.quantumFactory();
         try {
           checkGameRecord(game, quantum);
@@ -273,14 +296,14 @@ function int(v: unknown, what: string): number {
   return v;
 }
 
-/** A ruleset as the rules paper names it: the switches that are on, "split merge phase share" in that order. */
+/** A ruleset as a record's QCRuleset tag names it: the switches that are on, "split merge phase share" in that order. */
 function rulesOf(v: unknown): RulesConfig {
   if (v === undefined || v === null) return DEFAULT_RULES;
-  const sw = parseRulesetTag(str(v, "ruleset"));
-  if (!sw) {
-    throw new BridgeRequestError("bad_ruleset", `ruleset "${String(v)}" is not one the rules name (switches split, merge, phase, share, in that order)`);
+  const rules = rulesForRuleset(str(v, "ruleset"));
+  if (!rules) {
+    throw new BridgeRequestError("bad_ruleset", `ruleset "${String(v)}" is not one the record format names (switches split, merge, phase, share, in that order)`);
   }
-  return { ...DEFAULT_RULES, ...rulesFromRulesetSwitches(sw) };
+  return rules;
 }
 
 /** A move from an action index or a move string. Only env.step reads an outcome suffix, so only it takes one. */

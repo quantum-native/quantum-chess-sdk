@@ -302,6 +302,7 @@ export interface QCExplorer {
   undo(): boolean;
   fork(count?: number): QCExplorer[];
   readonly view: QCEngineView;
+  /** The moves applied on this explorer and not undone. 0 on a new explorer and on a new fork. */
   readonly depth: number;
   evaluate(): QCPositionEval;
   sample(count: number): QCSample[];

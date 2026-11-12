@@ -27,6 +27,25 @@ if "QC_SDK_BRIDGE" not in os.environ and "QC_SDK_DIR" not in os.environ:
     os.environ["QC_SDK_BRIDGE"] = f"{tsx} {SDK / 'src' / 'bridge-main.ts'}"
 
 
+class BridgeStartTest(unittest.TestCase):
+    """A bridge that fails to start raises BridgeError and leaves no process behind."""
+
+    def test_a_first_line_that_is_not_json(self) -> None:
+        with self.assertRaises(BridgeError) as raised:
+            Bridge(command=[sys.executable, "-c", "import sys; sys.stdin.readline(); print('not json', flush=True); sys.stdin.read()"])
+        self.assertIn("isn't JSON", str(raised.exception))
+
+    def test_a_process_that_exits_at_once(self) -> None:
+        with self.assertRaises(BridgeError):
+            Bridge(command=[sys.executable, "-c", "pass"])
+
+    def test_another_protocol(self) -> None:
+        reply = '{"id": 1, "ok": true, "result": {"protocol": 99}}'
+        with self.assertRaises(BridgeError) as raised:
+            Bridge(command=[sys.executable, "-c", f"import sys; sys.stdin.readline(); print('{reply}', flush=True); sys.stdin.read()"])
+        self.assertIn("protocol 99", str(raised.exception))
+
+
 class BridgeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

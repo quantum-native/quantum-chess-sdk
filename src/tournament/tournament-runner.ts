@@ -23,6 +23,13 @@ export class QCTournamentRunner {
     if (config.players.length < 2) {
       throw new Error("Tournament requires at least 2 players.");
     }
+    // Results and standings name a player by its name, so two players with
+    // one name would be scored as one and the second never paired.
+    const names = config.players.map((p) => p.name);
+    const repeated = names.find((n, i) => names.indexOf(n) !== i);
+    if (repeated !== undefined) {
+      throw new Error(`Tournament players need distinct names: "${repeated}" appears twice.`);
+    }
     this.config = config;
   }
 
@@ -167,8 +174,20 @@ export class QCTournamentRunner {
         maxPly: config.maxPly ?? BOT_MATCH_MAX_PLY
       });
 
-      const quantum = adapterFactory();
-      const gameResult = await runner.run(quantum, undefined, adapterFactory);
+      // Each game's simulations are released when it ends, the explorers'
+      // included, or every game would leave them all behind.
+      const made: ReturnType<QuantumAdapterFactory>[] = [];
+      const track: QuantumAdapterFactory = () => {
+        const a = adapterFactory();
+        made.push(a);
+        return a;
+      };
+      let gameResult;
+      try {
+        gameResult = await runner.run(track(), undefined, track);
+      } finally {
+        for (const a of made) a.dispose();
+      }
 
       const matchResult: QCTournamentMatchResult = {
         white: white.name,

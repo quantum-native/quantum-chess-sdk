@@ -13,6 +13,8 @@
  *   applies (QCEngine.gameEndingAfterMove). A fifty-move or repetition
  *   ending is a chance node: the explorer gives its exact odds and does not
  *   draw the measurement, so search stays deterministic.
+ * - The view's history is the game's, then the moves applied here, each
+ *   measuring move with its pass probability.
  * - Dispose the simulation when the search is done.
  */
 
@@ -36,6 +38,7 @@ import type {
   QCExplorerResult,
   QCEngineView,
   QCMoveChoice,
+  QCMoveRecord,
   QCMoveRefusal,
   QCPositionEval,
   QCSample,
@@ -108,7 +111,12 @@ export class StackExplorer implements QCExplorer {
   private readonly adapterFactory: QuantumAdapterFactory;
   /** Destroys this explorer's isolated simulation. */
   private readonly _dispose: () => void;
-  readonly depth: number;
+  /**
+   * The records of the moves played before this explorer was made. The
+   * game's own when the maker has them: a replay doesn't recompute a
+   * measuring move's pass probability, and the game's records carry it.
+   */
+  private readonly earlier: readonly QCMoveRecord[];
 
   private undoStack: UndoEntry[] = [];
   private _cachedLegalMoves: QCLegalMoveSet | null = null;
@@ -118,13 +126,14 @@ export class StackExplorer implements QCExplorer {
     engine: QCEngine,
     rules: RulesConfig,
     adapterFactory: QuantumAdapterFactory,
-    depth: number,
+    gameHistory: readonly QCMoveRecord[] | null,
     dispose: () => void
   ) {
     this.engine = engine;
     this.rules = rules;
     this.adapterFactory = adapterFactory;
-    this.depth = depth;
+    const replayed = engine.getMoveHistory();
+    this.earlier = gameHistory && gameHistory.length === replayed.length ? [...gameHistory] : [...replayed];
     this._dispose = dispose;
     // A position handed to search can already be over (the game's last move ended it).
     this._ending = this.endingNow(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
@@ -151,9 +160,14 @@ export class StackExplorer implements QCExplorer {
     this._dispose();
   }
 
-  /** How many applied moves are still undoable. One per `success: true` apply(). */
-  get undoDepth(): number {
+  /** The moves applied and not undone. One per `success: true` apply(). */
+  get depth(): number {
     return this.undoStack.length;
+  }
+
+  /** The game's history up to here: the moves before the explorer was made, then the ones applied on it. */
+  private history(): QCMoveRecord[] {
+    return [...this.earlier, ...this.engine.getMoveHistory().slice(this.earlier.length)];
   }
 
   // -----------------------------------------------------------------------
@@ -179,7 +193,7 @@ export class StackExplorer implements QCExplorer {
       gameData: gd,
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
       legalMoves,
-      moveHistory: [],
+      moveHistory: this.history(),
       quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
     }, this.engine.getQuantum(), () => this.engine.getGameData());
@@ -248,11 +262,16 @@ export class StackExplorer implements QCExplorer {
   }
 
   fork(count: number = 2): QCExplorer[] {
-    const forks: QCExplorer[] = [];
-    for (let i = 0; i < count; i++) {
-      const adapter = this.adapterFactory();
-      const engine = replayEngine(adapter, this.rules, this.engine.getGameData().position);
-      forks.push(new StackExplorer(engine, this.rules, this.adapterFactory, this.depth, () => adapter.dispose()));
+    const forks: StackExplorer[] = [];
+    const position = this.engine.getGameData().position;
+    try {
+      for (let i = 0; i < count; i++) {
+        forks.push(buildStackExplorer(position, this.rules, this.adapterFactory, this.history()));
+      }
+    } catch (error) {
+      // The caller never sees the forks already built, so nobody else can release them.
+      for (const f of forks) f.dispose();
+      throw error;
     }
     return forks;
   }
@@ -322,6 +341,10 @@ export class StackExplorer implements QCExplorer {
       return refused(refusal, refusal === "illegal_move" ? undefined : passProbability);
     }
 
+    // The history's record carries the probability, as a match's does.
+    if (result.moveRecord.wasMeasurement && passProbability !== undefined) {
+      result.moveRecord.measurementPassProbability = passProbability;
+    }
     this.undoStack.push({ cachedLegalMoves: savedLegalMoves });
     this._ending = this.endingNow(result.moveRecord.capturedPiece ?? ".");
     return {
@@ -335,10 +358,12 @@ export class StackExplorer implements QCExplorer {
   }
 
   undo(): boolean {
-    const entry = this.undoStack.pop();
+    const entry = this.undoStack.at(-1);
     if (!entry) return false;
-    this._cachedLegalMoves = entry.cachedLegalMoves;
+    // The engine first: if its undo throws, this stack still matches it.
     this.engine.undoMove();
+    this.undoStack.pop();
+    this._cachedLegalMoves = entry.cachedLegalMoves;
     // A move is applied only while the game goes on, so the position before it had no ending.
     this._ending = null;
     return true;
@@ -362,17 +387,25 @@ export function createStackExplorer(
   _startingData: QChessGameData,
   adapterFactory: QuantumAdapterFactory
 ): QCExplorer {
-  return buildStackExplorer(engine.getGameData().position, engine.getView().rules, adapterFactory);
+  return buildStackExplorer(engine.getGameData().position, engine.getView().rules, adapterFactory, engine.getMoveHistory());
 }
 
 function buildStackExplorer(
   position: QChessPosition,
   rules: RulesConfig,
-  adapterFactory: QuantumAdapterFactory
+  adapterFactory: QuantumAdapterFactory,
+  gameHistory: readonly QCMoveRecord[] | null = null
 ): StackExplorer {
   const searchAdapter = adapterFactory();
-  const searchEngine = replayEngine(searchAdapter, rules, position);
-  return new StackExplorer(searchEngine, rules, adapterFactory, 0, () => searchAdapter.dispose());
+  let searchEngine: QCEngine;
+  try {
+    searchEngine = replayEngine(searchAdapter, rules, position);
+  } catch (error) {
+    // No explorer exists to own the simulation, so it is released here.
+    searchAdapter.dispose();
+    throw error;
+  }
+  return new StackExplorer(searchEngine, rules, adapterFactory, gameHistory, () => searchAdapter.dispose());
 }
 
 /**
@@ -404,15 +437,20 @@ function replayEngine(quantum: QuantumChessAdapter, rules: RulesConfig, position
  * search's `result.explorer === explorer` check still pairs its undos.
  */
 export class LazyStackExplorer implements QCExplorer {
-  readonly depth = 0;
   private inner: StackExplorer | null = null;
   private disposed = false;
 
   constructor(
     private readonly position: QChessPosition,
     private readonly rules: RulesConfig,
-    private readonly adapterFactory: QuantumAdapterFactory
+    private readonly adapterFactory: QuantumAdapterFactory,
+    private readonly gameHistory: readonly QCMoveRecord[] | null = null
   ) {}
+
+  /** The moves applied and not undone: none until something has used the explorer. */
+  get depth(): number {
+    return this.inner?.depth ?? 0;
+  }
 
   /** Whether anything has touched the explorer, so its replay has run. */
   get built(): boolean {
@@ -421,7 +459,7 @@ export class LazyStackExplorer implements QCExplorer {
 
   private real(): StackExplorer {
     if (this.disposed) throw new Error("LazyStackExplorer used after dispose()");
-    this.inner ??= buildStackExplorer(this.position, this.rules, this.adapterFactory);
+    this.inner ??= buildStackExplorer(this.position, this.rules, this.adapterFactory, this.gameHistory);
     return this.inner;
   }
 
@@ -477,5 +515,7 @@ export function createLazyStackExplorer(
     history: [...p.history],
     ...(p.setupMoves ? { setupMoves: [...p.setupMoves] } : {})
   };
-  return new LazyStackExplorer(position, rules, adapterFactory);
+  // The records are copied with the position: the game moves on, and the
+  // explorer stays at the position the player was asked about.
+  return new LazyStackExplorer(position, rules, adapterFactory, [...engine.getMoveHistory()]);
 }

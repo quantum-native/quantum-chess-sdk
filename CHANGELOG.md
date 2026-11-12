@@ -92,6 +92,25 @@ undone move no longer leaves the quantum state wider.
 - The bridge reads a move string against the board, so a string with the
   wrong piece letter is an `illegal_move`, and it accepts a start written
   without the word `position`.
+- The bridge's `record.check` refuses a record with no `QCFormat` tag, one
+  whose `Variant` isn't `Quantum`, and one played under a rules version
+  whose first number isn't 1.
+- `playMatch` takes `signal`, an `AbortSignal`. Aborting it stops the match
+  with the reason `abort`, and a signal aborted before the start asks no
+  player for a move.
+- `rulesForRuleset(name)` gives the rules settings for a ruleset written the
+  way a record's `QCRuleset` tag writes it, and `null` for a name the record
+  format doesn't have.
+- An explorer's view carries the game's history, followed by the moves
+  applied on the explorer. A measuring move's record there has its
+  `measurementPassProbability`.
+- A match and a tournament release every simulation they make when a game
+  ends. A step whose ending measurement fails leaves the environment's game
+  as it was.
+- The statistics refuse inputs that give no answer: `fitLuckWeight` when
+  every game has the same luck, `luckAdjustedElo` when the adjusted scores
+  have no spread, `sprt` for an Elo so large its expected score is 0 or 1,
+  and `pairCounts` for a pair score that isn't a number.
 
 **Breaking:**
 
@@ -102,6 +121,11 @@ undone move no longer leaves the quantum state wider.
   client's `BridgeError` carries the code as `code`.
 - `BRIDGE_PROTOCOL` is in the main entry, where it was in the Node entry.
 - An explorer's `undo()` returns whether it took a move back.
+- An explorer's `depth` counts the moves applied on it and not undone. It is
+  0 on a new explorer and on a new fork. `StackExplorer.undoDepth` is gone;
+  read `depth`.
+- A player that returns no move object loses by an illegal move.
+- A tournament refuses two players with the same name.
 - Game endings and goals use the rules' words. `QCGameResult.reason` and
   the environment's `reason` say `king_capture` (was `checkmate`) and
   `no_legal_move` (was `stalemate`), and `RulesConfig.objective` is

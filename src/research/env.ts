@@ -273,8 +273,18 @@ export class QCEnv {
     }
 
     const mover = this.sideToMoveBefore(executed.gameData);
-    const ending = this.engine.gameEndingAfterMove(executed.moveRecord.capturedPiece ?? ".", true);
-    this.ending = ending ? this.resolve(ending) : null;
+    let resolved: Ending | null;
+    try {
+      const ending = this.engine.gameEndingAfterMove(executed.moveRecord.capturedPiece ?? ".", true);
+      resolved = ending ? this.resolve(ending) : null;
+    } catch (e) {
+      // The move is played and its ending isn't known. Take the move back, so
+      // the engine and this environment's list of endings stay in step and
+      // the game is as it was before the step.
+      this.engine.undoMove();
+      throw e;
+    }
+    this.ending = resolved;
     this.endings.push(this.ending);
 
     const result = this.ending?.result ?? null;
@@ -391,8 +401,13 @@ export class QCEnv {
   private resolve(ending: NonNullable<ReturnType<QCEngine["gameEndingAfterMove"]>>): Ending {
     if (ending.kind === "over") return { result: ending.result, reason: ending.reason };
     const snapshot = this.quantum.captureBookkeeping();
-    const result = this.engine.measureForEnding();
-    return { result, reason: ending.rule, measured: { snapshot } };
+    try {
+      return { result: this.engine.measureForEnding(), reason: ending.rule, measured: { snapshot } };
+    } catch (e) {
+      // Nothing will hold this snapshot, so it comes off here, as undo takes one off.
+      this.quantum.restoreBookkeeping(snapshot);
+      throw e;
+    }
   }
 
   /**

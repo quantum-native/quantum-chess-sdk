@@ -130,7 +130,7 @@ export { exactPassProbability } from "./outcome-odds";
 
 // Rule presets — spread and override instead of hand-writing the object:
 //   new QCEngine(adapter, { ...DEFAULT_RULES, allowMerge: false })
-export { DEFAULT_RULES, CLASSICAL_RULES } from "./rules-presets";
+export { DEFAULT_RULES, CLASSICAL_RULES, rulesForRuleset } from "./rules-presets";
 
 // One-call standalone helpers (position explorer / analysis engine).
 export { createAnalysisEngine, createPositionExplorer } from "./standalone";

@@ -95,6 +95,7 @@ export class QCMatchRunner {
    * available immediately (no await needed for display updates).
    */
   initialize(quantum: QuantumChessAdapter, config: QCMatchConfig): void {
+    this.aborted = false;
     const engine = new QCEngine(quantum, config.rules);
     this.engine = engine;
 
@@ -139,8 +140,9 @@ export class QCMatchRunner {
   ): Promise<QCGameResult> {
     const { config } = this;
     const engine = this.engine!;
-    this.running = true;
-    this.aborted = false;
+    // `aborted` is cleared by initialize(), not here: an abort() that comes
+    // between initialize() and this loop must stop the match.
+    this.running = !this.aborted;
 
     const white = config.white;
     const black = config.black;
@@ -239,6 +241,17 @@ export class QCMatchRunner {
 
       if (this.aborted) {
         return this.endGame(null, "abort", onEvent);
+      }
+
+      // A player that returns nothing has offered no legal move. That is its
+      // failure, as an illegal move is, and not a crash of the match.
+      if (choice === null || typeof choice !== "object") {
+        onEvent?.({ type: "error", ply, message: `${activePlayer.name} returned no move` });
+        return this.endGame(isWhiteTurn ? "black" : "white", "illegal_move", onEvent, {
+          faultPlayer: faultColor,
+          failureClass: "execution_failure",
+          attemptedMove: JSON.stringify(choice) ?? "undefined",
+        });
       }
 
       // How the player arrived at the move.

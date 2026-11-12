@@ -75,6 +75,10 @@ export interface TestVectorsFile {
   statistics?: StatisticsVector[];
 }
 
+const TEST_VECTOR_KEYS: ReadonlySet<string> = new Set([
+  "format", "sdkVersion", "actions", "notActions", "notEncodable", "positions", "bridge", "statistics",
+] satisfies (keyof TestVectorsFile)[]);
+
 /** One case that differs: where, and the first value that differs in it. */
 export interface TestVectorMismatch {
   section: string;
@@ -211,6 +215,12 @@ export function checkTestVectors(
   if (file.sdkVersion !== version) {
     return [{ section: "file", index: -1, field: "sdkVersion", expected: version, actual: file.sdkVersion }];
   }
+  // A section this check doesn't know holds cases it would pass by never
+  // running them, a misspelled "bridge" included.
+  const unknown = Object.keys(file).filter((k) => !TEST_VECTOR_KEYS.has(k));
+  if (unknown.length > 0) {
+    return [{ section: "file", index: -1, field: unknown[0]!, expected: "a section this check runs", actual: unknown }];
+  }
   const miss = (section: string, index: number, v: Named, d: Difference): void => {
     out.push({ section, index, ...(v.name !== undefined ? { name: v.name } : {}), ...d });
   };
@@ -311,6 +321,11 @@ function checkPosition(
       for (const [planeKey, want] of Object.entries(v.planes)) {
         const plane = Number(planeKey);
         if (!Number.isInteger(plane) || plane < 0 || plane >= OBSERVATION_PLANES) return { field: `planes.${planeKey}`, expected: "a plane number", actual: planeKey };
+        if (typeof want !== "number") {
+          // A square the loop below never reads would be an expectation nobody checks.
+          const stray = Object.keys(want).find((k) => !/^(?:[0-9]|[1-5][0-9]|6[0-3])$/.test(k));
+          if (stray !== undefined) return { field: `planes.${plane}[${stray}]`, expected: "a square from 0 to 63", actual: stray };
+        }
         for (let s = 0; s < 64; s++) {
           const expected = typeof want === "number" ? want : (want[String(s)] ?? 0);
           const actual = bytes.readFloatLE(4 * (64 * plane + s));

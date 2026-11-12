@@ -100,10 +100,15 @@ class Bridge:
             raise BridgeError(f"could not start {argv[0]}: is Node installed?") from e
         self._lock = threading.Lock()
         self._next_id = 1
-        self.hello: Dict[str, Any] = self.call("hello")
-        if self.hello.get("protocol") != PROTOCOL:
+        # A failed start leaves no Bridge for the caller to close, so the
+        # process is ended here whatever went wrong.
+        try:
+            self.hello: Dict[str, Any] = self.call("hello")
+            if self.hello.get("protocol") != PROTOCOL:
+                raise BridgeError(f"the SDK speaks bridge protocol {self.hello.get('protocol')}, this package speaks {PROTOCOL}")
+        except BaseException:
             self.close()
-            raise BridgeError(f"the SDK speaks bridge protocol {self.hello.get('protocol')}, this package speaks {PROTOCOL}")
+            raise
 
     @property
     def spec(self) -> Dict[str, Any]:
@@ -128,7 +133,12 @@ class Bridge:
             line = self._proc.stdout.readline()
         if not line:
             raise BridgeError(f"the bridge closed its output (exit code {self._proc.poll()})")
-        reply = json.loads(line)
+        try:
+            reply = json.loads(line)
+        except ValueError as e:
+            raise BridgeError(f"the bridge sent a line that isn't JSON: {line.strip()[:200]!r}") from e
+        if not isinstance(reply, dict):
+            raise BridgeError(f"the bridge sent a reply that isn't an object: {line.strip()[:200]!r}")
         if reply.get("id") != rid:
             raise BridgeError(f"reply {reply.get('id')} answers no request in flight (expected {rid})")
         if not reply.get("ok"):
@@ -150,7 +160,7 @@ class Bridge:
         return Env(self, self.call("env.new", **args)["env"])
 
     def check_record(self, pgn: str) -> Optional[str]:
-        """None if the PGN record replays under its rules; else why it doesn't."""
+        """None if the PGN record has the format's tags and replays under its rules; else why not."""
         r = self.call("record.check", pgn=pgn)
         return None if r["ok"] else r["error"]
 
@@ -163,6 +173,13 @@ class Bridge:
             except Exception:
                 self._proc.kill()
                 self._proc.wait()
+        # The pipes outlive the process until they are closed.
+        for pipe in (self._proc.stdin, self._proc.stdout):
+            if pipe is not None and not pipe.closed:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
 
     def __enter__(self) -> "Bridge":
         return self

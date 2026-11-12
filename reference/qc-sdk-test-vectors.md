@@ -28,6 +28,10 @@ The file is one JSON object.
 Every case may carry a `"name"` and a `"note"`, both strings for a person to
 read. The check ignores them.
 
+The check reports a mismatch, and runs no case, for a file whose `format`
+isn't this one, whose `sdkVersion` names another version, or that has a
+section other than the six above.
+
 ### `actions`
 
 Each entry is `{"move", "action", "object"}`. `move` is a move string,

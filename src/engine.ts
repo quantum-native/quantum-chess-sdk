@@ -681,8 +681,17 @@ export class QCEngine {
       }
     }
 
-    // Restore adapter bookkeeping (per-square quantum property slots, etc.)
-    this.quantum.restoreBookkeeping(entry.adapterBookkeeping);
+    // Restore adapter bookkeeping (per-square quantum property slots, etc.).
+    // A throw from the simulator is a bare number, so it gets the same words
+    // as a failed undo of the gates.
+    try {
+      this.quantum.restoreBookkeeping(entry.adapterBookkeeping);
+    } catch (err) {
+      throw new Error(
+        `QCEngine.undoMove: the simulator failed undoing the move (${thrownText(err)}); it no longer holds the game's position`,
+        { cause: err },
+      );
+    }
 
     // Restore engine state
     this.gameData = entry.gameData;

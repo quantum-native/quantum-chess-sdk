@@ -38,8 +38,8 @@ with Bridge() as sdk:
     print(env.record(white="random", black="random"))
 ```
 
-A ruleset is named the way the rules name it: the switches that are on, in
-the order `split merge phase share`. `""` is standard moves only. Under the
+A ruleset is named the way a record's `QCRuleset` tag names it: the switches
+that are on, in the order `split merge phase share`. `""` is standard moves only. Under the
 `phase` and `share` rulesets a move can carry riders that the action index
 has no room for, so play those as move strings (`"b1^a3c3.s30"`).
 

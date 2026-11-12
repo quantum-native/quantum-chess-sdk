@@ -154,7 +154,8 @@ export function pairCounts(pairScores: readonly number[]): PairCounts {
   const c: [number, number, number, number, number] = [0, 0, 0, 0, 0];
   for (const s of pairScores) {
     const k = Math.round(s * 2);
-    if (k < 0 || k > 4 || Math.abs(k - s * 2) > 1e-9) throw new Error(`pairCounts: ${s} is not a pair score`);
+    // Written so that NaN fails it: every comparison with NaN is false.
+    if (!(k >= 0 && k <= 4 && Math.abs(k - s * 2) <= 1e-9)) throw new Error(`pairCounts: ${s} is not a pair score`);
     c[k]++;
   }
   return c;
@@ -225,6 +226,13 @@ export function sprt(counts: GameCounts | PairCounts, options: SprtOptions): Spr
   const beta = options.beta ?? 0.05;
   if (!(options.elo1 > options.elo0)) throw new Error("sprt: elo1 must be greater than elo0");
   if (!(alpha > 0 && alpha < 1 && beta > 0 && beta < 1)) throw new Error("sprt: alpha and beta must be in (0, 1)");
+  // An Elo so far out that its expected score is 0 or 1 as a double has no
+  // outcome distribution with that mean. Refused here, before the counts are
+  // looked at, so the answer doesn't depend on whether any game was played.
+  for (const elo of [options.elo0, options.elo1]) {
+    const s = scoreFromElo(elo);
+    if (!(s > 0 && s < 1)) throw new Error(`sprt: an Elo of ${elo} has the expected score ${s}, and no outcome distribution has that mean`);
+  }
   const lower = Math.log(beta / (1 - alpha));
   const upper = Math.log((1 - beta) / alpha);
   const [xs, cs] = Array.isArray(counts)
@@ -465,6 +473,11 @@ export interface LuckSample {
 export function fitLuckWeight(samples: readonly LuckSample[]): number {
   const n = samples.length;
   if (n < 2) throw new Error("fitLuckWeight: needs two games or more");
+  // Compared as given, not through the variance: the variance of equal
+  // numbers is often a rounding residue and not 0, and cov / residue is noise.
+  if (samples.every((x) => x.luck === samples[0].luck)) {
+    throw new Error("fitLuckWeight: every game has the same luck, so there is nothing to fit");
+  }
   const ms = samples.reduce((a, x) => a + x.score, 0) / n;
   const ml = samples.reduce((a, x) => a + x.luck, 0) / n;
   let cov = 0;
@@ -473,9 +486,11 @@ export function fitLuckWeight(samples: readonly LuckSample[]): number {
     cov += (x.score - ms) * (x.luck - ml);
     varL += (x.luck - ml) ** 2;
   }
-  if (varL === 0) throw new Error("fitLuckWeight: the games have no luck to fit (no measured moves)");
   return cov / varL;
 }
+
+/** Adjusted scores no further apart than this are equal (SDK specification, the statistics' refusals). */
+const LUCK_EQUAL_TOLERANCE = 1e-12;
 
 export interface LuckAdjustedEstimate extends EloEstimate {
   /** The weight the adjustment used. */
@@ -501,7 +516,8 @@ export function luckAdjustedElo(samples: readonly LuckSample[], weight: number, 
     const v = xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1);
     return { m, se: Math.sqrt(v / xs.length) };
   };
-  const adjusted = meanSd(samples.map((x) => x.score - weight * x.luck));
+  const adjustedScores = samples.map((x) => x.score - weight * x.luck);
+  const adjusted = meanSd(adjustedScores);
   const counts = [0, 0, 0];
   for (const x of samples) {
     const k = x.score === 0 ? 0 : x.score === 0.5 ? 1 : x.score === 1 ? 2 : -1;
@@ -509,7 +525,11 @@ export function luckAdjustedElo(samples: readonly LuckSample[], weight: number, 
     counts[k]++;
   }
   const z = normalQuantile(confidence);
-  if (!(adjusted.se > 0)) throw new Error("luckAdjustedElo: the adjusted scores have no spread, so they give no interval");
+  // Scores that are equal on paper come out of score - weight * luck apart by
+  // rounding, and their spread is then a residue that reads as an interval a
+  // hair wide. Equal within LUCK_EQUAL_TOLERANCE is equal.
+  const spread = Math.max(...adjustedScores) - Math.min(...adjustedScores);
+  if (!(spread > LUCK_EQUAL_TOLERANCE)) throw new Error("luckAdjustedElo: the adjusted scores have no spread, so they give no interval");
   return {
     games: n,
     score: adjusted.m,
