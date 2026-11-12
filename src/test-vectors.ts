@@ -122,6 +122,9 @@ function difference(expected: unknown, actual: unknown, options: CompareOptions,
   if (en !== null) {
     if (typeof actual !== "number") return differs;
     if (!Number.isFinite(en) || !Number.isFinite(actual)) return en === actual ? null : differs;
+    // Two integers agree only when they are equal. A tolerance relative to
+    // the value would pass a count of 1,000,001 for 1,000,000.
+    if (Number.isInteger(en) && Number.isInteger(actual)) return en === actual ? null : differs;
     return options.close(en, actual, key) ? null : differs;
   }
   if (expected === null || typeof expected !== "object") return expected === actual ? null : differs;
@@ -137,12 +140,13 @@ function difference(expected: unknown, actual: unknown, options: CompareOptions,
   const e = expected as Record<string, unknown>;
   const a = actual as Record<string, unknown>;
   if (!options.subset) {
-    const extra = Object.keys(a).find((k) => !(k in e));
+    const extra = Object.keys(a).find((k) => !Object.hasOwn(e, k));
     if (extra !== undefined) return { field: field ? `${field}.${extra}` : extra, expected: undefined, actual: a[extra] };
   }
   for (const k of Object.keys(e)) {
     const at = field ? `${field}.${k}` : k;
-    if (!(k in a)) return { field: at, expected: e[k], actual: undefined };
+    // An own key only: every object answers to "constructor" through its prototype.
+    if (!Object.hasOwn(a, k)) return { field: at, expected: e[k], actual: undefined };
     const d = difference(e[k], a[k], options, at, k);
     if (d) return d;
   }
@@ -164,7 +168,7 @@ const STATISTICS_COMPARE: CompareOptions = {
   subset: true,
 };
 
-const RATING_COMPARE: CompareOptions = { close: (e, a) => Math.abs(e - a) <= RATING_TOLERANCE };
+const RATING_COMPARE: CompareOptions = { close: (e, a) => Math.abs(e - a) <= RATING_TOLERANCE, subset: true };
 
 /** A reply as it reads after its trip through JSON. */
 function send(session: BridgeSession, request: unknown): { ok: boolean; result?: unknown; error?: { code: string } } {
