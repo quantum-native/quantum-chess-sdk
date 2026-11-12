@@ -97,7 +97,9 @@ undone move no longer leaves the quantum state wider.
   whose first number isn't 1.
 - `playMatch` takes `signal`, an `AbortSignal`. Aborting it stops the match
   with the reason `abort`, and a signal aborted before the start asks no
-  player for a move.
+  player for a move. A stopped match has no winner even when its player
+  gives up with an error. A job of `playMatchesInParallel` takes no signal,
+  since one can't cross to a worker thread.
 - `rulesForRuleset(name)` gives the rules settings for a ruleset written the
   way a record's `QCRuleset` tag writes it, and `null` for a name the record
   format doesn't have.

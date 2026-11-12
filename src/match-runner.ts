@@ -222,6 +222,10 @@ export class QCMatchRunner {
         choice = await activePlayer.chooseMove(view, explorer, clock);
         turnMs = Date.now() - this.turnStartedAt;
       } catch (err) {
+        // A stopped match has no winner, whatever its player did on the way
+        // out. A player that rejects because the stop reached it too hasn't
+        // lost.
+        if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
         const isOOM = msg.includes("OutOfMemory") || msg.includes("out of memory") || msg.includes("memory access out of bounds") || err instanceof RangeError;
         const reason = isOOM ? "oom" as const : "player_exception" as const;

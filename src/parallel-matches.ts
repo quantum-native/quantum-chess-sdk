@@ -20,10 +20,11 @@ import type { QCForcedOutcome } from "./types";
 
 /**
  * A match's options as data, since a job crosses threads by structured
- * clone: everything but onEvent, and fixed outcomes by ply instead of a
- * function.
+ * clone: everything but onEvent and signal, and fixed outcomes by ply
+ * instead of a function. A new option that isn't plain data is left out
+ * here too.
  */
-export interface MatchJobOptions extends Omit<PlayMatchOptions, "onEvent" | "forcedOutcome"> {
+export interface MatchJobOptions extends Omit<PlayMatchOptions, "onEvent" | "forcedOutcome" | "signal"> {
   /**
    * Measurement outcomes fixed by ply, numbered as QCMatchConfig.forcedOutcome
    * numbers them; a ply not listed is drawn by the engine.

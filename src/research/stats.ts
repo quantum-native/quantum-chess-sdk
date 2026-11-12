@@ -528,7 +528,15 @@ export function luckAdjustedElo(samples: readonly LuckSample[], weight: number, 
   // Scores that are equal on paper come out of score - weight * luck apart by
   // rounding, and their spread is then a residue that reads as an interval a
   // hair wide. Equal within LUCK_EQUAL_TOLERANCE is equal.
-  const spread = Math.max(...adjustedScores) - Math.min(...adjustedScores);
+  // Found by a loop: a spread call takes every score as an argument, and a
+  // few hundred thousand of them is more than a call can hold.
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const s of adjustedScores) {
+    if (s < lowest) lowest = s;
+    if (s > highest) highest = s;
+  }
+  const spread = highest - lowest;
   if (!(spread > LUCK_EQUAL_TOLERANCE)) throw new Error("luckAdjustedElo: the adjusted scores have no spread, so they give no interval");
   return {
     games: n,
