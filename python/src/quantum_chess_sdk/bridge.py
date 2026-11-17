@@ -168,6 +168,14 @@ class Bridge:
         r = self.call("record.check", pgn=pgn)
         return None if r["ok"] else r["error"]
 
+    def read_record(self, pgn: str) -> "Record":
+        """A valid PGN record's start, ruleset, moves and ending. A record that isn't valid raises ``bad_start``."""
+        from .env import Record, RecordMove
+
+        r = self.call("record.read", pgn=pgn)
+        moves = [RecordMove(m["move"], m["action"], m["outcome"]) for m in r["moves"]]
+        return Record(r["start"], r["ruleset"], moves, r["ending"])
+
     def close(self) -> None:
         if self._proc.poll() is None:
             try:

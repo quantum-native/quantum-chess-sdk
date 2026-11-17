@@ -26,6 +26,11 @@
 // simulations", Management Science 27 (1981) 322-335).
 // It reads the odds the simulator gives each measurement, so it is a
 // simulator measure; report it beside the plain estimate, not in its place.
+// eloFromMatches gives all three for one player from the matches it played.
+
+import { parsePgn, pgnPosition } from "../core";
+
+import type { PlayedMatch } from "../game-runner";
 
 /** Expected score of a player rated `elo` above its opponent. */
 export function scoreFromElo(elo: number): number {
@@ -548,5 +553,79 @@ export function luckAdjustedElo(samples: readonly LuckSample[], weight: number, 
     confidence,
     weight,
     plain: estimate(n, [0, 0.5, 1], counts, confidence),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A player's Elo from played matches
+// ---------------------------------------------------------------------------
+
+/** A match as eloFromMatches reads it: PlayedMatch has these fields. */
+export type RatedMatch = Pick<PlayedMatch, "pgn" | "result" | "reason" | "moveHistory" | "moveMeta">;
+
+export interface MatchElo {
+  /** The player's wins, draws and losses. */
+  counts: GameCounts;
+  /** Elo from the games one by one (eloFromGames). */
+  plain: EloEstimate;
+  /** Elo from the seat-swapped pairs (eloFromPairs); null when no two games make a pair. */
+  paired: EloEstimate | null;
+  /** Elo with measurement luck taken out (luckAdjustedElo); null unless a luck weight was given. */
+  luckAdjusted: LuckAdjustedEstimate | null;
+}
+
+export interface MatchEloOptions {
+  confidence?: number;
+  /** The weight for luckAdjustedElo, fixed before these games were seen. */
+  luckWeight?: number;
+}
+
+/**
+ * A player's Elo over the matches it played, against whoever it met. The
+ * player is named as the records' White and Black tags name it; a match
+ * whose record names it in neither is not its game. A match cut off at the
+ * ply limit, with no result, counts as a draw; a match stopped with the
+ * reason "abort" is refused. Two matches make a pair when they start from
+ * the same position, the same opening moves included, against the same
+ * opponent, the player White in one and Black in the other, and no other
+ * match of the player's starts there against that opponent. A game's luck
+ * is measurementLuck over its history, from the player's side.
+ */
+export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: MatchEloOptions = {}): MatchElo {
+  const confidence = options.confidence ?? 0.95;
+  const counts: GameCounts = { wins: 0, draws: 0, losses: 0 };
+  const samples: LuckSample[] = [];
+  const byStart = new Map<string, { white: boolean; score: number }[]>();
+  for (const m of matches) {
+    const game = parsePgn(m.pgn);
+    const position = game ? pgnPosition(game) : null;
+    if (!game || !position) throw new Error("eloFromMatches: a match's record doesn't read as a game record");
+    const white = game.headers.White;
+    const black = game.headers.Black;
+    if (white !== player && black !== player) continue;
+    if (white === black) throw new Error(`eloFromMatches: ${player} plays both sides of a match`);
+    if (m.reason === "abort") throw new Error("eloFromMatches: a match was aborted, and an aborted match has no score");
+    const asWhite = white === player;
+    const whiteScore = m.result === "white_win" ? 1 : m.result === "black_win" ? 0 : 0.5;
+    const score = asWhite ? whiteScore : 1 - whiteScore;
+    if (score === 1) counts.wins++;
+    else if (score === 0) counts.losses++;
+    else counts.draws++;
+    const opening = m.moveHistory.length - m.moveMeta.length;
+    const whiteLuck = measurementLuck(m.moveHistory).luck;
+    samples.push({ score, luck: asWhite ? whiteLuck : -whiteLuck });
+    const key = JSON.stringify([asWhite ? black : white, position.startingFen, position.setupMoves ?? [], position.history.slice(0, opening)]);
+    const games = byStart.get(key) ?? [];
+    games.push({ white: asWhite, score });
+    byStart.set(key, games);
+  }
+  const pairScores = [...byStart.values()]
+    .filter((g) => g.length === 2 && g[0]!.white !== g[1]!.white)
+    .map((g) => g[0]!.score + g[1]!.score);
+  return {
+    counts,
+    plain: eloFromGames(counts, confidence),
+    paired: pairScores.length > 0 ? eloFromPairs(pairCounts(pairScores), confidence) : null,
+    luckAdjusted: options.luckWeight === undefined ? null : luckAdjustedElo(samples, options.luckWeight, confidence),
   };
 }

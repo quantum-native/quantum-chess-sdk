@@ -1,5 +1,6 @@
 /**
- * Basic AI example: run a game between the SDK's reference AI and a random player.
+ * Basic example: a game between PureSDKAdapter, a simple alpha-beta search
+ * bot, and a random player.
  *
  * Usage:
  *   npx tsx examples/basic-ai.ts
@@ -26,7 +27,7 @@ async function main() {
     },
   });
 
-  const outcome = result.result ?? `no result (${result.reason})`;
+  const outcome = result.result ?? "no result";
   console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
 }
 

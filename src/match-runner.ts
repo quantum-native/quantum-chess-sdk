@@ -16,6 +16,7 @@ import type {
   QCForcedOutcome,
   QCMoveExecutionResult
 } from "./types";
+import { legalMoveSet } from "./legal-moves";
 
 /**
  * Ply cap for games with no human in them (bot-vs-bot runs, tournaments, AI
@@ -463,9 +464,6 @@ export class QCMatchRunner {
       // This check covers the position the win condition was turned on in.
       this.standingEndingCheck = false;
       const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".");
-      if (ending?.kind === "over" && ending.reason !== "no_legal_move") {
-        console.warn(`[QCMatchRunner] Win detected: ${ending.result} after ply ${engine.getGameData().board.ply}. Move: ${result.moveRecord.moveString}`);
-      }
       if (ending) return this.endOnEnding(ending, onEvent);
     }
 
@@ -484,11 +482,6 @@ export class QCMatchRunner {
   ): Promise<QCGameResult> {
     const engine = this.engine!;
     if (ending.kind === "over") {
-      if (ending.reason !== "no_legal_move") {
-        const gd = engine.getGameData();
-        console.warn(`[QCMatchRunner] Pieces:`, gd.board.pieces.join(""));
-        console.warn(`[QCMatchRunner] Probs:`, gd.board.probabilities.map(p => p.toFixed(2)).join(","));
-      }
       // "king_capture" means the winning move took the king off his square;
       // "measurement" means a collapse removed him without the move
       // landing on him (the Copenhagen ending). Classified by what the
@@ -530,12 +523,7 @@ export class QCMatchRunner {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
     const playerQuantum = player.quantumEnabled ?? true;
     if (!playerQuantum && view.legalMoves.standard.length > 0) {
-      view.legalMoves = {
-        standard: view.legalMoves.standard,
-        splits: [],
-        merges: [],
-        count: view.legalMoves.standard.length
-      };
+      view.legalMoves = legalMoveSet(view.legalMoves.standard, [], []);
       view.quantumEnabled = false;
     }
     return view;

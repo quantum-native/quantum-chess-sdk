@@ -16,6 +16,7 @@ import { findCertainKingCapture, guardKingSafety } from "../king-risk";
 import { UnreplayablePositionError } from "../engine-replay";
 import { PureSDKAdapter } from "./pure-sdk-ai";
 import { EngineCrashError, EngineDesyncError, EngineEndedGameError, UntranslatableHistoryError } from "./xboard-protocol";
+import { legalMoveSet } from "../legal-moves";
 
 /**
  * What a bot values: aqaqaq's personality options, scored for the side the
@@ -596,7 +597,7 @@ function alternativesOf(result: EngineResult, view: QCEngineView, played: QCMove
 /** `view` with its splits and merges removed. */
 function withoutQuantumMoves(view: QCEngineView): QCEngineView {
   const { standard } = view.legalMoves;
-  return { ...view, legalMoves: { standard, splits: [], merges: [], count: standard.length } };
+  return { ...view, legalMoves: legalMoveSet(standard, [], []) };
 }
 
 function pickRandomLegalMove(legalMoves: QCLegalMoveSet): QCMoveChoice | null {

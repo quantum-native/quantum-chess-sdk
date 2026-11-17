@@ -90,8 +90,16 @@ export interface QCLegalMoveSet {
   /** All legal merge moves (quantum recombination). */
   merges: QCMergeOption[];
 
-  /** Total count of all legal moves. */
+  /** How many entries the three lists hold; a promotion counts once. */
   count: number;
+
+  /**
+   * Every legal move as a move object, ready to return from chooseMove or
+   * pass to apply: the standard moves, a promotion once for each piece it
+   * can become, then the splits and the merges. With promotions it has more
+   * entries than `count`.
+   */
+  choices: QCMoveChoice[];
 }
 
 /** A single legal standard move. */
@@ -297,6 +305,12 @@ export type QCForcedOutcome = "m0" | "m1";
  */
 export type QCRefusal = "game_over" | "illegal_move" | "no_measurement" | "impossible_outcome" | "size_limit" | "bad_start";
 
+/** The odds of a move's measurement, read from the state before the move. */
+export interface QCChance {
+  /** Chance the measurement passes and the move goes through. */
+  pass: number;
+}
+
 /**
  * Search explorer for AI lookahead.
  *
@@ -314,6 +328,13 @@ export interface QCExplorer {
     choice: QCMoveChoice,
     options?: { outcome?: QCForcedOutcome }
   ): QCExplorerResult;
+  /**
+   * The move's pass probability in the state now, as QCEnv.chance gives it;
+   * null when the move doesn't measure. Refused as QCEnv.chance is, by
+   * throwing a QCRefusalError: "game_over" once the game has ended here,
+   * "illegal_move" for a move that isn't legal.
+   */
+  chance(choice: QCMoveChoice): QCChance | null;
   /**
    * Take back the last applied move. False, and nothing changes, at the
    * position the explorer was made at.

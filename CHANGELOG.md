@@ -74,16 +74,17 @@ undone move no longer leaves the quantum state wider.
   it writes carries the setup the engine played.
 - Conformance never counts a NaN, infinite or out-of-range probability as a
   match. The bridge sends observations little-endian on any host.
-- Also exported: `moveStringToChoice`, `isLegalChoice`, `legalMoveStrings`,
-  `LazyStackExplorer`, `budgetMs`, the one-ply king-safety helpers, and the
-  ruleset tag helpers (`rulesetTagValue`, `parseRulesetTag`,
-  `rulesFromRulesetSwitches`).
+- `moveStringToChoice` reads a move string into a move object, and
+  `view.legalMoves.choices` lists every legal move as one, ready to return:
+  a promotion once for each piece it can become, so a bot that picks from it
+  never plays a promotion without its piece.
 - The SDK specification's test vectors ship in the package as
   `reference/qc-sdk-1.0-test-vectors.json`, with a note on their layout
   beside them. They cover the action index, observation planes, legal moves
   and pairs of a set of positions, whole bridge sessions and the statistics.
-  A reader who never saw the SDK's code wrote them from the specification.
-  `checkTestVectors`, in the Node entry, runs them.
+  Their values were written from the specification without the SDK's code,
+  except some bridge lines taken from the bridge and checked by hand, which
+  the note lists. `checkTestVectors`, in the Node entry, runs them.
 - `SDK_SPEC` also names the SDK release (`sdkRelease`) and the versions of
   the observation planes, the action index and the bridge protocol.
 - A refused move says why. The environment, the explorer and the bridge
@@ -110,9 +111,26 @@ undone move no longer leaves the quantum state wider.
 - An explorer's view carries the game's history, followed by the moves
   applied on the explorer. A measuring move's record there has its
   `measurementPassProbability`.
-- A match and a tournament release every simulation they make when a game
+- A match releases every simulation it makes when a game
   ends. A step whose ending measurement fails leaves the environment's game
   as it was.
+- A step can fix the outcomes of an ending by measurement with `ending`, a
+  list of `{ square, outcome }` in square order, as a step reports them, so a
+  recorded game replays to its recorded end; the bridge's `env.step` and
+  Python's `Env.step` take it too.
+- `QCEnv.fromRecord(pgn)` and the bridge's `record.read` read a record into
+  its start, its moves with their action indices and outcomes, and its
+  ending. The specification now says what `env.record` writes.
+- The bridge's `bot.move`, and Python's `Env.bot_move`, give the reference
+  bot's move in an environment's game. An environment keeps one bot per
+  side, depth and seed, so a game played this way gets the moves the bot
+  plays in a match.
+- `explorer.chance(choice)` gives a move's measurement odds before it is
+  played, as the environment's `chance` does.
+- `eloFromMatches(matches, player)` rates a player from played matches:
+  plain, paired by opening when games come in seat-swapped pairs, and
+  luck-adjusted.
+- A match no longer writes the board to the console when a king is captured.
 - The statistics refuse inputs that give no answer: `fitLuckWeight` when
   every game has the same luck, `luckAdjustedElo` when the adjusted scores
   have no spread, `sprt` for an Elo so large its expected score is 0 or 1,
@@ -166,13 +184,17 @@ undone move no longer leaves the quantum state wider.
   `isStalemate`; read the explorer's `ending`. `createStackExplorer` takes
   the engine and the adapter factory, without the starting data.
 - `QCMoveRecord.notation` is gone. It always equalled `moveString`.
-- The king guard exports its one margin, `KING_MARGIN` (0.01), in place of
-  `KING_SAFE` and `KING_LOST`. `QCEnv.encodeAction` is gone; call
-  `encodeAction`. `playMatch` no longer takes `moveDelayMs`.
-- The main entry no longer exports `SDK_RELEASE` and `BRIDGE_PROTOCOL` (read
-  `SDK_SPEC`), `comparePositions`, `guardKingSafety`, `readSquarePairs`,
-  `SerialQueue`, the HTTP, WebSocket and worker player classes (build them
-  with `loadCustomAI`), and the xboard helpers nothing outside the SDK used.
+- `QCEnv.encodeAction` is gone; call `encodeAction`. `playMatch` no longer
+  takes `moveDelayMs`.
+- The main entry exports what the SDK specification's Appendix A lists, the
+  helpers it names and the types their signatures use, and no longer
+  re-exports the core and quantum packages: 54 runtime names, down from 242.
+  Gone among others: `SDK_RELEASE` and `BRIDGE_PROTOCOL` (read `SDK_SPEC`),
+  `QCMatchRunner` (call `playMatch`), the human, HTTP, WebSocket, worker and
+  xboard player classes (build an AI with `loadCustomAI`), the king guard's
+  helpers, the ruleset tag helpers and `StackExplorer`'s classes.
+- `BridgeSession.reply` and `checkTestVectors` return a promise. A session
+  answers one request at a time, in the order they came.
 - The bridge refuses a move string that carries an outcome mark, `.m1` or
   `.m0`, with `bad_move`: give a step's outcome as `outcome`. A step's reply
   still writes the mark on `move`. `hello` no longer repeats the versions in
@@ -183,13 +205,11 @@ undone move no longer leaves the quantum state wider.
   no cap. A time control is `{ initialSeconds, incrementSeconds }`.
 - A bridge error is `{"code", "message"}`, where it was a string. The Python
   client's `BridgeError` carries the code as `code`.
-- `BRIDGE_PROTOCOL` is in the main entry, where it was in the Node entry.
 - An explorer's `undo()` returns whether it took a move back.
 - An explorer's `depth` counts the moves applied on it and not undone. It is
   0 on a new explorer and on a new fork. `StackExplorer.undoDepth` is gone;
   read `depth`.
 - A player that returns no move object loses by an illegal move.
-- A tournament refuses two players with the same name.
 - Game endings and goals use the rules' words. `QCGameResult.reason` and
   the environment's `reason` say `king_capture` (was `checkmate`) and
   `no_legal_move` (was `stalemate`), and `RulesConfig.objective` is

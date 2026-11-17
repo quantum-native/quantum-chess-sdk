@@ -126,6 +126,34 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.code(lambda: env.chance("e8-e7")), "game_over")
         env.close()
 
+    def test_ending_given_record_read_and_bot_move(self) -> None:
+        # Repetition measures the half king left on f3; the outcome 0 loses it.
+        start = "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1"
+        f3 = 21
+        env = self.sdk.env(start=start)
+        self.assertEqual(env.bot_move(1), env.bot_move(1, seed=1))
+        self.assertEqual(env.state().plies_played, 0)
+        self.assertEqual(self.code(lambda: env.bot_move(0)), "bad_request")
+        self.assertEqual(self.code(lambda: env.step("d8-e8", ending=[{"square": 20, "outcome": 0}])), "impossible_outcome")
+        self.assertEqual(self.code(lambda: env.step("d8-d7", ending=[])), "no_measurement")
+        r = env.step("d8-e8", ending=[{"square": f3, "outcome": 0}])
+        self.assertEqual((r.result, r.reward, r.ending_measurement), ("black_win", 1, [{"square": f3, "outcome": 0}]))
+        self.assertEqual(self.code(lambda: env.bot_move(1)), "game_over")
+        record = self.sdk.read_record(env.record())
+        self.assertEqual((record.start, record.ruleset), ("position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1", "split merge"))
+        self.assertEqual(record.moves[1].move, "a3-d3")
+        self.assertEqual(record.moves[1].outcome, "m1")
+        self.assertEqual(record.ending, [{"square": f3, "outcome": 0}])
+        env.close()
+        # Played back from what read_record gives, the record ends as it says.
+        replay = self.sdk.env(start=record.start, ruleset=record.ruleset)
+        for i, m in enumerate(record.moves):
+            last = i == len(record.moves) - 1
+            r = replay.step(m.action if m.action is not None else m.move, outcome=m.outcome, ending=record.ending if last else None)
+        self.assertEqual(r.result, "black_win")
+        replay.close()
+        self.assertEqual(self.code(lambda: self.sdk.read_record("garbage")), "bad_start")
+
     def test_bad_ruleset_and_unknown_env(self) -> None:
         self.assertEqual(self.code(lambda: self.sdk.env(ruleset="merge split")), "bad_ruleset")
         self.assertEqual(self.code(lambda: self.sdk.env(start="position fen nonsense")), "bad_start")

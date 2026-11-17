@@ -13,7 +13,7 @@ names both and the engine binary's SHA-256.
 """
 
 from .bridge import Bridge, BridgeError, default_install_dir
-from .env import Env, State, StepResult
+from .env import Env, Record, RecordMove, State, StepResult
 
-__all__ = ["Bridge", "BridgeError", "Env", "State", "StepResult", "default_install_dir"]
+__all__ = ["Bridge", "BridgeError", "Env", "Record", "RecordMove", "State", "StepResult", "default_install_dir"]
 __version__ = "1.0.0"

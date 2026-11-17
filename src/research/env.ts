@@ -13,7 +13,13 @@ import {
   CLASSICAL_START_FEN,
   QC_RULES_VERSION,
   fenToGameData,
+  parseMoveString,
+  parsePgn,
   parsePositionString,
+  pgnPosition,
+  pgnRuleset,
+  rulesFromRulesetSwitches,
+  rulesetTagValue,
   type EndingMeasurement,
   type QChessGameData,
   type QChessPosition,
@@ -26,13 +32,16 @@ import {
 } from "../quantum";
 
 import { QCEngine, ReplayRefusedError } from "../engine";
+import { createLazyStackExplorer } from "../stack-explorer";
 import { exactPassProbability } from "../outcome-odds";
-import { isLegalChoice } from "../move-choice";
+import { isLegalChoice, moveStringToChoice } from "../move-choice";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "../record";
+import { recordProblem } from "../record-check";
 import { QCRefusalError, isRecordedEndingRefusal } from "../refusal";
 import { rulesForRuleset } from "../rules-presets";
-import type { QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
+import type { QCChance, QCEngineView, QCExplorer, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
 import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./encoding";
+import { legalMoveSet } from "../legal-moves";
 
 /** A finished game's result, in the words QCGameResult uses. */
 export type QCEnvResult = NonNullable<QCGameResult["result"]>;
@@ -57,11 +66,7 @@ export interface QCEnvOptions {
   quantumFactory?: () => QuantumChessAdapter;
 }
 
-/** The odds of a move's measurement, read from the state before the move. */
-export interface QCChance {
-  /** Chance the measurement passes and the move goes through. */
-  pass: number;
-}
+export type { QCChance } from "../types";
 
 export interface QCStepResult {
   /**
@@ -82,6 +87,37 @@ export interface QCStepResult {
   endingMeasurement?: EndingMeasurement[];
 }
 
+/** What QCEnv.step takes beside the move. */
+export interface QCStepOptions {
+  /** Fixes the move's measurement: "m1" passes, "m0" fails. */
+  outcome?: QCForcedOutcome;
+  /**
+   * Fixes the outcomes of the ending by measurement the step reaches, in the
+   * form the step returns as endingMeasurement: every square the ending
+   * measures, in the order a1..h8, each 1 (occupied) or 0 (empty).
+   */
+  ending?: readonly EndingMeasurement[];
+}
+
+/** One move of a record, as QCEnv.fromRecord reads it. */
+export interface QCRecordMove {
+  choice: QCMoveChoice;
+  /** Its action index, or null for a move with a rider, which the index doesn't hold. */
+  action: number | null;
+  /** The recorded outcome of a move that measured. */
+  outcome?: QCForcedOutcome;
+}
+
+/** A record read by QCEnv.fromRecord. */
+export interface QCRecord {
+  /** An environment at the record's start (its FEN and setup moves), under its ruleset. */
+  env: QCEnv;
+  /** The record's game moves, in order. */
+  moves: QCRecordMove[];
+  /** The outcomes its QCEnding tag gives, or null when it has none. */
+  ending: EndingMeasurement[] | null;
+}
+
 interface Ending {
   result: QCEnvResult;
   reason: QCEnvEndReason;
@@ -96,6 +132,9 @@ function toPosition(start: string | QChessPosition | undefined): QChessPosition 
   if (!parsed) throw new QCRefusalError("bad_start", `QCEnv: could not read the start position "${start}"`);
   return parsed;
 }
+
+/** Each environment's explorer maker, kept off the class so it isn't part of QCEnv's surface. */
+const explorers = new WeakMap<QCEnv, () => QCExplorer>();
 
 export class QCEnv {
   private readonly ruleset: string;
@@ -118,7 +157,23 @@ export class QCEnv {
     return new QCEnv({ ...options, quantumFactory: () => new QuantumChessQuantumAdapterWasm(mod) });
   }
 
+  /**
+   * Read a PGN record: an environment at its start, under its ruleset, with
+   * its moves and its ending measurement, so that stepping each move with
+   * its outcome, and the last with the ending, plays the recorded game. A
+   * record that isn't valid (record.check's test) is refused with the
+   * QCRefusalError "bad_start".
+   */
+  static async fromRecord(pgn: string, options: Pick<QCEnvOptions, "maxPly"> = {}): Promise<QCRecord> {
+    const mod = await loadQCGameModule();
+    return readRecord(pgn, { ...options, quantumFactory: () => new QuantumChessQuantumAdapterWasm(mod) });
+  }
+
   constructor(options: QCEnvOptions & { quantumFactory: () => QuantumChessAdapter }) {
+    explorers.set(this, () => {
+      this.assertLive();
+      return createLazyStackExplorer(this.engine, this.rules, this.quantumFactory);
+    });
     this.ruleset = options.ruleset ?? "split merge";
     const rules = rulesForRuleset(this.ruleset);
     if (!rules) throw new Error(`QCEnv: "${this.ruleset}" is not a ruleset`);
@@ -156,7 +211,7 @@ export class QCEnv {
   get view(): QCEngineView {
     this.assertLive();
     const view = this.engine.getView();
-    if (this.done) view.legalMoves = { standard: [], splits: [], merges: [], count: 0 };
+    if (this.done) view.legalMoves = legalMoveSet([], [], []);
     return view;
   }
 
@@ -238,9 +293,13 @@ export class QCEnv {
    * isn't legal under the ruleset, a rider the ruleset forbids included
    * ("illegal_move"); an outcome was given for a move that doesn't measure
    * ("no_measurement"); the outcome given can't happen ("impossible_outcome");
-   * the move size limit refuses the move ("size_limit").
+   * the move size limit refuses the move ("size_limit"). Then, once the move
+   * is played, the `ending` given: the step doesn't end the game by
+   * measurement ("no_measurement"), or the list isn't one the ending can
+   * give, naming other squares or an outcome that can't happen
+   * ("impossible_outcome"). That refusal takes the move back.
    */
-  step(move: QCMoveChoice | number, options: { outcome?: QCForcedOutcome } = {}): QCStepResult {
+  step(move: QCMoveChoice | number, options: QCStepOptions = {}): QCStepResult {
     this.assertLive();
     const choice = this.legalChoice("step", move);
     const passProbability = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
@@ -273,12 +332,18 @@ export class QCEnv {
     let resolved: Ending | null;
     try {
       const ending = this.engine.gameEndingAfterMove(executed.moveRecord.capturedPiece ?? ".");
-      resolved = ending ? this.resolve(ending) : null;
+      if (options.ending && ending?.kind !== "measure") {
+        throw new QCRefusalError("no_measurement", "QCEnv.step: an ending was given, and the step doesn't end the game by measurement");
+      }
+      resolved = ending ? this.resolve(ending, options.ending) : null;
     } catch (e) {
-      // The move is played and its ending isn't known. Take the move back, so
-      // the engine and this environment's list of endings stay in step and
-      // the game is as it was before the step.
+      // The move is played and its ending isn't known, or the ending given
+      // is refused. Take the move back, so the engine and this environment's
+      // list of endings stay in step and the game is as it was before the step.
       this.engine.undoMove();
+      if (isRecordedEndingRefusal(e)) {
+        throw new QCRefusalError("impossible_outcome", `QCEnv.step: the ending given isn't one this ending can have: ${e.message}`);
+      }
       throw e;
     }
     this.ending = resolved;
@@ -385,12 +450,15 @@ export class QCEnv {
     return after.board.ply % 2 === 1 ? "white" : "black";
   }
 
-  /** Settle an ending the engine reports: run a measured ending's measurement, keeping what undo needs. */
-  private resolve(ending: NonNullable<ReturnType<QCEngine["gameEndingAfterMove"]>>): Ending {
+  /**
+   * Settle an ending the engine reports: run a measured ending's measurement,
+   * to the outcomes `given` when there are some, keeping what undo needs.
+   */
+  private resolve(ending: NonNullable<ReturnType<QCEngine["gameEndingAfterMove"]>>, given?: readonly EndingMeasurement[]): Ending {
     if (ending.kind === "over") return { result: ending.result, reason: ending.reason };
     const frame = this.quantum.pushFrame();
     try {
-      return { result: this.engine.measureForEnding(), reason: ending.rule, measured: { frame } };
+      return { result: this.engine.measureForEnding(given), reason: ending.rule, measured: { frame } };
     } catch (e) {
       // Nothing will hold this frame, so it comes off here, as undo takes one off.
       this.quantum.rollbackFrame(frame);
@@ -456,4 +524,54 @@ interface Built {
   engine: QCEngine;
   undoFloor: number;
   ending: Ending | null;
+}
+
+/**
+ * QCEnv.fromRecord on a given simulation: what the bridge's record.read
+ * runs. The check uses one simulation and the environment another.
+ */
+/**
+ * An explorer at the environment's position now, on its own simulation, as a
+ * match hands one to a player; the caller disposes it. For the bridge's
+ * bot.move; the package's entries don't export it.
+ */
+export function envExplorer(env: QCEnv): QCExplorer {
+  return explorers.get(env)!();
+}
+
+export function readRecord(pgn: string, options: Pick<QCEnvOptions, "maxPly"> & { quantumFactory: () => QuantumChessAdapter }): QCRecord {
+  const checking = options.quantumFactory();
+  let problem: string | null;
+  try {
+    problem = recordProblem(pgn, checking);
+  } finally {
+    checking.dispose();
+  }
+  if (problem !== null) throw new QCRefusalError("bad_start", `QCEnv.fromRecord: the record isn't valid: ${problem}`);
+  // A valid record parses, has a position and names its ruleset.
+  const game = parsePgn(pgn)!;
+  const position = pgnPosition(game)!;
+  const ruleset = rulesetTagValue(rulesFromRulesetSwitches(pgnRuleset(game)!));
+  const moves = position.history.map((text): QCRecordMove => {
+    const parsed = parseMoveString(text)!;
+    const choice = moveStringToChoice(text)!;
+    let action: number | null;
+    try {
+      action = encodeAction(choice);
+    } catch {
+      action = null;
+    }
+    return {
+      choice,
+      action,
+      ...(parsed.doesMeasurement ? { outcome: parsed.measurementOutcome === 1 ? "m1" as const : "m0" as const } : {}),
+    };
+  });
+  const env = new QCEnv({
+    quantumFactory: options.quantumFactory,
+    ruleset,
+    start: { startingFen: position.startingFen, ...(position.setupMoves ? { setupMoves: position.setupMoves } : {}), history: [] },
+    ...(options.maxPly !== undefined ? { maxPly: options.maxPly } : {}),
+  });
+  return { env, moves, ending: position.endingMeasurement ? [...position.endingMeasurement] : null };
 }

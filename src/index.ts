@@ -1,8 +1,54 @@
-// Re-export core types, functions, and constants
-export * from "./core";
+/**
+ * The SDK's main entry. It exports the names the SDK specification lists
+ * (its Appendix A) and the helpers the package's README, template and
+ * examples use, plus every type those names' signatures mention, so a type a
+ * public function takes or returns can be imported. Nothing else of the SDK's
+ * internals is exported here. The game's own app, tools and backend use the
+ * `./app` subpath, which is outside the specification and the semver promise;
+ * Node-only parts are behind `./node`.
+ */
 
-// Re-export the quantum adapter, its wasm engine and the visual telemetry
-export * from "./quantum";
+// Rules, positions and records from the core package: the position a match
+// starts from, the position string, PGN reading, and the rules settings.
+export {
+  DEFAULT_RULES,
+  MoveType,
+  MoveVariant,
+  gameDataToPositionString,
+  parsePgn,
+  parsePositionString,
+  pgnPosition,
+  type EndingMeasurement,
+  type GameEnding,
+  type MeasuredEndingRule,
+  type ObjectiveType,
+  type PgnGame,
+  type PgnHeaders,
+  type PgnMoveEntry,
+  type PgnResult,
+  type PlayerControl,
+  type QChessBoardState,
+  type QChessGameData,
+  type QChessMove,
+  type QChessPosition,
+  type RulesConfig,
+  type TimeControlConfig,
+} from "./core";
+
+// The engine adapter and its module loader, for the engine a conformance
+// check or a hand-built engine runs on.
+export {
+  QuantumChessQuantumAdapterWasm,
+  loadQCGameModule,
+  type EntanglementVisualLink,
+  type JointOccupancy,
+  type QCGameModule,
+  type QuantumChessAdapter,
+  type QuantumMoveResult,
+  type RelativePhaseVisualLink,
+  type WasmLoader,
+  type WasmUndoFrame,
+} from "./quantum";
 
 // SDK types
 export type {
@@ -19,6 +65,7 @@ export type {
   QCMoveRecord,
   QCClock,
   QCGameResult,
+  QCGameDiagnostics,
   QCMatchConfig,
   QCMatchEvent,
   QCMatchMoveEvent,
@@ -39,17 +86,14 @@ export type {
 } from "./types";
 
 // Engine
-export { QCEngine, ReplayRefusedError } from "./engine";
+export { QCEngine, type MeasurementForceMode } from "./engine";
 export { QCRefusalError } from "./refusal";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
 
 // Conformance with the published rules: replay the rules paper's reference
 // games and compare every position, and the versions this build implements.
 export {
-  checkReferenceGame,
   checkReferenceGames,
-  referenceGameRules,
-  referencePosition,
   REFERENCE_PROBABILITY_TOLERANCE,
   type ConformanceMismatch,
   type ReferenceGame,
@@ -59,7 +103,7 @@ export {
   type ReferenceSquare,
 } from "./conformance";
 export { SDK_SPEC, type SdkSpec } from "./spec";
-export { gameRecordPgn, matchRecordPgn, pgnResultOf, type MatchRecordOptions, type RecordedGame } from "./record";
+export { matchRecordPgn, type MatchRecordOptions } from "./record";
 
 // Research: a step-at-a-time environment, fixed-size encodings of positions
 // and moves, and match statistics.
@@ -69,6 +113,9 @@ export {
   type QCEnvEndReason,
   type QCEnvOptions,
   type QCEnvResult,
+  type QCRecord,
+  type QCRecordMove,
+  type QCStepOptions,
   type QCStepResult,
 } from "./research/env";
 export {
@@ -90,6 +137,7 @@ export {
 export {
   bradleyTerry,
   eloFromGames,
+  eloFromMatches,
   eloFromPairs,
   eloFromScore,
   fitLuckWeight,
@@ -106,83 +154,39 @@ export {
   type LuckAdjustedEstimate,
   type LuckMove,
   type LuckSample,
+  type MatchElo,
+  type MatchEloOptions,
   type PairCounts,
   type PlayedGame,
+  type RatedMatch,
   type SprtOptions,
   type SprtResult,
 } from "./research/stats";
 
-// Measurement semantics — what a move's measurement actually asks, and how
-// likely it is to pass. UIs use these to show measurement effects on the
-// squares that are genuinely being measured, and to tell certain outcomes
-// from real collapses.
-export {
-  squaresBetween,
-  measurementPassProbability,
-  measurementCanCollapse,
-  measurementCondition,
-  type MeasurementTerm,
-} from "./measurement";
-export { exactPassProbability } from "./outcome-odds";
-
 // Rules by ruleset name: rulesForRuleset("split merge") is the standard rules,
 // and every record names its ruleset the same way. A hand-built settings
 // object can match no ruleset, so start from a name. DEFAULT_RULES is
-// qc-core's, exported above with the rest of it.
+// qc-core's, exported above.
 export { rulesForRuleset } from "./rules-presets";
 
-// One-call standalone helpers (position explorer / analysis engine).
+// One-call standalone helpers (position explorer / analysis engine), and the
+// converters between a legal-move entry and the move that plays it.
 export { createAnalysisEngine, createPositionExplorer } from "./standalone";
-export { toMoveChoice, moveToChoice, moveStringToChoice, isLegalChoice, legalMoveStrings } from "./move-choice";
 export type { PositionInput, StandaloneOptions } from "./standalone";
+export { legalChoices, moveStringToChoice, toMoveChoice } from "./move-choice";
 
-// Legal move builder
-export { buildLegalMoveSet } from "./legal-moves";
-
-// Match runner
-export { BOT_MATCH_MAX_PLY, QCMatchRunner, type QCSandboxSettings } from "./match-runner";
-
-// Explorer
-export { StackExplorer, createStackExplorer } from "./stack-explorer";
+// Explorer built on an engine you construct yourself
+export { createStackExplorer } from "./stack-explorer";
 export type { QuantumAdapterFactory } from "./stack-explorer";
-export { LazyStackExplorer, createLazyStackExplorer } from "./stack-explorer";
-
-// AI time budget and one-ply king safety
-export { budgetMs } from "./time-budget";
-export {
-  kingCaptureChance,
-  findCertainKingCapture,
-  KING_MARGIN,
-  type KingRisk,
-} from "./king-risk";
 
 // Game runner (high-level API for community AI development)
 export { createGameRunner } from "./game-runner";
 export type { GameRunner, PlayMatchOptions, PlayedMatch } from "./game-runner";
 
-// Player adapters (public)
+// Player adapters
 export { PureSDKAdapter } from "./adapters/pure-sdk-ai";
 export type { PureSDKAIOptions } from "./adapters/pure-sdk-ai";
 export { RandomPlayer } from "./adapters/random-player";
-export { LocalHumanPlayer } from "./adapters/local-human";
-export { groupSearchLine, isQuantumSan, pairedEvalFromLines, pvMoveTokens, type SearchLine } from "./adapters/search-lines";
-export type { LocalHumanBoardUI } from "./adapters/local-human";
-export { RemoteHumanPlayer } from "./adapters/remote-human";
-export type { GameConnection } from "./adapters/remote-human";
-
-// Match bridge (UI integration for human play)
-export { MatchBridge } from "./adapters/match-bridge";
-export type { MatchBridgeCallbacks } from "./adapters/match-bridge";
-
-export { engineReplayOf, UnreplayablePositionError, type EngineReplay } from "./engine-replay";
-export { END_SETUP_COMMAND, EngineCrashError, EngineDesyncError, EngineEndedGameError, enginePositionOf, expectedSide, findUntranslatableMoves, moveToEngine, UntranslatableHistoryError, type EnginePosition, type LoadedPosition } from "./adapters/xboard-protocol";
-export { candidateMovesOf, XBoardDriver } from "./adapters/xboard-driver";
-export { XBoardEngineAdapter, type EnginePlies } from "./adapters/xboard-engine-adapter";
-
-// Aqaqaq adapters
-export { AqaqaqAdapter, NEUTRAL_AQAQAQ_TASTE, tasteEngineOptions } from "./adapters/aqaqaq-adapter";
-export type { EnginePort, AqaqaqOptions, AqaqaqTaste } from "./adapters/aqaqaq-adapter";
-export { AqaqaqFallbackError } from "./adapters/aqaqaq-adapter";
 
 // Node-only WASM adapters live behind the "/node" subpath so they don't
 // pull node:fs / node:worker_threads transitively into browser bundles.
@@ -191,6 +195,5 @@ export { AqaqaqFallbackError } from "./adapters/aqaqaq-adapter";
 
 // AI loader
 export { loadCustomAI } from "./ai-loader";
-export { validatePlayerShape } from "./ai-validation";
 export type { AISource } from "./ai-loader";
-
+export type { AqaqaqOptions, AqaqaqTaste, EnginePort } from "./adapters/aqaqaq-adapter";

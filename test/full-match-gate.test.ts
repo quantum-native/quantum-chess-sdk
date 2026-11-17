@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * RELEASE GATE: a full match against the bundled PureSDKAdapter reference AI
+ * RELEASE GATE: a full match against PureSDKAdapter, the bundled search bot,
  * must run to completion without player_exception.
  *
  * The 0.2.3/0.2.4 releases shipped with green unit tests but crashed the
@@ -36,7 +36,7 @@ async function main() {
   );
 
   if (result.reason === "player_exception") {
-    console.log("FAIL: reference AI crashed (player_exception) — DO NOT RELEASE");
+    console.log("FAIL: PureSDKAdapter crashed (player_exception) — DO NOT RELEASE");
     process.exit(1);
   }
   console.log("full-match release gate: OK");

@@ -14,8 +14,8 @@ import {
   type LegalTargetOptions
 } from "./core";
 import { measurementOutcomeUncertain, moveHasMeasurement } from "./measurement";
-import { PROMOTION_CHOICES } from "./move-choice";
-import type { QCLegalMoveSet, QCMoveOption, QCSplitOption, QCMergeOption } from "./types";
+import { PROMOTION_CHOICES, toMoveChoice } from "./move-choice";
+import type { QCLegalMoveSet, QCMoveChoice, QCMoveOption, QCSplitOption, QCMergeOption } from "./types";
 
 /**
  * Build the complete set of legal moves for the current side to move: every
@@ -30,13 +30,22 @@ export function buildLegalMoveSet(
   const standard = buildStandardMoves(gameData, options);
   const splits = buildSplitMoves(gameData, options);
   const merges = buildMergeMoves(gameData, options);
+  return legalMoveSet(standard, splits, merges);
+}
 
-  return {
-    standard,
-    splits,
-    merges,
-    count: standard.length + splits.length + merges.length
-  };
+/** A legal move set from its three lists, with its count and its choices. */
+export function legalMoveSet(standard: QCMoveOption[], splits: QCSplitOption[], merges: QCMergeOption[]): QCLegalMoveSet {
+  const choices: QCMoveChoice[] = [];
+  for (const m of standard) {
+    if (m.promotionChoices?.length) {
+      for (const piece of m.promotionChoices) choices.push({ type: "standard", from: m.from, to: m.to, promotion: piece });
+    } else {
+      choices.push({ type: "standard", from: m.from, to: m.to });
+    }
+  }
+  for (const m of splits) choices.push(toMoveChoice(m));
+  for (const m of merges) choices.push(toMoveChoice(m));
+  return { standard, splits, merges, count: standard.length + splits.length + merges.length, choices };
 }
 
 /** A square that holds a piece of the side the options let move. */

@@ -11,3 +11,6 @@ __pycache__/
 *.egg-info/
 python/build/
 python/dist/
+
+# Written by examples/rate-an-agent.ts
+/games.pgn

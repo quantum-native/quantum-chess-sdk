@@ -20,8 +20,8 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  QCEngine, QCMatchRunner, QuantumChessQuantumAdapterWasm, RandomPlayer, DEFAULT_RULES, SDK_SPEC,
-  checkGameRecord, checkReferenceGames, loadQCGameModule, matchRecordPgn, parsePgn, pgnPosition,
+  QCEngine, QuantumChessQuantumAdapterWasm, RandomPlayer, DEFAULT_RULES, SDK_SPEC, createGameRunner,
+  checkGameRecord, checkReferenceGames, loadQCGameModule, parsePgn, pgnPosition,
   type ReferenceGamesFile,
 } from "../dist/index.js";
 import { checkTestVectors, type TestVectorsFile } from "../dist/node.js";
@@ -105,7 +105,7 @@ async function main() {
   const cases = [vectors.actions, vectors.notActions, vectors.notEncodable, vectors.positions, vectors.bridge, vectors.statistics]
     .reduce((n, section) => n + (section?.length ?? 0), 0);
   console.log(`SDK ${vectors.sdkVersion} test vectors (${cases})`);
-  const mismatches = checkTestVectors(vectors, newQuantum);
+  const mismatches = await checkTestVectors(vectors, newQuantum);
   for (const m of mismatches.slice(0, 20)) {
     console.log(`  ${m.section}[${m.index}] ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
   }
@@ -138,15 +138,14 @@ async function main() {
   }
 
   console.log("Match record round trip");
+  const runner = await createGameRunner();
   for (let k = 0; k < 3; k++) {
-    const config = { white: new RandomPlayer("White"), black: new RandomPlayer("Black"), rules: DEFAULT_RULES, maxPly: 60 };
     const seen: { board: { pieces: string[]; probabilities: number[] } | null } = { board: null };
-    const quantum = newQuantum();
-    const result = await new QCMatchRunner(config).run(quantum, (e) => {
-      if (e.type === "move") seen.board = e.gameData.board;
-    }, newQuantum);
-    quantum.dispose();
-    const game = parsePgn(matchRecordPgn(config, result));
+    const result = await runner.playMatch(new RandomPlayer("White"), new RandomPlayer("Black"), {
+      maxPly: 60,
+      onEvent: (e) => { if (e.type === "move") seen.board = e.gameData.board; },
+    });
+    const game = parsePgn(result.pgn);
     assert(game !== null && game.headers.QCRules === SDK_SPEC.rulesVersion, "record reads back with its QCRules tag");
     let checked = true;
     try { checkGameRecord(game!, newQuantum()); } catch { checked = false; }

@@ -7,8 +7,9 @@ fixed action space) or move strings in the rules' notation.
 Measurements are chance events. :meth:`Env.chance` gives a move's odds
 before it is played, and :meth:`Env.step` lets the engine draw the outcome,
 as in a real game. An experiment may fix an outcome (``outcome="m1"`` or
-``"m0"``) to explore a branch: a simulator facility, which a game played on
-quantum hardware does not have.
+``"m0"``), and the outcomes of an ending by measurement (``ending=``), to
+explore a branch or replay a record: a simulator facility, which a game
+played on quantum hardware does not have.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from .bridge import Bridge
 
 Move = Union[int, str]
+Ending = List[Dict[str, int]]
 
 
 @dataclass(frozen=True)
@@ -38,7 +40,32 @@ class StepResult:
     result: Optional[str]
     reason: Optional[str]
     reward: float
-    ending_measurement: Optional[List[Dict[str, int]]]
+    ending_measurement: Optional[Ending]
+
+
+@dataclass(frozen=True)
+class RecordMove:
+    """One move of a record: its string without the outcome mark, its action index (None for a move with a rider) and its outcome."""
+
+    move: str
+    action: Optional[int]
+    outcome: Optional[str]
+
+
+@dataclass(frozen=True)
+class Record:
+    """A PGN record as :meth:`Bridge.read_record` reads it.
+
+    ``start`` is the position string of its start (FEN and setup moves) and
+    ``ruleset`` its ruleset, the arguments :meth:`Bridge.env` takes.
+    Stepping each move with its outcome, and the last with ``ending``, plays
+    the recorded game.
+    """
+
+    start: str
+    ruleset: str
+    moves: List[RecordMove]
+    ending: Optional[Ending]
 
 
 @dataclass(frozen=True)
@@ -107,8 +134,16 @@ class Env:
         r = self._call("env.chance", move=move)
         return None if r is None else float(r["pass"])
 
-    def step(self, move: Move, outcome: Optional[str] = None) -> StepResult:
+    def step(self, move: Move, outcome: Optional[str] = None, ending: Optional[Ending] = None) -> StepResult:
         """Play a move. ``outcome`` fixes its measurement ("m1" passes, "m0" fails).
+
+        ``ending`` fixes the outcomes of the ending by measurement the step
+        reaches, in the form the step returns as ``ending_measurement``: a
+        list of ``{"square": s, "outcome": 0 or 1}``, one per square the
+        ending measures, in the order a1 to h8. The step refuses it with
+        ``no_measurement`` when it doesn't end the game by measurement, and
+        with ``impossible_outcome`` when the list names other squares or an
+        outcome that can't happen.
 
         A move string that ends in an outcome mark (``.m1``, ``.m0``) is a
         ``bad_move``, here and in every call that takes a move: the outcome
@@ -119,7 +154,12 @@ class Env:
         outcome for a move that doesn't measure), ``impossible_outcome`` (an
         outcome that can't happen) or ``size_limit``.
         """
-        r = self._call("env.step", move=move, **({} if outcome is None else {"outcome": outcome}))
+        args: Dict[str, Any] = {"move": move}
+        if outcome is not None:
+            args["outcome"] = outcome
+        if ending is not None:
+            args["ending"] = ending
+        r = self._call("env.step", **args)
         return StepResult(
             move=r["move"],
             was_measurement=r["wasMeasurement"],
@@ -132,6 +172,22 @@ class Env:
             reward=r["reward"],
             ending_measurement=r["endingMeasurement"],
         )
+
+    def bot_move(self, depth: int, seed: Optional[int] = None) -> str:
+        """The reference bot's move here, at search depth ``depth`` (1 to 20) and search seed ``seed`` (default 1).
+
+        The move string is written as a step writes it, without an outcome
+        mark. The environment keeps a bot for each side, depth and seed, so
+        calling this on each of the bot's turns from the start plays the
+        reference bot's match moves; ``reset``, ``undo`` and ``close`` drop
+        the bots. The environment doesn't change. Refused with ``game_over`` once
+        the game is over, and with ``bad_request`` for a depth or seed out of
+        range.
+        """
+        args: Dict[str, Any] = {"depth": depth}
+        if seed is not None:
+            args["seed"] = seed
+        return str(self._call("bot.move", **args)["move"])
 
     def undo(self) -> bool:
         """Take back the last move, its measurement and any measured ending. False at the start."""

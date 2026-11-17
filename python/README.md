@@ -38,6 +38,10 @@ with Bridge() as sdk:
     print(env.record(white="random", black="random"))
 ```
 
+`legal_actions()` lists a promotion once for each piece, so a move picked
+from it is always complete. A move is an action index or a move string such
+as `"b1^a3c3"`.
+
 A ruleset is named the way a record's `QCRuleset` tag names it: the switches
 that are on, in the order `split merge phase share`. `""` is standard moves only. Under the
 `phase` and `share` rulesets a move can carry riders that the action index
@@ -50,7 +54,24 @@ which is what the board's rings draw. `undo()`, `clone()` and
 `step(move, outcome="m1")` are there for search; fixing an outcome is a
 simulator facility, which a game on quantum hardware doesn't have.
 
-The SDK paper specifies the planes and the action index in full.
+## The reference bot and records
+
+`env.bot_move(depth, seed=None)` returns the reference bot's move in the
+current position, at a search depth from 1 to 20, as a move string. It
+doesn't change the environment. Asking it on each of the bot's turns, and
+stepping the move it gives, plays the moves the bot plays in a match, so a
+Python program can rate a bot against it. The npm package's README walks
+through that.
+
+`sdk.check_record(pgn)` returns `None` for a valid PGN record, or why it
+isn't one. `sdk.read_record(pgn)` reads a valid record into its `start`,
+`ruleset`, `moves` (each with its move string, action index and outcome)
+and `ending`. Stepping each move with its outcome, the last with the
+ending, replays the game.
+
+A refused request raises `BridgeError`, whose `code` says why.
+
+The SDK paper specifies the planes, the action index and the bridge in full.
 
 ## Licence
 

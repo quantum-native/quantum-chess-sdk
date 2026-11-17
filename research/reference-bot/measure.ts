@@ -53,7 +53,7 @@ import { REFERENCE_BOT_BUILD, REFERENCE_BOT_DEPTHS, REFERENCE_BOT_POLICY } from 
 import { CLASSICAL_START_FEN as START_FEN, positionToString } from "../../src/core";
 
 import { SDK_SPEC } from "../../src/spec";
-import { bradleyTerry, eloFromPairs, pairCounts, type PlayedGame } from "../../src/research/stats";
+import { bradleyTerry, eloFromMatches, type PlayedGame } from "../../src/research/stats";
 
 function flag(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -323,24 +323,14 @@ for (let a = 0; a < depths.length; a++) {
     const lo = depths[a];
     const hi = depths[b];
     const games = rows.filter((r) => r.result !== "error" && ((r.white === lo && r.black === hi) || (r.white === hi && r.black === lo)));
-    const counts = { wins: 0, draws: 0, losses: 0 };
-    const hiScore = (r: Row) => (r.white === hi ? scoreOf(r) : 1 - scoreOf(r));
-    for (const r of games) {
-      const x = hiScore(r);
-      if (x === 0.5) counts.draws++;
-      else if (x === 1) counts.wins++;
-      else counts.losses++;
-    }
-    // The deeper side's score over each opening's two games, 0 to 2.
-    const pairScores = openings
-      .map((o) => games.filter((r) => r.opening === o.id))
-      .filter((g) => g.length === 2)
-      .map((g) => hiScore(g[0]) + hiScore(g[1]));
-    const e = eloFromPairs(pairCounts(pairScores));
-    // How many of the pair's games differ, move for move, outcomes included.
+    // The deeper side's games and its score over each opening's two games.
     const rounds = new Set(games.map((g) => g.round));
-    const distinct = new Set(results.filter((r) => r.played && rounds.has(jobs[r.index].meta.round)).map((r) => r.played!.moveHistory.map((h) => h.moveString).join(" "))).size;
-    pairs.push({ deeper: hi, shallower: lo, ...counts, openingPairs: pairScores.length, distinctGames: distinct, capped: games.filter((r) => r.result === "*").length, elo: Math.round(e.elo * 10) / 10, low: Math.round(e.eloLow * 10) / 10, high: Math.round(e.eloHigh * 10) / 10 });
+    const played = results.filter((r) => r.played && rounds.has(jobs[r.index].meta.round)).map((r) => r.played!);
+    const { counts, paired } = eloFromMatches(played, `d${hi}`);
+    const e = paired!;
+    // How many of the pair's games differ, move for move, outcomes included.
+    const distinct = new Set(played.map((p) => p.moveHistory.map((h) => h.moveString).join(" "))).size;
+    pairs.push({ deeper: hi, shallower: lo, ...counts, openingPairs: e.games / 2, distinctGames: distinct, capped: games.filter((r) => r.result === "*").length, elo: Math.round(e.elo * 10) / 10, low: Math.round(e.eloLow * 10) / 10, high: Math.round(e.eloHigh * 10) / 10 });
   }
 }
 
@@ -364,7 +354,7 @@ const summary = {
     measurements: "drawn by the engine",
     rating: `Bradley-Terry (Hunter's MM), ${anchor} fixed at 0, ${PRIOR_DRAWS} virtual draw per pair; a capped game counts as a draw`,
     interval: intervalText(BOOTSTRAP),
-    pairs: "per pair of depths: Elo of the deeper from opening pairs (eloFromPairs, adjusted Wald)",
+    pairs: "per pair of depths: Elo of the deeper from opening pairs (eloFromMatches, paired: eloFromPairs, adjusted Wald)",
   },
   minutes: Math.round((Date.now() - started) / 6000) / 10,
   errors: rows.filter((r) => r.error).length,

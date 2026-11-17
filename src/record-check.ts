@@ -19,12 +19,15 @@ import {
   EndingOutcomeImpossibleError,
   isSuperposed,
   PGN_FORMAT_TAG,
+  QC_RULES_VERSION,
+  parsePgn,
   pgnFormatReadable,
   pgnPosition,
   pgnRuleset,
   pgnRulesVersion,
   replayChecksLegality,
   rulesFromRulesetSwitches,
+  rulesVersionNotice,
   type PgnGame,
   type PgnResult
 } from "./core";
@@ -129,4 +132,42 @@ function endingResult(engine: QCEngine, measured: boolean): "white_win" | "black
   // Nothing in superposition: the ending measures no square, and the kings
   // on the board decide.
   return detectKingCapture(gameData) ?? "draw";
+}
+
+/**
+ * Why a PGN text isn't a valid record of the format, or null when it is one:
+ * the bridge's record.check, and the check QCEnv.fromRecord makes before it
+ * reads a record. On top of checkGameRecord, a record must carry QCFormat,
+ * say its Variant is Quantum, and name a rules version this SDK checks
+ * (first number 1). `quantum` is a fresh adapter the check may use up; the
+ * caller disposes of it.
+ */
+export function recordProblem(pgn: string, quantum: QuantumChessAdapter): string | null {
+  const game = parsePgn(pgn);
+  if (!game) return "not a PGN record";
+  // The format marks QCFormat "always" (Quantum Chess PGN, Sec. 2).
+  // checkGameRecord opens a record without it as recorded, unchecked, for
+  // the app's games from before the format. A valid record of the format
+  // isn't one of those.
+  if (game.headers[PGN_FORMAT_TAG] === undefined) {
+    return "It doesn't say which record format it is written in (no QCFormat tag)";
+  }
+  // The format gives Variant one value.
+  if (game.headers.Variant !== undefined && game.headers.Variant !== "Quantum") {
+    return `Its Variant tag says ${game.headers.Variant}, and a Quantum Chess record says Quantum`;
+  }
+  // The replay runs under the rules this SDK implements. A record of another
+  // rules version (the first number counts, as the rules number their
+  // versions) could replay here and still not be valid under its own rules,
+  // or the other way round, so it isn't judged.
+  const recordedRules = pgnRulesVersion(game);
+  if (recordedRules !== null && rulesVersionNotice(recordedRules) !== null) {
+    return `It was played under rules ${recordedRules}, and this SDK checks a record under rules ${QC_RULES_VERSION}`;
+  }
+  try {
+    checkGameRecord(game, quantum);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
 }

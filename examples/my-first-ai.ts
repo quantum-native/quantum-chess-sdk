@@ -25,7 +25,7 @@ const PIECE_VALUE: Record<string, number> = {
 
 /**
  * A simple AI that picks the move leading to the best material balance.
- * Looks one move ahead — captures high-value pieces, avoids losing material.
+ * Looks one move ahead: it takes valuable pieces and avoids losing its own.
  */
 const materialAI: QCPlayer = {
   name: "Material Counter",
@@ -41,15 +41,11 @@ const materialAI: QCPlayer = {
     const { legalMoves, gameData, sideToMove } = view;
     const sign = sideToMove === "white" ? 1 : -1;
 
-    let bestChoice: QCMoveChoice = legalMoves.standard[0]
-      ? { type: "standard", from: legalMoves.standard[0].from, to: legalMoves.standard[0].to }
-      : { type: "split", from: legalMoves.splits[0].from, targetA: legalMoves.splits[0].targetA, targetB: legalMoves.splits[0].targetB };
+    // choices holds every legal move as a move object, a promotion once per piece.
+    let bestChoice: QCMoveChoice = legalMoves.choices[0];
     let bestScore = -Infinity;
 
-    // Evaluate each standard move
-    for (const move of legalMoves.standard) {
-      const choice: QCMoveChoice = { type: "standard", from: move.from, to: move.to };
-
+    for (const choice of legalMoves.choices) {
       if (explorer) {
         // Use the explorer to look ahead
         const result = explorer.apply(choice);
@@ -63,9 +59,7 @@ const materialAI: QCPlayer = {
           for (let sq = 0; sq < 64; sq++) {
             const piece = board.pieces[sq];
             const prob = board.probabilities[sq];
-            if (piece !== "." && prob > 0.01) {
-              material += (PIECE_VALUE[piece] ?? 0) * prob;
-            }
+            if (piece !== ".") material += (PIECE_VALUE[piece] ?? 0) * prob;
           }
 
           const score = material * sign;
@@ -75,9 +69,9 @@ const materialAI: QCPlayer = {
           }
         }
         explorer.undo();
-      } else {
-        // No explorer — just pick captures (high victim value)
-        const victim = gameData.board.pieces[move.to];
+      } else if (choice.type === "standard") {
+        // No explorer: prefer the capture of the most valuable piece
+        const victim = gameData.board.pieces[choice.to];
         const victimValue = Math.abs(PIECE_VALUE[victim] ?? 0);
         if (victimValue > bestScore) {
           bestScore = victimValue;
@@ -93,10 +87,11 @@ const materialAI: QCPlayer = {
 async function main() {
   const runner = await createGameRunner();
 
-  // Play against the SDK's reference AI
-  const opponent = new PureSDKAdapter("SDK AI", { maxDepth: 2, maxTimeMs: 3000 });
+  // PureSDKAdapter is a simple alpha-beta search bot. The reference bot a
+  // result is compared against is createReferenceBot, from the "./node" entry.
+  const opponent = new PureSDKAdapter("Search bot", { maxDepth: 2, maxTimeMs: 3000 });
 
-  console.log("Material Counter (white) vs SDK AI depth 2 (black)\n");
+  console.log("Material Counter (white) vs search bot, depth 2 (black)\n");
 
   const result = await runner.playMatch(materialAI, opponent, {
     maxPly: 100,
@@ -107,7 +102,7 @@ async function main() {
     },
   });
 
-  const outcome = result.result ?? `no result (${result.reason})`;
+  const outcome = result.result ?? "no result";
   console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
 }
 

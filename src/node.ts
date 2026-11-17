@@ -36,4 +36,4 @@ export { REFERENCE_BOT_STRENGTH } from "./reference-bot-strength";
 export { BridgeRequestError, BridgeSession, serveBridge, type BridgeErrorCode, type BridgeReply } from "./bridge";
 
 // The check against the SDK specification's test vectors (the package's reference folder).
-export { TEST_VECTORS_FORMAT, checkTestVectors, type TestVectorMismatch, type TestVectorsFile } from "./test-vectors";
+export { TEST_VECTORS_FORMAT, checkTestVectors, type BridgeLine, type BridgeRecordLine, type TestVectorMismatch, type TestVectorsFile } from "./test-vectors";

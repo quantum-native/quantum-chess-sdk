@@ -14,7 +14,7 @@ Join the [Quantum Native Discord](https://quantumnative.io/discord) to discuss i
 
 1. Fork the repo and create a branch from `main`.
 2. Make your changes.
-3. Ensure `npm run typecheck` passes.
+3. Check that `npm run typecheck`, `npm run build` and `npm test` pass, and, for a change to the Python client, `cd python && PYTHONPATH=src python3 -m unittest discover -s tests`.
 4. Write a clear PR description explaining what changed and why.
 5. Submit the PR against `main`.
 
@@ -23,7 +23,7 @@ Join the [Quantum Native Discord](https://quantumnative.io/discord) to discuss i
 - Bug fixes with clear reproduction steps.
 - New player adapters (hosting options).
 - Improved documentation and examples.
-- Better move ordering, evaluation, or search techniques for the reference AI.
+- Better move ordering, evaluation or search in `PureSDKAdapter`, the bundled search bot. The reference bot is a pinned build and doesn't change.
 - Performance improvements with benchmarks showing the impact.
 
 ### What to avoid
@@ -35,23 +35,32 @@ Join the [Quantum Native Discord](https://quantumnative.io/discord) to discuss i
 ## Code Style
 
 - TypeScript strict mode.
-- No linter configured — keep style consistent with surrounding code.
+- No linter is configured. Keep the style consistent with surrounding code.
 - Prefer clear names over comments. Add comments only where the logic isn't self-evident.
 - No emojis in code or commit messages.
 
 ## Project Structure
 
+Most of the code is developed in the Quantum Chess monorepo and copied here by `scripts/sync-from-monorepo.sh`: `src/` (including the vendored engine code in `src/core/` and `src/quantum/`), `ai/`, `python/`, the JSON in `reference/`, and part of `research/`. A pull request against those folders is welcome. We apply the change in the monorepo, and the next sync brings it here.
+
 ```
 src/
-  core/           # Board, moves, rules, types (game logic)
-  quantum/        # Quantum simulation adapter (QuantumForge wrapper)
-  adapters/       # Player implementations (SDK AI, HTTP, WebSocket, etc.)
-  engine.ts       # Game engine (move execution, undo)
-  match-runner.ts # Game loop (turn order, time, win detection)
-  stack-explorer.ts # Do/undo search tree for AI lookahead
-  game-runner.ts  # High-level API (createGameRunner)
-  types.ts        # Public types (QCPlayer, QCMoveChoice, etc.)
-examples/         # Runnable example AIs
+  index.ts          # the "." entry: players, explorer, matches, environment, records, statistics
+  node.ts           # the "./node" entry: reference bot, parallel matches, bridge, test vectors
+  core/             # board, moves and rules (vendored)
+  quantum/          # the quantum engine and its adapter (vendored)
+  adapters/         # players: the search bot, random, HTTP, WebSocket, workers, xboard
+  research/         # the environment, encodings and statistics
+  match-runner.ts   # the game loop: turns, clocks, endings
+  stack-explorer.ts # the explorer: apply and undo for lookahead
+  game-runner.ts    # createGameRunner
+  types.ts          # public types (QCPlayer, QCMoveChoice and the rest)
+ai/                 # the reference bot's engine (aqaqaq)
+python/             # the Python client for the bridge
+reference/          # the rules' reference games and the specification's test vectors
+research/           # the scripts and data behind the specification's measurements
+examples/           # runnable examples
+test/               # the package's tests
 ```
 
 ## License

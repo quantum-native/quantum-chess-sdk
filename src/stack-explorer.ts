@@ -33,7 +33,9 @@ import { QCEngine } from "./engine";
 import { isLegalChoice } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import { viewWithPairs } from "./pairs";
+import { QCRefusalError } from "./refusal";
 import type {
+  QCChance,
   QCExplorer,
   QCExplorerEnding,
   QCExplorerResult,
@@ -45,6 +47,7 @@ import type {
   QCSample,
   QCLegalMoveSet
 } from "./types";
+import { legalMoveSet } from "./legal-moves";
 
 export type QuantumAdapterFactory = () => QuantumChessAdapter;
 
@@ -65,8 +68,6 @@ const PIECE_VALUES: Record<string, number> = {
 interface UndoEntry {
   cachedLegalMoves: QCLegalMoveSet | null;
 }
-
-const NO_MOVES: QCLegalMoveSet = Object.freeze({ standard: [], splits: [], merges: [], count: 0 }) as QCLegalMoveSet;
 
 /**
  * Exact chances of each result when the board is measured whole, as the
@@ -180,7 +181,7 @@ export class StackExplorer implements QCExplorer {
    * explorer never offers a split or merge that apply() would refuse.
    */
   private legalMoves(): QCLegalMoveSet {
-    if (this._ending) return NO_MOVES;
+    if (this._ending) return legalMoveSet([], [], []);
     if (!this._cachedLegalMoves) {
       this._cachedLegalMoves = this.engine.getView().legalMoves;
     }
@@ -353,6 +354,21 @@ export class StackExplorer implements QCExplorer {
     };
   }
 
+  /**
+   * The move's pass probability now, as QCEnv.chance gives it, or null when
+   * the move doesn't measure. Refused as QCEnv.chance is, with a thrown
+   * QCRefusalError: game_over once the game has ended here, illegal_move for
+   * a move that isn't legal under the ruleset. Nothing changes either way.
+   */
+  chance(choice: QCMoveChoice): QCChance | null {
+    if (this._ending) throw new QCRefusalError("game_over", "explorer.chance: the game is over here");
+    if (!isLegalChoice(choice, this.legalMoves()) || this.engine.rulesetRefusal(choice)) {
+      throw new QCRefusalError("illegal_move", `explorer.chance: ${JSON.stringify(choice)} is not a legal move`);
+    }
+    const pass = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
+    return pass === undefined ? null : { pass };
+  }
+
   undo(): boolean {
     const entry = this.undoStack.at(-1);
     if (!entry) return false;
@@ -466,6 +482,10 @@ export class LazyStackExplorer implements QCExplorer {
 
   apply(choice: QCMoveChoice, options?: { outcome?: QCForcedOutcome }): QCExplorerResult {
     return this.real().apply(choice, options);
+  }
+
+  chance(choice: QCMoveChoice): QCChance | null {
+    return this.real().chance(choice);
   }
 
   undo(): boolean {

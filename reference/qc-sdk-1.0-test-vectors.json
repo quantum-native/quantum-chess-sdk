@@ -9558,7 +9558,7 @@
   },
   {
    "name": "a game that ends by king capture",
-   "note": "The PGN paper's example game. The capture of the king is certain and still measures. Black moved and won, so the reward is 1. After the end the lists are empty and every step and chance is refused as game_over, also one that is illegal. Undo takes the ending back.",
+   "note": "The PGN paper's example game. The capture of the king is certain and still measures. Black moved and won, so the reward is 1. After the end the lists are empty and every step and chance is refused as game_over, also one that is illegal. Its record has the players' names, White and Black when none is given, passes record.check and reads back as the game played. Undo takes the ending back.",
    "lines": [
     {
      "send": {
@@ -9950,55 +9950,271 @@
      }
     },
     {
-     "send": {
-      "id": 20,
-      "op": "env.record",
-      "args": {
-       "env": 1,
-       "white": "Alice",
-       "black": "Bob"
-      }
+     "record": {
+      "env": 1,
+      "white": "Alice",
+      "black": "Bob"
      },
-     "expect": {
-      "id": 20,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "Alice"
+      ],
+      [
+       "Black",
+       "Bob"
+      ],
+      [
+       "Result",
+       "0-1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "b1^a3c3",
+        "action": 9426,
+        "outcome": null
+       },
+       {
+        "move": "e7-e5",
+        "action": 3364,
+        "outcome": null
+       },
+       {
+        "move": "f2-f3",
+        "action": 853,
+        "outcome": null
+       },
+       {
+        "move": "d8-h4",
+        "action": 3807,
+        "outcome": null
+       },
+       {
+        "move": "g2-g4",
+        "action": 926,
+        "outcome": null
+       },
+       {
+        "move": "h4-e1",
+        "action": 1988,
+        "outcome": "m1"
+       }
+      ],
+      "ending": null
      }
     },
     {
-     "send": {
-      "id": 21,
-      "op": "env.record",
-      "args": {
-       "env": 1
-      }
+     "record": {
+      "env": 1
      },
-     "expect": {
-      "id": 21,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "White"
+      ],
+      [
+       "Black",
+       "Black"
+      ],
+      [
+       "Result",
+       "0-1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "b1^a3c3",
+        "action": 9426,
+        "outcome": null
+       },
+       {
+        "move": "e7-e5",
+        "action": 3364,
+        "outcome": null
+       },
+       {
+        "move": "f2-f3",
+        "action": 853,
+        "outcome": null
+       },
+       {
+        "move": "d8-h4",
+        "action": 3807,
+        "outcome": null
+       },
+       {
+        "move": "g2-g4",
+        "action": 926,
+        "outcome": null
+       },
+       {
+        "move": "h4-e1",
+        "action": 1988,
+        "outcome": "m1"
+       }
+      ],
+      "ending": null
      }
     },
     {
-     "send": {
-      "id": 22,
-      "op": "env.record",
-      "args": {
-       "env": 1,
-       "white": null,
-       "black": null
-      }
+     "record": {
+      "env": 1,
+      "white": null,
+      "black": null
      },
-     "expect": {
-      "id": 22,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "White"
+      ],
+      [
+       "Black",
+       "Black"
+      ],
+      [
+       "Result",
+       "0-1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "b1^a3c3",
+        "action": 9426,
+        "outcome": null
+       },
+       {
+        "move": "e7-e5",
+        "action": 3364,
+        "outcome": null
+       },
+       {
+        "move": "f2-f3",
+        "action": 853,
+        "outcome": null
+       },
+       {
+        "move": "d8-h4",
+        "action": 3807,
+        "outcome": null
+       },
+       {
+        "move": "g2-g4",
+        "action": 926,
+        "outcome": null
+       },
+       {
+        "move": "h4-e1",
+        "action": 1988,
+        "outcome": "m1"
+       }
+      ],
+      "ending": null
      }
     },
     {
@@ -10677,7 +10893,7 @@
   },
   {
    "name": "an ending by measurement that measures two squares",
-   "note": "The fifty-move counter reaches 100 with a knight on a3 and c3. The ending measures both squares in the order a1 to h8, and the outcomes are the engine's to draw, so they are left open. Both kings stand whatever it finds: a draw. Afterwards no square is in superposition, and the position string doesn't carry the ending's outcomes. Undo takes back the move and the ending with it.",
+   "note": "The fifty-move counter reaches 100 with a knight on a3 and c3. The ending measures both squares in the order a1 to h8; the step gives the outcomes, the knight found on a3 and not on c3. Both kings stand whatever it finds: a draw. Afterwards no square is in superposition, and the position string doesn't carry the ending's outcomes. Undo takes back the move and the ending with it.",
    "lines": [
     {
      "send": {
@@ -10756,7 +10972,17 @@
       "op": "env.step",
       "args": {
        "env": 1,
-       "move": "e8-e7"
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 1
+        },
+        {
+         "square": 18,
+         "outcome": 0
+        }
+       ]
       }
      },
      "expect": {
@@ -10775,11 +11001,11 @@
        "endingMeasurement": [
         {
          "square": 16,
-         "outcome": "<any>"
+         "outcome": 1
         },
         {
          "square": 18,
-         "outcome": "<any>"
+         "outcome": 0
         }
        ]
       }
@@ -14874,7 +15100,7 @@
   },
   {
    "name": "a start that is already over",
-   "note": "An environment whose start is already over by the rules is done at ply 0: with the reason measurement when one side has no king label, annihilation when neither has, no_legal_move when the side to move can't move, and fifty_move when the FEN's halfmove clock is 100. Every reading operation answers, the legal list is empty, step and chance are refused as game_over and there is nothing to undo.",
+   "note": "An environment whose start is already over by the rules is done at ply 0: with the reason measurement when one side has no king label, annihilation when neither has, no_legal_move when the side to move can't move, and fifty_move when the FEN's halfmove clock is 100. Every reading operation answers, the legal list is empty, step and chance are refused as game_over and there is nothing to undo. The record of a game over at its start has no moves and the start's result.",
    "lines": [
     {
      "send": {
@@ -14962,19 +15188,68 @@
      }
     },
     {
-     "send": {
-      "id": 6,
-      "op": "env.record",
-      "args": {
-       "env": 1
-      }
+     "record": {
+      "env": 1
      },
-     "expect": {
-      "id": 6,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "White"
+      ],
+      [
+       "Black",
+       "Black"
+      ],
+      [
+       "Result",
+       "1-0"
+      ],
+      [
+       "SetUp",
+       "1"
+      ],
+      [
+       "FEN",
+       "4q3/8/8/8/8/8/8/4K3 b - - 0 1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen 4q3/8/8/8/8/8/8/4K3 b - - 0 1",
+      "ruleset": "split merge",
+      "moves": [],
+      "ending": null
      }
     },
     {
@@ -15543,7 +15818,7 @@
   },
   {
    "name": "reading a finished game",
-   "note": "Every operation that reads the game still answers once it is over. After the PGN paper's example game the half knights still make their pair, the legal list is empty and a clone is a finished game that can't be taken back. env.observe answers after a king capture and after a fifty-move ending, with plane 13 showing the side that would have moved next.",
+   "note": "Every operation that reads the game still answers once it is over. After the PGN paper's example game the half knights still make their pair, the legal list is empty and a clone is a finished game that can't be taken back. env.observe answers after a king capture and after a fifty-move ending, with plane 13 showing the side that would have moved next. A record is valid whatever ended the game: a game cut off at the ply limit has the result *.",
    "lines": [
     {
      "send": {
@@ -15782,21 +16057,93 @@
      }
     },
     {
-     "send": {
-      "id": 11,
-      "op": "env.record",
-      "args": {
-       "env": 1,
-       "white": "Alice",
-       "black": "Bob"
-      }
+     "record": {
+      "env": 1,
+      "white": "Alice",
+      "black": "Bob"
      },
-     "expect": {
-      "id": 11,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "Alice"
+      ],
+      [
+       "Black",
+       "Bob"
+      ],
+      [
+       "Result",
+       "0-1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "b1^a3c3",
+        "action": 9426,
+        "outcome": null
+       },
+       {
+        "move": "e7-e5",
+        "action": 3364,
+        "outcome": null
+       },
+       {
+        "move": "f2-f3",
+        "action": 853,
+        "outcome": null
+       },
+       {
+        "move": "d8-h4",
+        "action": 3807,
+        "outcome": null
+       },
+       {
+        "move": "g2-g4",
+        "action": 926,
+        "outcome": null
+       },
+       {
+        "move": "h4-e1",
+        "action": 1988,
+        "outcome": "m1"
+       }
+      ],
+      "ending": null
      }
     },
     {
@@ -16175,19 +16522,74 @@
      }
     },
     {
-     "send": {
-      "id": 32,
-      "op": "env.record",
-      "args": {
-       "env": 4
-      }
+     "record": {
+      "env": 4
      },
-     "expect": {
-      "id": 32,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "White"
+      ],
+      [
+       "Black",
+       "Black"
+      ],
+      [
+       "Result",
+       "1/2-1/2"
+      ],
+      [
+       "SetUp",
+       "1"
+      ],
+      [
+       "FEN",
+       "4k3/8/8/8/8/8/8/4K3 w - - 99 80"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen 4k3/8/8/8/8/8/8/4K3 w - - 99 80",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "e1-e2",
+        "action": 268,
+        "outcome": null
+       }
+      ],
+      "ending": null
      }
     },
     {
@@ -16302,19 +16704,66 @@
      }
     },
     {
-     "send": {
-      "id": 39,
-      "op": "env.record",
-      "args": {
-       "env": 5
-      }
+     "record": {
+      "env": 5
      },
-     "expect": {
-      "id": 39,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "White"
+      ],
+      [
+       "Black",
+       "Black"
+      ],
+      [
+       "Result",
+       "*"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "e2-e4",
+        "action": 796,
+        "outcome": null
+       }
+      ],
+      "ending": null
      }
     }
    ]
@@ -17557,22 +18006,69 @@
      }
     },
     {
-     "send": {
-      "id": 11,
-      "op": "env.record",
-      "args": {
-       "env": 1,
-       "white": "Alice",
-       "black": "Bob",
-       "move": "zz"
-      }
+     "record": {
+      "env": 1,
+      "white": "Alice",
+      "black": "Bob",
+      "move": "zz"
      },
-     "expect": {
-      "id": 11,
-      "ok": true,
-      "result": {
-       "pgn": "<any>"
-      }
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "Alice"
+      ],
+      [
+       "Black",
+       "Bob"
+      ],
+      [
+       "Result",
+       "*"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "e2-e4",
+        "action": 796,
+        "outcome": null
+       }
+      ],
+      "ending": null
      }
     },
     {
@@ -18327,6 +18823,1535 @@
        "result": null,
        "reason": null,
        "position": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 moves b1^a3c3"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a decisive ending by measurement, its outcome given",
+   "note": "The rules paper's game in which repetition measures a split king. The rook took half the white king on d3, so half the king is on f3, and black's last move repeats the position a third time. The ending measures f3. With the outcome 0 the white king is gone and black, who moved, wins: the reward is 1. With the outcome 1 both kings stand: a draw. The record of the win carries the ending's outcome in QCEnding, and reading it back gives the moves, their outcomes and the ending.",
+   "lines": [
+    {
+     "send": {
+      "id": 1,
+      "op": "env.new",
+      "args": {
+       "start": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1"
+      }
+     },
+     "expect": {
+      "id": 1,
+      "ok": true,
+      "result": {
+       "env": 1
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 2,
+      "op": "env.pairs",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 2,
+      "ok": true,
+      "result": {
+       "pairs": []
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 3,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "d8-e8",
+       "ending": [
+        {
+         "square": 21,
+         "outcome": 0
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 3,
+      "ok": true,
+      "result": {
+       "move": "d8-e8",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": true,
+       "truncated": false,
+       "result": "black_win",
+       "reason": "repetition",
+       "reward": 1,
+       "endingMeasurement": [
+        {
+         "square": 21,
+         "outcome": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 4,
+      "op": "env.state",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 4,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 1,
+       "sideToMove": "white",
+       "done": true,
+       "result": "black_win",
+       "reason": "repetition",
+       "position": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1 d8-e8"
+      }
+     }
+    },
+    {
+     "record": {
+      "env": 1
+     },
+     "tags": [
+      [
+       "Event",
+       "Quantum Chess Game"
+      ],
+      [
+       "Site",
+       "quantumchess.net"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "White"
+      ],
+      [
+       "Black",
+       "Black"
+      ],
+      [
+       "Result",
+       "0-1"
+      ],
+      [
+       "SetUp",
+       "1"
+      ],
+      [
+       "FEN",
+       "4k3/8/8/8/8/r7/4K3/7N w - - 0 1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ],
+      [
+       "QCEnding",
+       "f3:0"
+      ]
+     ],
+     "read": {
+      "start": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "e2^d3f3",
+        "action": 54677,
+        "outcome": null
+       },
+       {
+        "move": "a3-d3",
+        "action": 1043,
+        "outcome": "m1"
+       },
+       {
+        "move": "h1-g3",
+        "action": 470,
+        "outcome": null
+       },
+       {
+        "move": "e8-d8",
+        "action": 3899,
+        "outcome": null
+       },
+       {
+        "move": "g3-h1",
+        "action": 1415,
+        "outcome": null
+       },
+       {
+        "move": "d8-e8",
+        "action": 3836,
+        "outcome": null
+       },
+       {
+        "move": "h1-g3",
+        "action": 470,
+        "outcome": null
+       },
+       {
+        "move": "e8-d8",
+        "action": 3899,
+        "outcome": null
+       },
+       {
+        "move": "g3-h1",
+        "action": 1415,
+        "outcome": null
+       },
+       {
+        "move": "d8-e8",
+        "action": 3836,
+        "outcome": null
+       }
+      ],
+      "ending": [
+       {
+        "square": 21,
+        "outcome": 0
+       }
+      ]
+     }
+    },
+    {
+     "send": {
+      "id": 5,
+      "op": "env.undo",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 5,
+      "ok": true,
+      "result": {
+       "undone": true
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 6,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "d8-e8",
+       "ending": [
+        {
+         "square": 21,
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 6,
+      "ok": true,
+      "result": {
+       "move": "d8-e8",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": true,
+       "truncated": false,
+       "result": "draw",
+       "reason": "repetition",
+       "reward": 0,
+       "endingMeasurement": [
+        {
+         "square": 21,
+         "outcome": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 7,
+      "op": "env.state",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 7,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 1,
+       "sideToMove": "white",
+       "done": true,
+       "result": "draw",
+       "reason": "repetition",
+       "position": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1 d8-e8"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ending outcomes a step refuses",
+   "note": "A step's ending is a list of every square the ending measures, in the order a1 to h8, each with an outcome that can happen. With a knight split across a3 and c3 the two squares hold one knight: finding both full or both empty can't happen (impossible_outcome), and so can't a list that leaves a square out, adds one, is empty or has the squares out of order. An ending given to a step that doesn't end the game by measurement is refused as no_measurement: the split itself, a king capture, and a step that would end the game with nothing in superposition is still an ending by measurement, of no squares. An ending that isn't a list of squares and outcomes 0 or 1 is a bad request. A refused step plays nothing.",
+   "lines": [
+    {
+     "send": {
+      "id": 1,
+      "op": "env.new",
+      "args": {
+       "start": "4k3/8/8/8/8/8/8/1N2K3 w - - 98 80"
+      }
+     },
+     "expect": {
+      "id": 1,
+      "ok": true,
+      "result": {
+       "env": 1
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 2,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "b1^a3c3",
+       "ending": []
+      }
+     },
+     "expect": {
+      "id": 2,
+      "ok": false,
+      "error": {
+       "code": "no_measurement",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 3,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "b1^a3c3"
+      }
+     },
+     "expect": {
+      "id": 3,
+      "ok": true,
+      "result": {
+       "move": "b1^a3c3",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 4,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 1
+        },
+        {
+         "square": 18,
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 4,
+      "ok": false,
+      "error": {
+       "code": "impossible_outcome",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 5,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 0
+        },
+        {
+         "square": 18,
+         "outcome": 0
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 5,
+      "ok": false,
+      "error": {
+       "code": "impossible_outcome",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 6,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 6,
+      "ok": false,
+      "error": {
+       "code": "impossible_outcome",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 7,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 1
+        },
+        {
+         "square": 18,
+         "outcome": 0
+        },
+        {
+         "square": 20,
+         "outcome": 0
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 7,
+      "ok": false,
+      "error": {
+       "code": "impossible_outcome",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 8,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": []
+      }
+     },
+     "expect": {
+      "id": 8,
+      "ok": false,
+      "error": {
+       "code": "impossible_outcome",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 9,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 18,
+         "outcome": 0
+        },
+        {
+         "square": 16,
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 9,
+      "ok": false,
+      "error": {
+       "code": "impossible_outcome",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 10,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 2
+        },
+        {
+         "square": 18,
+         "outcome": 0
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 10,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 11,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 64,
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 11,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 12,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": {
+        "square": 16,
+        "outcome": 1
+       }
+      }
+     },
+     "expect": {
+      "id": 12,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 13,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": "a3",
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 13,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 14,
+      "op": "env.state",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 14,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 1,
+       "sideToMove": "black",
+       "done": false,
+       "result": null,
+       "reason": null,
+       "position": "position fen 4k3/8/8/8/8/8/8/1N2K3 w - - 98 80 moves b1^a3c3"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 15,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-e7",
+       "ending": [
+        {
+         "square": 16,
+         "outcome": 0
+        },
+        {
+         "square": 18,
+         "outcome": 1
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 15,
+      "ok": true,
+      "result": {
+       "move": "e8-e7",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": true,
+       "truncated": false,
+       "result": "draw",
+       "reason": "fifty_move",
+       "reward": 0,
+       "endingMeasurement": [
+        {
+         "square": 16,
+         "outcome": 0
+        },
+        {
+         "square": 18,
+         "outcome": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 16,
+      "op": "env.new",
+      "args": {
+       "start": "4k3/8/8/8/8/8/8/4Q1K1 w - - 0 1"
+      }
+     },
+     "expect": {
+      "id": 16,
+      "ok": true,
+      "result": {
+       "env": 2
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 17,
+      "op": "env.step",
+      "args": {
+       "env": 2,
+       "move": "e1-e8",
+       "ending": []
+      }
+     },
+     "expect": {
+      "id": 17,
+      "ok": false,
+      "error": {
+       "code": "no_measurement",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 18,
+      "op": "env.state",
+      "args": {
+       "env": 2
+      }
+     },
+     "expect": {
+      "id": 18,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 0,
+       "sideToMove": "white",
+       "done": false,
+       "result": null,
+       "reason": null,
+       "position": "position fen 4k3/8/8/8/8/8/8/4Q1K1 w - - 0 1"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 19,
+      "op": "env.new",
+      "args": {
+       "start": "4k3/8/8/8/8/8/8/4K3 w - - 99 80"
+      }
+     },
+     "expect": {
+      "id": 19,
+      "ok": true,
+      "result": {
+       "env": 3
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 20,
+      "op": "env.step",
+      "args": {
+       "env": 3,
+       "move": "e1-e2",
+       "ending": []
+      }
+     },
+     "expect": {
+      "id": 20,
+      "ok": true,
+      "result": {
+       "move": "e1-e2",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": true,
+       "truncated": false,
+       "result": "draw",
+       "reason": "fifty_move",
+       "reward": 0,
+       "endingMeasurement": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "record.read and a record played to its end",
+   "note": "record.read gives a record's start, ruleset, moves and ending in the forms env.new and env.step take. Each move comes without its outcome mark and with its action index and its outcome, null for a move that doesn't measure. The record here is the split king's repetition, written by hand with a capture's x. Stepping its moves with their outcomes, the last with the ending, ends the game as the record says. A record that isn't valid is refused as bad_start: one whose result disagrees with its moves, and one that isn't PGN.",
+   "lines": [
+    {
+     "send": {
+      "id": 1,
+      "op": "record.read",
+      "args": {
+       "pgn": "[Event \"Repetition\"]\n[Site \"-\"]\n[Date \"????.??.??\"]\n[Round \"-\"]\n[White \"W\"]\n[Black \"B\"]\n[Result \"0-1\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/r7/4K3/7N w - - 0 1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCEnding \"f3:0\"]\n\n1. e2^d3f3 a3xd3.m1 2. h1-g3 e8-d8 3. g3-h1 d8-e8 4. h1-g3 e8-d8 5. g3-h1 d8-e8 0-1\n"
+      }
+     },
+     "expect": {
+      "id": 1,
+      "ok": true,
+      "result": {
+       "start": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1",
+       "ruleset": "split merge",
+       "moves": [
+        {
+         "move": "e2^d3f3",
+         "action": 54677,
+         "outcome": null
+        },
+        {
+         "move": "a3-d3",
+         "action": 1043,
+         "outcome": "m1"
+        },
+        {
+         "move": "h1-g3",
+         "action": 470,
+         "outcome": null
+        },
+        {
+         "move": "e8-d8",
+         "action": 3899,
+         "outcome": null
+        },
+        {
+         "move": "g3-h1",
+         "action": 1415,
+         "outcome": null
+        },
+        {
+         "move": "d8-e8",
+         "action": 3836,
+         "outcome": null
+        },
+        {
+         "move": "h1-g3",
+         "action": 470,
+         "outcome": null
+        },
+        {
+         "move": "e8-d8",
+         "action": 3899,
+         "outcome": null
+        },
+        {
+         "move": "g3-h1",
+         "action": 1415,
+         "outcome": null
+        },
+        {
+         "move": "d8-e8",
+         "action": 3836,
+         "outcome": null
+        }
+       ],
+       "ending": [
+        {
+         "square": 21,
+         "outcome": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 2,
+      "op": "env.new",
+      "args": {
+       "start": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1",
+       "ruleset": "split merge"
+      }
+     },
+     "expect": {
+      "id": 2,
+      "ok": true,
+      "result": {
+       "env": 1
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 3,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e2^d3f3"
+      }
+     },
+     "expect": {
+      "id": 3,
+      "ok": true,
+      "result": {
+       "move": "e2^d3f3",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 4,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "a3-d3",
+       "outcome": "m1"
+      }
+     },
+     "expect": {
+      "id": 4,
+      "ok": true,
+      "result": {
+       "move": "a3-d3.m1",
+       "wasMeasurement": true,
+       "measurementPassed": true,
+       "measurementPassProbability": 1,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 5,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "h1-g3"
+      }
+     },
+     "expect": {
+      "id": 5,
+      "ok": true,
+      "result": {
+       "move": "h1-g3",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 6,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-d8"
+      }
+     },
+     "expect": {
+      "id": 6,
+      "ok": true,
+      "result": {
+       "move": "e8-d8",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 7,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "g3-h1"
+      }
+     },
+     "expect": {
+      "id": 7,
+      "ok": true,
+      "result": {
+       "move": "g3-h1",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 8,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "d8-e8"
+      }
+     },
+     "expect": {
+      "id": 8,
+      "ok": true,
+      "result": {
+       "move": "d8-e8",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 9,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "h1-g3"
+      }
+     },
+     "expect": {
+      "id": 9,
+      "ok": true,
+      "result": {
+       "move": "h1-g3",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 10,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "e8-d8"
+      }
+     },
+     "expect": {
+      "id": 10,
+      "ok": true,
+      "result": {
+       "move": "e8-d8",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 11,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "g3-h1"
+      }
+     },
+     "expect": {
+      "id": 11,
+      "ok": true,
+      "result": {
+       "move": "g3-h1",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 12,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "d8-e8",
+       "ending": [
+        {
+         "square": 21,
+         "outcome": 0
+        }
+       ]
+      }
+     },
+     "expect": {
+      "id": 12,
+      "ok": true,
+      "result": {
+       "move": "d8-e8",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": true,
+       "truncated": false,
+       "result": "black_win",
+       "reason": "repetition",
+       "reward": 1,
+       "endingMeasurement": [
+        {
+         "square": 21,
+         "outcome": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 13,
+      "op": "env.state",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 13,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 10,
+       "sideToMove": "white",
+       "done": true,
+       "result": "black_win",
+       "reason": "repetition",
+       "position": "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1 d8-e8"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 14,
+      "op": "record.read",
+      "args": {
+       "pgn": "[Event \"Repetition\"]\n[Site \"-\"]\n[Date \"????.??.??\"]\n[Round \"-\"]\n[White \"W\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/r7/4K3/7N w - - 0 1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCEnding \"f3:0\"]\n\n1. e2^d3f3 a3xd3.m1 2. h1-g3 e8-d8 3. g3-h1 d8-e8 4. h1-g3 e8-d8 5. g3-h1 d8-e8 1-0\n"
+      }
+     },
+     "expect": {
+      "id": 14,
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 15,
+      "op": "record.read",
+      "args": {
+       "pgn": "this is not a record"
+      }
+     },
+     "expect": {
+      "id": 15,
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 16,
+      "op": "record.read",
+      "args": {}
+     },
+     "expect": {
+      "id": 16,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "bot.move",
+   "note": "The reference bot's move in an environment's game, at a depth and a seed. The environment keeps a bot for each side, depth and seed from the first request that asks for it, and asks it again on later requests, so the first requests here get the moves of bots that start at their positions, and a request sent again with nothing played since gets the move it got. The move is written as a step writes it, without an outcome mark, with its action index. The environment doesn't change. A depth outside 1 to 20 or a seed below 1 is a bad request, and a game that is over is refused as game_over.",
+   "lines": [
+    {
+     "send": {
+      "id": 1,
+      "op": "env.new",
+      "args": {}
+     },
+     "expect": {
+      "id": 1,
+      "ok": true,
+      "result": {
+       "env": 1
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 2,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 1
+      }
+     },
+     "expect": {
+      "id": 2,
+      "ok": true,
+      "result": {
+       "move": "e2-e4",
+       "action": 796
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 3,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 2,
+       "seed": 1
+      }
+     },
+     "expect": {
+      "id": 3,
+      "ok": true,
+      "result": {
+       "move": "e2-e4",
+       "action": 796
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 4,
+      "op": "env.state",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 4,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 0,
+       "sideToMove": "white",
+       "done": false,
+       "result": null,
+       "reason": null,
+       "position": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 5,
+      "op": "env.step",
+      "args": {
+       "env": 1,
+       "move": "b1^a3c3"
+      }
+     },
+     "expect": {
+      "id": 5,
+      "ok": true,
+      "result": {
+       "move": "b1^a3c3",
+       "wasMeasurement": false,
+       "measurementPassed": null,
+       "measurementPassProbability": null,
+       "terminated": false,
+       "truncated": false,
+       "result": null,
+       "reason": null,
+       "reward": 0,
+       "endingMeasurement": null
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 6,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 2,
+       "seed": 3
+      }
+     },
+     "expect": {
+      "id": 6,
+      "ok": true,
+      "result": {
+       "move": "e7-e5",
+       "action": 3364
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 7,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 0
+      }
+     },
+     "expect": {
+      "id": 7,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 8,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 21
+      }
+     },
+     "expect": {
+      "id": 8,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 9,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 2,
+       "seed": 0
+      }
+     },
+     "expect": {
+      "id": 9,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 10,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 1.5
+      }
+     },
+     "expect": {
+      "id": 10,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 11,
+      "op": "bot.move",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 11,
+      "ok": false,
+      "error": {
+       "code": "bad_request",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 12,
+      "op": "bot.move",
+      "args": {
+       "env": 9,
+       "depth": 1
+      }
+     },
+     "expect": {
+      "id": 12,
+      "ok": false,
+      "error": {
+       "code": "unknown_env",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 13,
+      "op": "env.new",
+      "args": {
+       "start": "4k3/8/8/8/8/8/8/4K3 w - - 100 80"
+      }
+     },
+     "expect": {
+      "id": 13,
+      "ok": true,
+      "result": {
+       "env": 2
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 14,
+      "op": "bot.move",
+      "args": {
+       "env": 2,
+       "depth": 1
+      }
+     },
+     "expect": {
+      "id": 14,
+      "ok": false,
+      "error": {
+       "code": "game_over",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 15,
+      "op": "env.state",
+      "args": {
+       "env": 1
+      }
+     },
+     "expect": {
+      "id": 15,
+      "ok": true,
+      "result": {
+       "pliesPlayed": 1,
+       "sideToMove": "black",
+       "done": false,
+       "result": null,
+       "reason": null,
+       "position": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 moves b1^a3c3"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 16,
+      "op": "bot.move",
+      "args": {
+       "env": 1,
+       "depth": 2,
+       "seed": 3
+      }
+     },
+     "expect": {
+      "id": 16,
+      "ok": true,
+      "result": {
+       "move": "e7-e5",
+       "action": 3364
       }
      }
     }
