@@ -5090,7 +5090,7 @@
   },
   {
    "name": "the specification's session",
-   "note": "The transcript in Sec. 10 of the specification, line for line, with the env.state and env.pairs its text describes.",
+   "note": "The transcript in Sec. 8 of the specification, line for line, with the env.state and env.pairs its text describes.",
    "lines": [
     {
      "send": {
