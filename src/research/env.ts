@@ -32,14 +32,13 @@ import {
 } from "../quantum";
 
 import { QCEngine, ReplayRefusedError } from "../engine";
-import { createLazyStackExplorer } from "../stack-explorer";
 import { exactPassProbability } from "../outcome-odds";
 import { isLegalChoice, moveStringToChoice } from "../move-choice";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "../record";
 import { recordProblem } from "../record-check";
 import { QCRefusalError, isRecordedEndingRefusal } from "../refusal";
 import { rulesForRuleset } from "../rules-presets";
-import type { QCChance, QCEngineView, QCExplorer, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
+import type { QCChance, QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
 import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./encoding";
 import { legalMoveSet } from "../legal-moves";
 
@@ -133,9 +132,6 @@ function toPosition(start: string | QChessPosition | undefined): QChessPosition 
   return parsed;
 }
 
-/** Each environment's explorer maker, kept off the class so it isn't part of QCEnv's surface. */
-const explorers = new WeakMap<QCEnv, () => QCExplorer>();
-
 export class QCEnv {
   private readonly ruleset: string;
   private readonly rules: RulesConfig;
@@ -170,10 +166,6 @@ export class QCEnv {
   }
 
   constructor(options: QCEnvOptions & { quantumFactory: () => QuantumChessAdapter }) {
-    explorers.set(this, () => {
-      this.assertLive();
-      return createLazyStackExplorer(this.engine, this.rules, this.quantumFactory);
-    });
     this.ruleset = options.ruleset ?? "split merge";
     const rules = rulesForRuleset(this.ruleset);
     if (!rules) throw new Error(`QCEnv: "${this.ruleset}" is not a ruleset`);
@@ -530,15 +522,6 @@ interface Built {
  * QCEnv.fromRecord on a given simulation: what the bridge's record.read
  * runs. The check uses one simulation and the environment another.
  */
-/**
- * An explorer at the environment's position now, on its own simulation, as a
- * match hands one to a player; the caller disposes it. For the bridge's
- * bot.move; the package's entries don't export it.
- */
-export function envExplorer(env: QCEnv): QCExplorer {
-  return explorers.get(env)!();
-}
-
 export function readRecord(pgn: string, options: Pick<QCEnvOptions, "maxPly"> & { quantumFactory: () => QuantumChessAdapter }): QCRecord {
   const checking = options.quantumFactory();
   let problem: string | null;

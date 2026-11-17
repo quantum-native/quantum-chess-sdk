@@ -105,7 +105,7 @@ async function main() {
   const cases = [vectors.actions, vectors.notActions, vectors.notEncodable, vectors.positions, vectors.bridge, vectors.statistics]
     .reduce((n, section) => n + (section?.length ?? 0), 0);
   console.log(`SDK ${vectors.sdkVersion} test vectors (${cases})`);
-  const mismatches = await checkTestVectors(vectors, newQuantum);
+  const mismatches = checkTestVectors(vectors, newQuantum);
   for (const m of mismatches.slice(0, 20)) {
     console.log(`  ${m.section}[${m.index}] ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
   }

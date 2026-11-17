@@ -121,10 +121,6 @@ undone move no longer leaves the quantum state wider.
 - `QCEnv.fromRecord(pgn)` and the bridge's `record.read` read a record into
   its start, its moves with their action indices and outcomes, and its
   ending. The specification now says what `env.record` writes.
-- The bridge's `bot.move`, and Python's `Env.bot_move`, give the reference
-  bot's move in an environment's game. An environment keeps one bot per
-  side, depth and seed, so a game played this way gets the moves the bot
-  plays in a match.
 - `explorer.chance(choice)` gives a move's measurement odds before it is
   played, as the environment's `chance` does.
 - `eloFromMatches(matches, player)` rates a player from played matches:
@@ -193,8 +189,6 @@ undone move no longer leaves the quantum state wider.
   `QCMatchRunner` (call `playMatch`), the human, HTTP, WebSocket, worker and
   xboard player classes (build an AI with `loadCustomAI`), the king guard's
   helpers, the ruleset tag helpers and `StackExplorer`'s classes.
-- `BridgeSession.reply` and `checkTestVectors` return a promise. A session
-  answers one request at a time, in the order they came.
 - The bridge refuses a move string that carries an outcome mark, `.m1` or
   `.m0`, with `bad_move`: give a step's outcome as `outcome`. A step's reply
   still writes the mark on `move`. `hello` no longer repeats the versions in

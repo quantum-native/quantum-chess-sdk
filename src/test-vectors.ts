@@ -196,12 +196,12 @@ const RATING_COMPARE: CompareOptions = { close: (e, a) => Math.abs(e - a) <= RAT
 type Reply = { ok: boolean; result?: unknown; error?: { code: string } };
 
 /** A reply as it reads after its trip through JSON. */
-async function send(session: BridgeSession, request: unknown): Promise<Reply> {
+function send(session: BridgeSession, request: unknown): Reply {
   const line = typeof request === "string" ? request : JSON.stringify(request);
-  return JSON.parse(JSON.stringify(await session.reply(line)));
+  return JSON.parse(JSON.stringify(session.reply(line)));
 }
 
-function call(session: BridgeSession, op: string, args: Record<string, unknown>): Promise<Reply> {
+function call(session: BridgeSession, op: string, args: Record<string, unknown>): Reply {
   return send(session, { id: 0, op, args });
 }
 
@@ -217,16 +217,16 @@ export function recordTags(pgn: string): [string, string][] {
 }
 
 /** A record line's first difference, or null. */
-async function checkRecordLine(session: BridgeSession, line: BridgeRecordLine, field: string): Promise<Difference | null> {
-  const written = await call(session, "env.record", line.record);
+function checkRecordLine(session: BridgeSession, line: BridgeRecordLine, field: string): Difference | null {
+  const written = call(session, "env.record", line.record);
   if (!written.ok) return { field: `${field}.record`, expected: "a record", actual: written.error };
   const pgn = (written.result as { pgn: string }).pgn;
   const tags = difference(line.tags, recordTags(pgn), BRIDGE_COMPARE, `${field}.tags`);
   if (tags) return tags;
-  const checked = await call(session, "record.check", { pgn });
+  const checked = call(session, "record.check", { pgn });
   const d = difference({ ok: true, error: null }, checked.ok ? checked.result : checked.error, BRIDGE_COMPARE, `${field}.check`);
   if (d) return d;
-  const read = await call(session, "record.read", { pgn });
+  const read = call(session, "record.read", { pgn });
   if (!read.ok) return { field: `${field}.read`, expected: line.read, actual: read.error };
   return difference(line.read, read.result, BRIDGE_COMPARE, `${field}.read`);
 }
@@ -250,10 +250,10 @@ const STATISTICS: Record<string, (...args: never[]) => unknown> = {
  * each with the first value that differs in it. An empty list means the build
  * conforms.
  */
-export async function checkTestVectors(
+export function checkTestVectors(
   file: TestVectorsFile,
   newQuantum: () => QuantumChessQuantumAdapterWasm,
-): Promise<TestVectorMismatch[]> {
+): TestVectorMismatch[] {
   const out: TestVectorMismatch[] = [];
   if (file.format !== TEST_VECTORS_FORMAT) {
     return [{ section: "file", index: -1, field: "format", expected: TEST_VECTORS_FORMAT, actual: file.format }];
@@ -284,7 +284,7 @@ export async function checkTestVectors(
   const session = new BridgeSession(newQuantum);
 
   for (const [i, v] of (file.actions ?? []).entries()) {
-    const encoded = result(await call(session, "action.encode", { move: v.move }), "action.encode");
+    const encoded = result(call(session, "action.encode", { move: v.move }), "action.encode");
     if (!("result" in encoded)) {
       miss("actions", i, v, encoded);
       continue;
@@ -295,7 +295,7 @@ export async function checkTestVectors(
       continue;
     }
     if (v.encodeOnly) continue;
-    const decoded = result(await call(session, "action.decode", { action: v.action }), "action.decode");
+    const decoded = result(call(session, "action.decode", { action: v.action }), "action.decode");
     if (!("result" in decoded)) {
       miss("actions", i, v, decoded);
       continue;
@@ -305,17 +305,17 @@ export async function checkTestVectors(
   }
 
   for (const [i, v] of (file.notActions ?? []).entries()) {
-    const d = refused(await call(session, "action.decode", { action: v.action }), "action.decode", "bad_move");
+    const d = refused(call(session, "action.decode", { action: v.action }), "action.decode", "bad_move");
     if (d) miss("notActions", i, v, d);
   }
 
   for (const [i, v] of (file.notEncodable ?? []).entries()) {
-    const d = refused(await call(session, "action.encode", { move: v.move }), "action.encode", "bad_move");
+    const d = refused(call(session, "action.encode", { move: v.move }), "action.encode", "bad_move");
     if (d) miss("notEncodable", i, v, d);
   }
 
   for (const [i, v] of (file.positions ?? []).entries()) {
-    const d = await checkPosition(session, v, result);
+    const d = checkPosition(session, v, result);
     if (d) miss("positions", i, v, d);
   }
 
@@ -323,7 +323,7 @@ export async function checkTestVectors(
     const own = new BridgeSession(newQuantum);
     for (const [n, line] of v.lines.entries()) {
       if ("record" in line) {
-        const d = await checkRecordLine(own, line, `lines[${n}]`);
+        const d = checkRecordLine(own, line, `lines[${n}]`);
         if (d) {
           miss("bridge", i, v, d);
           break;
@@ -332,7 +332,7 @@ export async function checkTestVectors(
       }
       // The bridge skips a blank line, so the reply to one is no reply.
       const blank = typeof line.send === "string" && line.send.trim() === "";
-      const d = difference(line.expect, blank ? null : await send(own, line.send), BRIDGE_COMPARE, `lines[${n}]`);
+      const d = difference(line.expect, blank ? null : send(own, line.send), BRIDGE_COMPARE, `lines[${n}]`);
       if (d) {
         miss("bridge", i, v, d);
         break;
@@ -350,26 +350,26 @@ export async function checkTestVectors(
   return out;
 }
 
-async function checkPosition(
+function checkPosition(
   session: BridgeSession,
   v: PositionVector,
   result: (reply: Reply, field: string) => { result: unknown } | Difference,
-): Promise<Difference | null> {
+): Difference | null {
   const made = result(
-    await call(session, "env.new", { ...(v.start !== undefined ? { start: v.start } : {}), ...(v.ruleset !== undefined ? { ruleset: v.ruleset } : {}) }),
+    call(session, "env.new", { ...(v.start !== undefined ? { start: v.start } : {}), ...(v.ruleset !== undefined ? { ruleset: v.ruleset } : {}) }),
     "env.new",
   );
   if (!("result" in made)) return made;
   const env = (made.result as { env: number }).env;
   try {
     if (v.state !== undefined) {
-      const r = result(await call(session, "env.state", { env }), "state");
+      const r = result(call(session, "env.state", { env }), "state");
       if (!("result" in r)) return r;
       const d = difference(v.state, r.result, BRIDGE_COMPARE, "state");
       if (d) return d;
     }
     if (v.planes !== undefined) {
-      const r = result(await call(session, "env.observe", { env }), "planes");
+      const r = result(call(session, "env.observe", { env }), "planes");
       if (!("result" in r)) return r;
       const bytes = Buffer.from((r.result as { planes: string }).planes, "base64");
       if (bytes.length !== 4 * OBSERVATION_SIZE) return { field: "planes", expected: `${4 * OBSERVATION_SIZE} bytes`, actual: `${bytes.length} bytes` };
@@ -389,7 +389,7 @@ async function checkPosition(
       }
     }
     if (v.legal !== undefined || v.legalIncludes !== undefined || v.legalExcludes !== undefined) {
-      const r = result(await call(session, "env.legal", { env }), "legal");
+      const r = result(call(session, "env.legal", { env }), "legal");
       if (!("result" in r)) return r;
       const actions = (r.result as { actions: number[] }).actions;
       if (v.legal !== undefined) {
@@ -401,14 +401,14 @@ async function checkPosition(
       for (const a of v.legalExcludes ?? []) if (held.has(a)) return { field: "legalExcludes", expected: `no ${a}`, actual: a };
     }
     if (v.pairs !== undefined) {
-      const r = result(await call(session, "env.pairs", { env }), "pairs");
+      const r = result(call(session, "env.pairs", { env }), "pairs");
       if (!("result" in r)) return r;
       const d = difference(v.pairs, (r.result as { pairs: unknown[] }).pairs, BRIDGE_COMPARE, "pairs");
       if (d) return d;
     }
     return null;
   } finally {
-    await call(session, "env.close", { env });
+    call(session, "env.close", { env });
   }
 }
 

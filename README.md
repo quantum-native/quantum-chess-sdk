@@ -362,50 +362,13 @@ A score of 0 has an Elo of minus infinity, and the interval's upper end is what 
 
 `eloFromMatches` also gives `plain`, the Elo from the games one by one, and, given a `luckWeight` fitted on other games, `luckAdjusted` (see [Statistics](#statistics)). For hundreds of games, use `playMatchesInParallel` with a player spec that carries the seed, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
 
-### The same from Python
+### A bot in another language
 
-The bridge's `bot.move` gives the reference bot's move in an environment. A game that asks it on each of the reference bot's turns gets the moves the bot plays in a match. This program plays a random bot against depth 1 and writes the games and the pair scores:
+The reference bot runs in the npm package. To rate a bot written in Python or any other language, serve it over HTTP, as [Other hosts](#other-hosts) shows, and use it as `myBot` in the program above:
 
-```python
-import json
-import random
-from quantum_chess_sdk import Bridge
-
-START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-DEPTH, OPENINGS, PLY_LIMIT = 1, 10, 300
-openings = json.load(open("openings.json"))["openings"][:OPENINGS]
-rng = random.Random(1)
-
-pairs, records, seed = [], [], 0
-with Bridge() as sdk:
-    for opening in openings:
-        pair = 0.0
-        for my_bot_is_white in (True, False):
-            seed += 1
-            env = sdk.env(start=f"position fen {START} moves {' '.join(opening['moves'])}", max_ply=PLY_LIMIT)
-            while not env.state().done:
-                if (env.state().side_to_move == "white") != my_bot_is_white:
-                    env.step(env.bot_move(DEPTH, seed))          # the reference bot
-                else:
-                    env.step(rng.choice(env.legal_actions()))    # your bot
-            white_score = {"white_win": 1.0, "black_win": 0.0}.get(env.state().result, 0.5)  # stopped: a draw
-            pair += white_score if my_bot_is_white else 1 - white_score
-            names = ("my-bot", "reference") if my_bot_is_white else ("reference", "my-bot")
-            records.append(env.record(white=names[0], black=names[1]))
-            env.close()
-        pairs.append(pair)
-
-open("games.pgn", "w").write("\n\n".join(r.strip() for r in records) + "\n")
-json.dump(pairs, open("pairs.json", "w"))
-```
-
-The statistics are in the npm package, so rate the pairs there, from a folder where it is installed:
-
-```bash
-node --input-type=module -e '
-import { readFileSync } from "node:fs";
-import { eloFromPairs, pairCounts } from "@quantum-native/quantum-chess-sdk";
-console.log(eloFromPairs(pairCounts(JSON.parse(readFileSync("pairs.json", "utf8")))));'
+```typescript
+import { loadCustomAI } from "@quantum-native/quantum-chess-sdk";
+const myBot = await loadCustomAI({ type: "http", url: "http://localhost:8080/move", name: "my-bot" });
 ```
 
 ## The environment
@@ -478,9 +441,9 @@ with Bridge() as sdk:
 
 A move in Python is an action index or a move string such as `"b1^a3c3"`. `legal_actions()` lists a promotion once for each piece, so a move picked from it is always complete. Under the `phase` and `share` rulesets a move can carry riders the action index has no room for, so play those as move strings (`"b1^a3c3.s30"`).
 
-`Env` has the environment's operations under Python names: `step(move, outcome=None, ending=None)`, `chance`, `undo`, `clone`, `reset`, `state`, `observe` (and `observe_numpy`, shaped `(21, 8, 8)`), `pairs` and `record`. `env.bot_move(depth, seed=None)` returns the reference bot's move as a move string and doesn't change the environment. `sdk.check_record(pgn)` returns `None` for a valid record, or why it isn't one, and `sdk.read_record(pgn)` reads one into its start, ruleset, moves and ending. A refused request raises `BridgeError`, whose `code` is the bridge's error code: one of the environment's refusal codes, or `bad_request`, `unknown_op`, `unknown_env`, `bad_ruleset`, `bad_move` or `internal`.
+`Env` has the environment's operations under Python names: `step(move, outcome=None, ending=None)`, `chance`, `undo`, `clone`, `reset`, `state`, `observe` (and `observe_numpy`, shaped `(21, 8, 8)`), `pairs` and `record`. `sdk.check_record(pgn)` returns `None` for a valid record, or why it isn't one, and `sdk.read_record(pgn)` reads one into its start, ruleset, moves and ending. A refused request raises `BridgeError`, whose `code` is the bridge's error code: one of the environment's refusal codes, or `bad_request`, `unknown_op`, `unknown_env`, `bad_ruleset`, `bad_move` or `internal`.
 
-Matches, the reference bot as a player, and the statistics are in the npm package only. In Node, `serveBridge()` serves the protocol on the process's standard streams, and a `BridgeSession` answers one line at a time (`await session.reply(line)`).
+Matches, the reference bot as a player, and the statistics are in the npm package only. In Node, `serveBridge()` serves the protocol on the process's standard streams, and a `BridgeSession` answers one line (`session.reply(line)`).
 
 ## Statistics
 
@@ -529,7 +492,7 @@ const mod = await loadQCGameModule();
 const newQuantum = () => new QuantumChessQuantumAdapterWasm(mod);
 
 const games = checkReferenceGames(reference(`qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`), newQuantum);
-const vectors = await checkTestVectors(reference("qc-sdk-1.0-test-vectors.json"), newQuantum);
+const vectors = checkTestVectors(reference("qc-sdk-1.0-test-vectors.json"), newQuantum);
 console.log(SDK_SPEC, games.length === 0 && vectors.length === 0 ? "conforms" : { games, vectors });
 ```
 

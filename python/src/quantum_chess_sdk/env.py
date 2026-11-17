@@ -173,22 +173,6 @@ class Env:
             ending_measurement=r["endingMeasurement"],
         )
 
-    def bot_move(self, depth: int, seed: Optional[int] = None) -> str:
-        """The reference bot's move here, at search depth ``depth`` (1 to 20) and search seed ``seed`` (default 1).
-
-        The move string is written as a step writes it, without an outcome
-        mark. The environment keeps a bot for each side, depth and seed, so
-        calling this on each of the bot's turns from the start plays the
-        reference bot's match moves; ``reset``, ``undo`` and ``close`` drop
-        the bots. The environment doesn't change. Refused with ``game_over`` once
-        the game is over, and with ``bad_request`` for a depth or seed out of
-        range.
-        """
-        args: Dict[str, Any] = {"depth": depth}
-        if seed is not None:
-            args["seed"] = seed
-        return str(self._call("bot.move", **args)["move"])
-
     def undo(self) -> bool:
         """Take back the last move, its measurement and any measured ending. False at the start."""
         return bool(self._call("env.undo")["undone"])

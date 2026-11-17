@@ -9,12 +9,10 @@
 //
 // Ops: hello, env.new, env.reset, env.state, env.legal, env.observe,
 // env.chance, env.step, env.undo, env.clone, env.pairs, env.record,
-// env.close, action.encode, action.decode, record.check, record.read,
-// bot.move. A move is an action
-// index or a move string ("e2-e4", "g1^f3h3"). Observations travel as
-// base64 of OBSERVATION_SIZE little-endian float32s. Nothing else is
-// written to stdout; diagnostics go to stderr. Requests are answered one at
-// a time, in order: a line that arrives while the bot thinks waits its turn.
+// env.close, action.encode, action.decode, record.check, record.read. A
+// move is an action index or a move string ("e2-e4", "g1^f3h3").
+// Observations travel as base64 of OBSERVATION_SIZE little-endian float32s.
+// Nothing else is written to stdout; diagnostics go to stderr.
 //
 // The bridge is the engine boundary: the program on the other end gets
 // moves, odds and observations, never the engine itself.
@@ -33,7 +31,6 @@ import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
 import { moveStringToChoice } from "./move-choice";
 import { recordProblem } from "./record-check";
-import { createReferenceBot } from "./reference-bot";
 import {
   ACTION_COUNT,
   OBSERVATION_LABELS,
@@ -42,9 +39,8 @@ import {
   decodeAction,
   encodeAction,
 } from "./research/encoding";
-import { QCEnv, envExplorer, readRecord, type QCStepResult } from "./research/env";
+import { QCEnv, readRecord, type QCStepResult } from "./research/env";
 import { QCRefusalError } from "./refusal";
-import { SerialQueue } from "./serial-queue";
 import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
 import { BRIDGE_PROTOCOL, SDK_SPEC } from "./spec";
 import type { QCForcedOutcome, QCMoveChoice, QCRefusal } from "./types";
@@ -93,38 +89,15 @@ export interface BridgeReply {
 
 type Args = Record<string, unknown>;
 
-interface BotAnswer {
-  move: string;
-  action: number | null;
-}
-
-/** A bot an environment keeps, with the position it last answered and its answer there. */
-interface KeptBot {
-  bot: ReturnType<typeof createReferenceBot>;
-  at: string | null;
-  answer: BotAnswer | null;
-}
-
 /** The bridge's state and its ops, apart from the stream, so a test can drive it directly. */
 export class BridgeSession {
   private readonly envs = new Map<number, QCEnv>();
   private nextEnv = 1;
-  private readonly queue = new SerialQueue();
-  /** Each environment's reference bots, by side, depth and seed (bot.move). */
-  private readonly bots = new Map<number, Map<string, KeptBot>>();
 
   constructor(private readonly quantumFactory: () => QuantumChessQuantumAdapterWasm) {}
 
-  /**
-   * The reply to one request line. Never rejects: a failure is an error
-   * reply. Requests are answered one at a time, in the order of the calls,
-   * so a call made while an earlier one is pending waits for it.
-   */
-  reply(line: string): Promise<BridgeReply> {
-    return this.queue.run(() => this.answer(line));
-  }
-
-  private async answer(line: string): Promise<BridgeReply> {
+  /** The reply to one request line. Never throws: a failure is an error reply. */
+  reply(line: string): BridgeReply {
     let id: unknown = null;
     try {
       let req: unknown;
@@ -141,7 +114,7 @@ export class BridgeSession {
       if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
         throw new BridgeRequestError("bad_request", "args must be an object");
       }
-      return { id, ok: true, result: (await this.handle(str(op, "op"), (args ?? {}) as Args)) ?? null };
+      return { id, ok: true, result: this.handle(str(op, "op"), (args ?? {}) as Args) ?? null };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const code: BridgeErrorCode = e instanceof BridgeRequestError || e instanceof QCRefusalError ? e.code : "internal";
@@ -151,7 +124,6 @@ export class BridgeSession {
 
   /** One op's result. A request the bridge refuses throws a BridgeRequestError or the environment's QCRefusalError. */
   handle(op: string, args: Args): unknown {
-    if (op === "bot.move") return this.botMove(args);
     switch (op) {
       case "hello":
         return {
@@ -174,7 +146,6 @@ export class BridgeSession {
       case "env.reset": {
         const env = this.env(args);
         env.reset(args.start === undefined || args.start === null ? undefined : str(args.start, "start"));
-        this.dropBots(int(args.env, "env"));
         return this.state(env);
       }
       case "env.state":
@@ -197,11 +168,8 @@ export class BridgeSession {
         spellsTheBoardsMove(env, args.move);
         return stepResult(env.step(move, { ...(outcome ? { outcome } : {}), ...(ending ? { ending } : {}) }));
       }
-      case "env.undo": {
-        const undone = this.env(args).undo();
-        this.dropBots(int(args.env, "env"));
-        return { undone };
-      }
+      case "env.undo":
+        return { undone: this.env(args).undo() };
       case "env.clone":
         return { env: this.add(this.env(args).clone()) };
       case "env.pairs":
@@ -220,11 +188,7 @@ export class BridgeSession {
         const env = this.env(args);
         // The handle goes first: if the release throws, no handle is left naming a released environment.
         this.envs.delete(id);
-        try {
-          this.dropBots(id);
-        } finally {
-          env.dispose();
-        }
+        env.dispose();
         return { closed: true };
       }
       case "action.encode": {
@@ -256,14 +220,15 @@ export class BridgeSession {
       case "record.read": {
         const read = readRecord(str(args.pgn, "pgn"), { quantumFactory: this.quantumFactory });
         // Each move as a step writes it, read off a copy that plays the record.
-        const copy = read.env.clone();
+        let copy: QCEnv | null = null;
         try {
+          copy = read.env.clone();
           return {
             start: positionToString(read.env.position()),
             ruleset: read.env.view.ruleset,
             moves: read.moves.map((m, i) => {
               const last = i === read.moves.length - 1;
-              const step = copy.step(m.choice, {
+              const step = copy!.step(m.choice, {
                 ...(m.outcome ? { outcome: m.outcome } : {}),
                 ...(last && read.ending ? { ending: read.ending } : {}),
               });
@@ -272,7 +237,7 @@ export class BridgeSession {
             ending: read.ending,
           };
         } finally {
-          copy.dispose();
+          copy?.dispose();
           read.env.dispose();
         }
       }
@@ -281,88 +246,7 @@ export class BridgeSession {
     }
   }
 
-  /**
-   * The reference bot's move in the environment's game. An environment keeps
-   * a bot for each side, depth and seed from the first bot.move that asks
-   * for it until env.reset, env.undo or env.close, and asks it on each later
-   * call, as a match asks its bot on each of its turns: the engine keeps its
-   * search tables from one search to the next, and xboard's `new` clears
-   * them, so a bot made afresh can choose another move. Asked again with
-   * nothing played since, a bot gives the move it gave. The environment
-   * doesn't change.
-   */
-  private async botMove(args: Args): Promise<BotAnswer> {
-    const id = int(args.env, "env");
-    const env = this.env(args);
-    const depth = int(args.depth, "depth");
-    const seed = args.seed === undefined || args.seed === null ? 1 : int(args.seed, "seed");
-    const bots = this.bots.get(id) ?? new Map<string, KeptBot>();
-    const key = `${env.sideToMove} ${depth} ${seed}`;
-    let kept = bots.get(key);
-    if (!kept) {
-      // Made before the game_over check so that a bad depth or seed is refused first.
-      let bot: KeptBot["bot"];
-      try {
-        bot = createReferenceBot({ depth, seed });
-      } catch (e) {
-        if (e instanceof RangeError) throw new BridgeRequestError("bad_request", e.message);
-        throw e;
-      }
-      if (env.done) {
-        bot.dispose();
-        throw new QCRefusalError("game_over", "bot.move: the game is over");
-      }
-      kept = { bot, at: null, answer: null };
-      bots.set(key, kept);
-      this.bots.set(id, bots);
-    }
-    if (env.done) throw new QCRefusalError("game_over", "bot.move: the game is over");
-    const at = JSON.stringify(env.position());
-    if (kept.at === at && kept.answer) return kept.answer;
-    const explorer = envExplorer(env);
-    let choice: QCMoveChoice;
-    try {
-      await kept.bot.initialize?.();
-      choice = await kept.bot.chooseMove(env.view, explorer, null);
-    } catch (e) {
-      // A bot whose search failed is no longer the match's bot.
-      bots.delete(key);
-      kept.bot.dispose();
-      throw e;
-    } finally {
-      explorer.dispose();
-    }
-    // The move as a step would write it, without its outcome: played on a
-    // copy, with no outcome fixed, and its mark taken off.
-    const { meta: _meta, ...move } = choice;
-    const copy = env.clone();
-    let played: string;
-    try {
-      played = copy.step(move).move.moveString.replace(/\.m[01]/, "");
-    } finally {
-      copy.dispose();
-    }
-    let action: number | null;
-    try {
-      action = encodeAction(move);
-    } catch {
-      action = null;
-    }
-    kept.at = at;
-    kept.answer = { move: played, action };
-    return kept.answer;
-  }
-
-  /** Stops the environment's bots: a reset, an undo or a close leaves the game their engines followed. */
-  private dropBots(id: number): void {
-    const bots = this.bots.get(id);
-    if (!bots) return;
-    this.bots.delete(id);
-    for (const { bot } of bots.values()) bot.dispose();
-  }
-
   dispose(): void {
-    for (const id of [...this.bots.keys()]) this.dropBots(id);
     for (const env of this.envs.values()) env.dispose();
     this.envs.clear();
   }
@@ -480,7 +364,7 @@ export async function serveBridge(): Promise<void> {
   // One request at a time: the loop takes the next line once this one's reply is written.
   for await (const line of lines) {
     if (line.trim() === "") continue;
-    process.stdout.write(JSON.stringify(await session.reply(line)) + "\n");
+    process.stdout.write(JSON.stringify(session.reply(line)) + "\n");
   }
   session.dispose();
 }

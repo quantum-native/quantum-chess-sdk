@@ -83,9 +83,7 @@ entry without `planes` doesn't check the observation.
 Each entry is one session on a fresh bridge, `{"lines": [{"send", "expect"}, ...]}`.
 `send` is the request, as a JSON value the check writes on one line, or as a
 string the check sends as it is, for a line that isn't JSON. `expect` is the
-whole reply, and `null` for a blank line, which the bridge skips. The session
-named "bot.move" asks for the reference bot's move, which only the npm
-package's bridge gives; another bridge implementation skips it.
+whole reply, and `null` for a blank line, which the bridge skips.
 
 A line may instead check an environment's record:
 `{"record", "tags", "read"}`. `record` is the argument object of an
@@ -118,20 +116,14 @@ and then checked by hand against the specification, the rules and the PGN
 paper. Bridge sessions are counted from 0 in the file's order, and a
 session's lines from 0.
 
-- Sessions 27 to 30, every line: "a decisive ending by measurement, its
-  outcome given", "ending outcomes a step refuses", "record.read and a record
-  played to its end" and "bot.move".
+- Sessions 27 to 29, every line: "a decisive ending by measurement, its
+  outcome given", "ending outcomes a step refuses" and "record.read and a
+  record played to its end".
 - Session 13, "an ending by measurement that measures two squares", line 3:
   the `ending` argument and the reply's `endingMeasurement`. The rest of the
   line was written by hand.
 - The record lines (`{"record", "tags", "read"}`): session 10 lines 19 to 21,
   session 22 line 5, session 23 lines 10, 31 and 38, and session 25 line 10.
-
-The specification doesn't give the move the reference bot chooses, so the
-check by hand of session 30 covers what it does give: each move is legal
-where it was asked, written as a step writes it, with the index the codec
-gives it; a request sent again with nothing played since gets the same
-move; and the refusals.
 
 ## Tolerances
 
