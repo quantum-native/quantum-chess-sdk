@@ -448,13 +448,24 @@ The full rules are published as a technical note, [Quantum Chess rules](https://
 
 ## License
 
-This package is split-licensed; see [LICENSE.md](LICENSE.md).
+Three licenses cover this package. [LICENSE.md](LICENSE.md) has the full text.
 
-- **SDK code** (all TypeScript/JavaScript in this package): MIT.
-- **Engine binaries** (`dist/wasm/qc-game.wasm`, and the reference bot's `ai/aqaqaq-<build>.wasm`): proprietary, built from closed source, under the Quantum Native Engine License v1.1. You may use them to build, test and run AI players and analysis tools, to enter the official app and sanctioned events, and for personal, educational and research work. Research use explicitly covers publishing your results, data and game records, testing the engine as a black box, and keeping unmodified copies of the package so others can reproduce your work. Powering another game, product or service with it needs a separate license: licensing@quantumnative.io.
+| What | License |
+|---|---|
+| The engines, every `.wasm` file | Quantum Native Engine License 2.0 |
+| Reference games and test vectors, in `reference/` | CC BY 4.0 |
+| SDK code and everything else | MIT |
 
-## Trademarks and intended use
+The engines are built from closed source. You may use them, copy them and share them unmodified, free of charge, for any purpose, within three limits:
 
-This SDK exists so you can build AI players for the official Quantum Chess app and sanctioned events, and do research on the game. That's what it's designed, documented and supported for.
+1. **No competing products.** Nothing you offer to others may use the engines to let people play Quantum Chess or any other game, or to stand in for a Quantum Native product, Quantum Forge included.
+2. **No reverse engineering.** Running the engines and studying what goes in and what comes out is fine.
+3. **No changes** to the engine files.
 
-QUANTUM CHESS® is a registered trademark of Christopher Cantwell (U.S. Reg. No. 5,242,360), used under license by Quantum Realm Games LLC; Quantum Native and Quantum Forge are trademarks of Quantum Realm Games LLC, doing business as Quantum Native. Neither license in this package grants any right to these names or logos, to the official app and its services (ranked play, tournaments, puzzles, multiplayer), or to official content. Branding a product, service, event, or tournament with these marks requires a license from licensing@quantumnative.io.
+Building, training, running and sharing AI players, bots and analysis tools is what the SDK is for. What you make and learn with it is yours to publish. For anything the limits rule out, write to licensing@quantumnative.io.
+
+The engines include open-source code, listed with its licenses in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Trademarks
+
+QUANTUM CHESS® is a registered trademark of Christopher Cantwell (U.S. Reg. No. 5,242,360), used under license by Quantum Realm Games LLC. Quantum Native and Quantum Forge are trademarks of Quantum Realm Games LLC, doing business as Quantum Native. The licenses in this package grant no right to these names or logos, to the official app and its services (ranked play, tournaments, puzzles, multiplayer), or to official content. You may use the names to say accurately what your work uses or is about. Branding a product, service, event or tournament with them requires a license from licensing@quantumnative.io.

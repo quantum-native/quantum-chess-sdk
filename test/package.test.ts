@@ -9,11 +9,15 @@
  *   published with the SDK specification passes (checkTestVectors).
  * - A finished match writes a PGN 1.0 record that reads back, passes the
  *   record check, and replays to the board the match ended on.
+ * - Every engine file the package ships, and the loader beside it, is named
+ *   by an entry in THIRD-PARTY-NOTICES.md, and the package ships that file.
  *
  * Run after `npm run build`.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   QCEngine, QCMatchRunner, QuantumChessQuantumAdapterWasm, RandomPlayer, DEFAULT_RULES, SDK_SPEC,
@@ -91,7 +95,7 @@ async function main() {
   assert(misses.length === 0, "every reference game replays exactly");
 
   console.log("SDK_SPEC names this package's version");
-  const pkg: { version: string } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const pkg: { version: string; files: string[] } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert(SDK_SPEC.sdkRelease === pkg.version, `SDK_SPEC.sdkRelease ${SDK_SPEC.sdkRelease} is package.json's version ${pkg.version}`);
 
   const sdkVersion = SDK_SPEC.sdkRelease.split(".").slice(0, 2).join(".");
@@ -107,6 +111,31 @@ async function main() {
   }
   assert(cases > 300, "the test vector file has its cases");
   assert(mismatches.length === 0, `every test vector passes (${mismatches.length} don't)`);
+
+  console.log("Every shipped engine file has its open-source notices");
+  // The engines hold other people's code (Arasan, Eigen, Emscripten, musl),
+  // and its licenses require the notice in every copy. An engine file that
+  // no "In:" line of THIRD-PARTY-NOTICES.md names fails here: rerun
+  // scripts/sync-from-monorepo.sh, which rewrites the notices.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const notices = readFileSync(new URL("../THIRD-PARTY-NOTICES.md", import.meta.url), "utf8");
+  const claimed = [...notices.matchAll(/^In: (.+)$/gm)]
+    .flatMap((m) => [...m[1].matchAll(/`([^`]+)`/g)].map((p) => p[1]))
+    .map((glob) => new RegExp("^" + glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*") + "$"));
+  assert(pkg.files.includes("THIRD-PARTY-NOTICES.md"), "the package ships THIRD-PARTY-NOTICES.md");
+  assert(readFileSync(new URL("../LICENSE.md", import.meta.url), "utf8").includes("THIRD-PARTY-NOTICES.md"), "LICENSE.md points to the notices");
+  const engines = pkg.files
+    .filter((entry) => !/\.md$/.test(entry))
+    .flatMap((entry) => listFiles(new URL(`../${entry}/`, import.meta.url)))
+    .map((f) => relative(root, f))
+    .filter((f) => f.endsWith(".wasm"));
+  assert(engines.length >= 2, `the package ships its engines (${engines.join(", ")})`);
+  for (const engine of engines) {
+    const loader = engine.replace(/\.wasm$/, ".js");
+    for (const f of existsSync(new URL(`../${loader}`, import.meta.url)) ? [engine, loader] : [engine]) {
+      assert(claimed.some((r) => r.test(f)), `${f} is named by an entry in THIRD-PARTY-NOTICES.md`);
+    }
+  }
 
   console.log("Match record round trip");
   for (let k = 0; k < 3; k++) {

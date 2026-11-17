@@ -163,13 +163,22 @@ undone move no longer leaves the quantum state wider.
 - A match with no `maxPly` has no ply cap. `createGameRunner().playMatch`
   still caps bot games at `BOT_MATCH_MAX_PLY` (500) unless told otherwise.
 
-**License.** The engine binary is now under the Quantum Native Engine
-License v1.1. It adds research terms: your results, records and trained
-players are yours; you may publish without permission; testing the engine
-as a black box is allowed; you may archive unmodified copies of the package
-so others can reproduce your work; running it on your own or rented
-machines is not a hosted service. It also adds a patent license for the
-permitted uses and a 30-day cure period. The SDK code stays MIT.
+**License.** The engines are now under the Quantum Native Engine License
+2.0, which replaces version 1.0's list of allowed purposes. You may use the
+engines, copy them and share them unmodified for any purpose, within three
+limits: no competing products, no reverse engineering, no changes to the
+engine files. A competing product is anything offered to others that lets
+people play Quantum Chess or any other game, or that could stand in for a
+Quantum Native product. What you make and learn with the engines is yours
+to publish. Sharing is no longer tied to the whole npm package, so a bot can
+carry the engine in a bundle, a container or an archive. `LICENSE.md` now
+says which license covers each kind of file, and names the reference games
+and test vectors as CC BY 4.0. The SDK code stays MIT.
+
+**Open-source notices.** The package now ships `THIRD-PARTY-NOTICES.md`, with
+the copyright and license text for the open-source code inside the engines
+and their loaders: Arasan and Eigen in the reference bot's engine, and the
+Emscripten runtime and musl in both engines.
 
 ## 0.7.0 (2026-09-24)
 

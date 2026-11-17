@@ -39,7 +39,8 @@
     "ai",
     "reference",
     "README.md",
-    "LICENSE.md"
+    "LICENSE.md",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "scripts": {
     "build": "tsup",

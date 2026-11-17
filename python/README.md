@@ -55,4 +55,4 @@ The SDK paper specifies the planes and the action index in full.
 ## Licence
 
 This package is MIT. The engine it drives is not: it is licensed by the npm
-package's `LICENSE.md` (Part B, Quantum Native Engine License).
+package's `LICENSE.md` (the Quantum Native Engine License).

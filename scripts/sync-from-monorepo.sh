@@ -24,6 +24,9 @@
 #   - the scripts and the strength run behind the specification's measurements,
 #     into research/, which the repository carries and the package doesn't;
 #   - the Python package, into python/.
+#
+# Last, THIRD-PARTY-NOTICES.md is rewritten from the list the app ships its
+# own notices from, so an engine never arrives here without the notices it owes.
 set -euo pipefail
 
 MONO="${MONO:-/Users/chris/Developer/quantum-chess/web-native}"
@@ -124,5 +127,8 @@ if grep -l '@quantum-native/quantum-chess-\(core\|quantum\)' "$RD/"*.ts "$RD/ref
   echo "a research script still imports a monorepo package"; exit 1
 fi
 [ -f "$RD/README.md" ] || { echo "research/README.md is missing"; exit 1; }
+
+# --- the open-source notices the engines owe ---
+(cd "$SDK" && npx tsx scripts/third-party-notices.ts "$MONO")
 
 echo "Done. Engine $have, reference bot aqaqaq-$build."
