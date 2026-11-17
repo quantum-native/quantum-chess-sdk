@@ -11,9 +11,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { SDK_SPEC, createGameRunner, eloFromMatches, type PlayedMatch, type QCPlayer } from "../src";
 import { REFERENCE_BOT_BUILD, createReferenceBot } from "../src/node";
 
-/** The bot to rate: one move of lookahead, the best score from its own side. */
+/**
+ * The bot to rate: two plies of lookahead. For each of its moves it finds the
+ * opponent's best reply, and plays the move whose best reply leaves it best off.
+ */
 const myBot: QCPlayer = {
-  name: "greedy",
+  name: "two-ply",
   control: "ai",
   async chooseMove(view, explorer) {
     const moves = view.legalMoves.choices;
@@ -23,7 +26,13 @@ const myBot: QCPlayer = {
     let bestScore = -Infinity;
     for (const move of moves) {
       if (!explorer.apply(move).success) continue;
-      const score = sign * explorer.evaluate().score;
+      let score = Infinity;
+      for (const reply of explorer.view.legalMoves.choices) {
+        if (!explorer.apply(reply).success) continue;
+        score = Math.min(score, sign * explorer.evaluate().score);
+        explorer.undo();
+      }
+      if (score === Infinity) score = sign * explorer.evaluate().score; // the move ended the game
       explorer.undo();
       if (score > bestScore) {
         bestScore = score;
@@ -56,6 +65,7 @@ for (const opening of openings.slice(0, OPENINGS)) {
       });
       if (match.reason === "abort") aborted++; // a failed game, which eloFromMatches refuses
       else matches.push(match);
+      console.log(`game ${seed} of ${OPENINGS * 2}: ${match.result}, ${match.reason}`);
     } finally {
       reference.dispose();
     }

@@ -144,7 +144,25 @@ export const greedy: QCPlayer = {
 };
 ```
 
-To search deeper, take the next moves from `explorer.view.legalMoves.choices`, the legal moves at the explorer's position.
+To search deeper, take the next moves from `explorer.view.legalMoves.choices`, the legal moves at the explorer's position. A two-ply bot scores each of its moves by the opponent's best reply:
+
+```typescript
+for (const move of moves) {
+  if (!explorer.apply(move).success) continue;
+  let score = Infinity;
+  for (const reply of explorer.view.legalMoves.choices) {
+    if (!explorer.apply(reply).success) continue;
+    score = Math.min(score, sign * explorer.evaluate().score);
+    explorer.undo();
+  }
+  if (score === Infinity) score = sign * explorer.evaluate().score;   // the move ended the game
+  explorer.undo();
+  if (score > bestScore) {
+    bestScore = score;
+    best = move;
+  }
+}
+```
 
 - **`apply(move, { outcome? })`** plays a move and returns `{ success, refusal?, wasMeasurement, measurementPassed?, measurementPassProbability?, ending? }`. A refused move changes nothing, and `refusal` says why: `game_over`, `illegal_move`, `no_measurement`, `impossible_outcome` or `size_limit`.
 - **`chance(move)`** gives `{ pass }`, the move's pass probability at the explorer's position, or `null` when the move doesn't measure. It changes nothing.
@@ -326,6 +344,7 @@ for (const opening of openings.slice(0, OPENINGS)) {
       });
       if (match.reason === "abort") aborted++;   // a failed game, which eloFromMatches refuses
       else matches.push(match);
+      console.log(`game ${seed} of ${OPENINGS * 2}: ${match.result}, ${match.reason}`);
     } finally {
       reference.dispose();
     }
@@ -347,18 +366,18 @@ console.log({
 });
 ```
 
-With the greedy bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, it takes about eight seconds and prints `SDK_SPEC` and the settings, then:
+With the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, it takes four to six minutes, printing a line per game, and ends with `SDK_SPEC`, the settings and counts like these:
 
 ```
   wins: 0,
-  draws: 0,
-  losses: 20,
+  draws: 3,
+  losses: 17,
   aborted: 0,
-  score: 0,
-  elo: '-Infinity (95%: -Infinity to -130), over 10 seat-swapped pairs'
+  score: 0.075,
+  elo: '-436 (95%: -736 to -91), over 10 seat-swapped pairs'
 ```
 
-A score of 0 has an Elo of minus infinity, and the interval's upper end is what the games show. More openings narrow the interval. Against more than one depth, rate each match on its own, as the specification's table of the strength run does, and use `bradleyTerry` to fit one rating per player to the pool.
+The counts differ from run to run, because a match draws its measurements at random: another run gave 6 draws, 14 losses and −301 (−432 to −58). The greedy bot loses all 20 games. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number. More openings narrow the interval. Against more than one depth, rate each match on its own, as the specification's table of the strength run does, and use `bradleyTerry` to fit one rating per player to the pool.
 
 `eloFromMatches` also gives `plain`, the Elo from the games one by one, and, given a `luckWeight` fitted on other games, `luckAdjusted` (see [Statistics](#statistics)). For hundreds of games, use `playMatchesInParallel` with a player spec that carries the seed, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
 

@@ -6617,7 +6617,7 @@
   },
   {
    "name": "env.new and its arguments",
-   "note": "Optional arguments left out and given as null, each ruleset name, a start as a position string, as a string without the leading word and as a bare FEN, and every way env.new refuses. The refusals come last, so no handle depends on them.",
+   "note": "Optional arguments left out and given as null, each ruleset name, a start as a position string, as a string without the leading word and as a bare FEN, and every way env.new refuses. The refusals come last, so no handle depends on them. The last four starts are refused for a FEN field other than the board: a side to move that isn't w or b, five fields, castling out of order, and a move number of 0.",
    "lines": [
     {
      "send": {
@@ -7555,6 +7555,74 @@
        "result": null,
        "reason": null,
        "position": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 48,
+      "op": "env.new",
+      "args": {
+       "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR x KQkq - 0 1"
+      }
+     },
+     "expect": {
+      "id": 48,
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 49,
+      "op": "env.new",
+      "args": {
+       "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0"
+      }
+     },
+     "expect": {
+      "id": 49,
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 50,
+      "op": "env.new",
+      "args": {
+       "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w qk - 0 1"
+      }
+     },
+     "expect": {
+      "id": 50,
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
+      }
+     }
+    },
+    {
+     "send": {
+      "id": 51,
+      "op": "env.new",
+      "args": {
+       "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 0"
+      }
+     },
+     "expect": {
+      "id": 51,
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     }

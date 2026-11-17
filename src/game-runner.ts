@@ -10,7 +10,8 @@
  *   console.log(result.result);
  */
 
-import { QC_RULES_VERSION, fenToGameData, parsePositionString, type QChessPosition } from "./core";
+import { QC_RULES_VERSION, parsePositionString, type QChessPosition } from "./core";
+import { startFenReads } from "./start-fen";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
 import { matchRecordPgn, type MatchRecordOptions } from "./record";
@@ -140,7 +141,7 @@ export async function createGameRunner(): Promise<GameRunner> {
       if (!rules) throw new Error(`playMatch: "${ruleset}" is not a ruleset`);
       const start = typeof options.start === "string" ? parsePositionString(options.start) : options.start;
       if (start === null) throw new QCRefusalError("bad_start", `playMatch: could not read the start position "${options.start}"`);
-      if (start && !fenToGameData(start.startingFen)) {
+      if (start && !startFenReads(start.startingFen)) {
         throw new QCRefusalError("bad_start", `playMatch: could not read the start position's FEN "${start.startingFen}"`);
       }
 

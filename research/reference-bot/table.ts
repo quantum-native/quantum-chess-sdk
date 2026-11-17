@@ -77,8 +77,8 @@ const cap = `the cap of ${s.method.plyCap} plies after the opening`;
 const cappedText = capped === 0
   ? `No game reached ${cap}.`
   : capped === 1
-    ? `1 game reached ${cap} and counts as a draw.`
-    : `${capped} games reached ${cap} and count as draws.`;
+    ? `One game reached ${cap} and counts as a draw.`
+    : `Of these games, ${capped} reached ${cap} and count as draws.`;
 
 // Each match from the deeper side. Its Elo and interval are measure.ts's:
 // eloFromPairs over the openings, each opening's two games scored together.

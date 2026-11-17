@@ -12,7 +12,6 @@
 import {
   CLASSICAL_START_FEN,
   QC_RULES_VERSION,
-  fenToGameData,
   parseMoveString,
   parsePgn,
   parsePositionString,
@@ -41,6 +40,7 @@ import { rulesForRuleset } from "../rules-presets";
 import type { QCChance, QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
 import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./encoding";
 import { legalMoveSet } from "../legal-moves";
+import { startFenReads } from "../start-fen";
 
 /** A finished game's result, in the words QCGameResult uses. */
 export type QCEnvResult = NonNullable<QCGameResult["result"]>;
@@ -467,7 +467,7 @@ export class QCEnv {
    * refusal the new simulation is disposed and the error thrown.
    */
   private build(position: QChessPosition): Built {
-    if (!fenToGameData(position.startingFen)) {
+    if (!startFenReads(position.startingFen)) {
       throw new QCRefusalError("bad_start", `QCEnv: could not read the start position's FEN "${position.startingFen}"`);
     }
     const quantum = this.quantumFactory();

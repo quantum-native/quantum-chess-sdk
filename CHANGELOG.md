@@ -155,6 +155,11 @@ undone move no longer leaves the quantum state wider.
   `QCMoveRefusal`, `QCEnvRefusal` and `QCEnvError`. `playMatch` rejects an
   unreadable start, or one that doesn't replay, with `QCRefusalError` of
   code `bad_start`.
+- A start's FEN is checked in every field, not only the board: six fields,
+  side to move `w` or `b`, castling `-` or `KQkq` in that order, en passant
+  `-` or a square on rank 3 or 6, and whole-number counters with the move
+  number 1 or more. Anything else is `bad_start`, in the environment, the
+  bridge and `playMatch`.
 - `playMatch` takes the ruleset by name, `ruleset: "split merge"`, in place
   of `rules` and `classicalOnly`, and one `start`, a position string or a
   `QChessPosition`, in place of `startingFen`, `setupMoves` and `history`.
