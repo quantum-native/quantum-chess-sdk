@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 
 import { playMatchesInParallel, type MatchJob, type MatchJobResult } from "../../src/parallel-matches";
 import { REFERENCE_BOT_BUILD, REFERENCE_BOT_DEPTHS, REFERENCE_BOT_POLICY } from "../../src/reference-bot";
-import { CLASSICAL_START_FEN as START_FEN } from "../../src/core";
+import { CLASSICAL_START_FEN as START_FEN, positionToString } from "../../src/core";
 
 import { SDK_SPEC } from "../../src/spec";
 import { bradleyTerry, eloFromPairs, pairCounts, type PlayedGame } from "../../src/research/stats";
@@ -229,7 +229,7 @@ for (let a = 0; a < depths.length; a++) {
         white: `d${white}:s${whiteSeed}`,
         black: `d${black}:s${blackSeed}`,
         options: {
-          history: opening.moves,
+          start: { startingFen: START_FEN, history: opening.moves },
           maxPly: plyCap,
           record: { headers: { Event: `aqaqaq-${REFERENCE_BOT_BUILD.build} depth round robin`, Round: String(round) } },
         },
@@ -253,7 +253,7 @@ function toRow(r: MatchJobResult): Row {
   const p = r.played;
   return {
     ...meta,
-    result: failed || !p ? "error" : p.reason === "max_ply" ? "*" : p.winner === "white" ? "1-0" : p.winner === "black" ? "0-1" : "1/2-1/2",
+    result: failed || !p ? "error" : p.reason === "max_ply" ? "*" : p.result === "white_win" ? "1-0" : p.result === "black_win" ? "0-1" : "1/2-1/2",
     reason: p?.reason ?? "error",
     plies: p?.totalPly ?? 0,
     ...(failed ? { error: failed } : {}),
@@ -265,7 +265,8 @@ function guardRows(r: MatchJobResult): GuardRow[] {
   if (!p) return [];
   const meta = jobs[r.index].meta;
   // The history starts with the opening; moveMeta covers the moves played after it.
-  const from = jobs[r.index].options!.history!.length;
+  const start = jobs[r.index].options!.start as { history: string[] };
+  const from = start.history.length;
   const out: GuardRow[] = [];
   p.moveMeta.forEach((m, j) => {
     if (!m || (m.source !== "king_guard" && m.source !== "certain_capture")) return;
@@ -285,7 +286,7 @@ function guardRows(r: MatchJobResult): GuardRow[] {
       ...(m.kingRisk !== undefined ? { kingRisk: m.kingRisk } : {}),
       ...(m.engineKingRisk !== undefined ? { engineKingRisk: m.engineKingRisk } : {}),
       move: record.moveString,
-      position: `position fen ${START_FEN}${before.length ? ` moves ${before.join(" ")}` : ""}`,
+      position: positionToString({ startingFen: START_FEN, history: before }),
     });
   });
   return out;

@@ -37,7 +37,7 @@ export function exactPassProbability(
   // condition with one such square leaves the state untouched.
   const open = terms.filter((t) => !isFullProbability(t.occupied ? gameData.board.probabilities[t.square] : 1 - gameData.board.probabilities[t.square]));
   const needsMeasuring = open.length > 1;
-  const snapshot = needsMeasuring ? quantum.captureBookkeeping() : null;
+  const frame = needsMeasuring ? quantum.pushFrame() : null;
   try {
     let p = 1;
     for (let i = 0; i < terms.length; i++) {
@@ -58,6 +58,6 @@ export function exactPassProbability(
     if (1 - p <= PROBABILITY_EPSILON) return 1;
     return p;
   } finally {
-    if (snapshot !== null) quantum.restoreBookkeeping(snapshot);
+    if (frame !== null) quantum.rollbackFrame(frame);
   }
 }

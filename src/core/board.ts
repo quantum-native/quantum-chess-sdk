@@ -28,6 +28,11 @@ export function isFullProbability(p: number): boolean {
   return p === 1;
 }
 
+/** Neither empty nor full: a square in superposition, carrying amplitude a measurement can collapse. */
+export function isSuperposed(p: number): boolean {
+  return !isEmptyProbability(p) && !isFullProbability(p);
+}
+
 /**
  * The total piece count the fifty-move rule watches: the sum of every
  * square's probability.

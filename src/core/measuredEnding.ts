@@ -13,7 +13,7 @@
  * server's verdict and never measure for themselves.
  */
 
-import { indexToSquareName, isEmptyProbability, isFullProbability } from "./board";
+import { indexToSquareName, isSuperposed } from "./board";
 import {
   detectKingCapture,
   fiftyMoveRuleReached,
@@ -97,7 +97,7 @@ export function measureWholeBoard(
   const uncertain: number[] = [];
   for (let sq = 0; sq < 64; sq++) {
     const p = simulator.getExistenceProbability(sq);
-    if (!isEmptyProbability(p) && !isFullProbability(p)) uncertain.push(sq);
+    if (isSuperposed(p)) uncertain.push(sq);
   }
   if (recorded) {
     const recordedSquares = recorded.map((m) => m.square);

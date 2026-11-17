@@ -47,11 +47,6 @@ export const STORED_END_REASONS: Readonly<Record<string, string>> = {
 export interface GameEndingOptions {
   /** The legal-move options the game plays under (turn order, split and merge gates). */
   legal: LegalTargetOptions;
-  /**
-   * False in a sandbox that has the win condition off: no king ending and no
-   * measured ending. The no-legal-move draw still applies.
-   */
-  winConditions?: boolean;
 }
 
 /**
@@ -91,15 +86,13 @@ export function gameEndingAfterMove(
   capturedPiece: string,
   options: GameEndingOptions,
 ): GameEnding | null {
-  if (options.winConditions !== false) {
-    const kings = detectKingCapture(after);
-    if (kings === "draw") return { kind: "over", result: "draw", reason: "annihilation" };
-    if (kings) {
-      return { kind: "over", result: kings, reason: capturedPiece.toLowerCase() === "k" ? "king_capture" : "measurement" };
-    }
-    const rule = measuredEndingRuleReached(after);
-    if (rule) return { kind: "measure", rule };
+  const kings = detectKingCapture(after);
+  if (kings === "draw") return { kind: "over", result: "draw", reason: "annihilation" };
+  if (kings) {
+    return { kind: "over", result: kings, reason: capturedPiece.toLowerCase() === "k" ? "king_capture" : "measurement" };
   }
+  const rule = measuredEndingRuleReached(after);
+  if (rule) return { kind: "measure", rule };
   if (!hasLegalMove(after, options.legal)) return { kind: "over", result: "draw", reason: "no_legal_move" };
   return null;
 }

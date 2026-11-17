@@ -26,7 +26,7 @@ async function main() {
     },
   });
 
-  const outcome = result.winner === "draw" ? "draw" : `${result.winner} wins`;
+  const outcome = result.result ?? `no result (${result.reason})`;
   console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
 }
 

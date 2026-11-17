@@ -1,4 +1,4 @@
-import { indexToSquareName, isEmptyProbability, isFullProbability, squareNameToIndex, totalPieceCount } from "./board";
+import { indexToSquareName, isSuperposed, squareNameToIndex, totalPieceCount } from "./board";
 import { repetitionKey } from "./repetition";
 import { BOARD_SQUARES, type QChessGameData, type QChessBoardState, type QChessPosition } from "./types";
 
@@ -89,7 +89,7 @@ const FEN_PIECE_CHARS = "KQRBNPkqrbnp";
 export function classicalBoardToFen(board: QChessBoardState): string {
   for (let sq = 0; sq < BOARD_SQUARES; sq++) {
     const p = board.probabilities[sq];
-    if (!isEmptyProbability(p) && !isFullProbability(p)) {
+    if (isSuperposed(p)) {
       throw new Error(
         `classicalBoardToFen: ${indexToSquareName(sq)} holds probability ${p}. ` +
         "A quantum position is its starting FEN plus moves; use gameDataToPositionString, " +
@@ -171,11 +171,16 @@ export function positionIdentity(position: QChessPosition): string {
 }
 
 /**
- * Build the full position string from game data.
- * Format: "position fen <startingFen> moves <m1> <m2> ..."
+ * The position string of a position, the one writer of the format:
+ *   "position fen <startingFen> [setup <m> ...] [moves <m> ...]"
+ * An empty part is left out. The SDK specification defines the format
+ * (docs/papers/qc-sdk, "The position string") and parsePositionString
+ * reads it back. A position string doesn't carry an ending measurement's
+ * outcomes or the rules version: a caller that needs them keeps the
+ * QChessPosition or writes a PGN record.
  */
-export function gameDataToPositionString(gameData: QChessGameData): string {
-  const { startingFen, setupMoves, history } = gameData.position;
+export function positionToString(position: QChessPosition): string {
+  const { startingFen, setupMoves, history } = position;
   const parts = [`position fen ${startingFen}`];
   if (setupMoves?.length) {
     parts.push(`setup ${setupMoves.join(" ")}`);
@@ -186,13 +191,28 @@ export function gameDataToPositionString(gameData: QChessGameData): string {
   return parts.join(" ");
 }
 
+/** The position string of a game: positionToString of its position. */
+export function gameDataToPositionString(gameData: QChessGameData): string {
+  return positionToString(gameData.position);
+}
+
+const POSITION_KEYWORDS: ReadonlySet<string> = new Set(["position", "fen", "setup", "moves"]);
+
 /**
- * Parse a position string into a QChessPosition. Inverse of
- * gameDataToPositionString. Accepts the format the engine and web app
- * emit:
- *   "[position] fen <fen> [setup <m> ...] [moves <m> ...]"
- * The leading "position" keyword is optional, and the FEN may have fewer
- * than 6 fields. Returns null if no FEN is present.
+ * Read a position string into a QChessPosition, the one reader of the
+ * format positionToString writes:
+ *   "[position] [fen] <fen> [setup <m> ...] [moves <m> ...]"
+ * The grammar is the SDK specification's (docs/papers/qc-sdk, "The
+ * position string"). The leading "position" and "fen" are optional, so a
+ * FEN alone is a position string with no moves. The keywords are lower
+ * case, as the specification writes them, and each of "setup" and "moves"
+ * appears once at most, "setup" first. There is no "startpos": the usual
+ * start is written as its FEN. After "fen" the FEN may have fewer than 6
+ * fields; without it the FEN must be one fenToGameData reads, so that text
+ * which isn't a position string isn't taken for a FEN.
+ *
+ * Returns null for text that isn't a position string: no FEN, or a keyword
+ * in another case, out of order or repeated.
  *
  * Use with QCEngine.initializeFromPosition() to load a position copied
  * straight from the app (setup moves and history included).
@@ -201,31 +221,35 @@ export function parsePositionString(str: string): QChessPosition | null {
   const tokens = str.trim().split(/\s+/).filter(Boolean);
   let i = 0;
   if (tokens[i] === "position") i++;
-  if (tokens[i] !== "fen") return null;
-  i++;
+  const namedFen = tokens[i] === "fen";
+  if (namedFen) i++;
 
   const fenParts: string[] = [];
-  while (i < tokens.length && tokens[i] !== "setup" && tokens[i] !== "moves") {
-    fenParts.push(tokens[i++]);
+  const setupMoves: string[] = [];
+  const history: string[] = [];
+  let part = fenParts;
+  for (const token of tokens.slice(i)) {
+    if (token === "setup" && part === fenParts) {
+      part = setupMoves;
+    } else if (token === "moves" && part !== history) {
+      part = history;
+    } else if (POSITION_KEYWORDS.has(token.toLowerCase())) {
+      // A keyword out of its place or in another case is neither a FEN
+      // field nor a move: the text is not a position string.
+      return null;
+    } else {
+      part.push(token);
+    }
   }
   if (fenParts.length === 0) return null;
   const startingFen = fenParts.join(" ");
+  if (!namedFen && !fenToGameData(startingFen)) return null;
 
-  let setupMoves: string[] | undefined;
-  if (tokens[i] === "setup") {
-    i++;
-    const collected: string[] = [];
-    while (i < tokens.length && tokens[i] !== "moves") collected.push(tokens[i++]);
-    if (collected.length > 0) setupMoves = collected;
-  }
-
-  const history: string[] = [];
-  if (tokens[i] === "moves") {
-    i++;
-    while (i < tokens.length) history.push(tokens[i++]);
-  }
-
-  return { startingFen, ...(setupMoves ? { setupMoves } : {}), history };
+  return {
+    startingFen,
+    ...(setupMoves.length > 0 ? { setupMoves } : {}),
+    history,
+  };
 }
 
 /**

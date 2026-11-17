@@ -26,6 +26,7 @@ import {
   type QChessGameData,
   type QChessPosition,
   type RulesConfig,
+  rulesetTagValue,
 } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
@@ -36,10 +37,10 @@ import type {
   QCExplorer,
   QCExplorerEnding,
   QCExplorerResult,
+  QCForcedOutcome,
   QCEngineView,
   QCMoveChoice,
   QCMoveRecord,
-  QCMoveRefusal,
   QCPositionEval,
   QCSample,
   QCLegalMoveSet
@@ -98,7 +99,7 @@ export function measuredEndingOdds(gameData: Readonly<QChessGameData>, quantum: 
   pBoth = clamp(Math.min(pBoth, pWhite, pBlack));
   const whiteWin = pWhite - pBoth;
   const blackWin = pBlack - pBoth;
-  return { whiteWin, blackWin, draw: clamp(1 - whiteWin - blackWin) };
+  return { white_win: whiteWin, black_win: blackWin, draw: clamp(1 - whiteWin - blackWin) };
 }
 
 // ---------------------------------------------------------------------------
@@ -144,14 +145,14 @@ export class StackExplorer implements QCExplorer {
   }
 
   private endingNow(capturedPiece: string): QCExplorerEnding | null {
-    const e: GameEnding | null = this.engine.gameEndingAfterMove(capturedPiece, true);
+    const e: GameEnding | null = this.engine.gameEndingAfterMove(capturedPiece);
     if (!e) return null;
     if (e.kind === "measure") {
       return { reason: e.rule, odds: measuredEndingOdds(this.engine.getGameData(), this.engine.getQuantum()) };
     }
     return {
       reason: e.reason,
-      odds: { whiteWin: e.result === "white_win" ? 1 : 0, blackWin: e.result === "black_win" ? 1 : 0, draw: e.result === "draw" ? 1 : 0 },
+      odds: { white_win: e.result === "white_win" ? 1 : 0, black_win: e.result === "black_win" ? 1 : 0, draw: e.result === "draw" ? 1 : 0 },
     };
   }
 
@@ -194,6 +195,7 @@ export class StackExplorer implements QCExplorer {
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
       legalMoves,
       moveHistory: this.history(),
+      ruleset: rulesetTagValue(this.rules),
       quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
     }, this.engine.getQuantum(), () => this.engine.getGameData());
@@ -211,7 +213,7 @@ export class StackExplorer implements QCExplorer {
     const ending = this._ending;
     if (ending) {
       return {
-        score: 10000 * (ending.odds.whiteWin - ending.odds.blackWin),
+        score: 10000 * (ending.odds.white_win - ending.odds.black_win),
         materialBalance,
         isCheckmate: ending.reason === "king_capture" || ending.reason === "measurement" || ending.reason === "annihilation",
         isStalemate: ending.reason === "no_legal_move",
@@ -299,13 +301,13 @@ export class StackExplorer implements QCExplorer {
    */
   apply(
     choice: QCMoveChoice,
-    options?: { forceMeasurement?: "pass" | "fail" }
+    options?: { forceMeasurement?: QCForcedOutcome }
   ): QCExplorerResult {
-    const refused = (refusal: QCMoveRefusal, passProbability?: number): QCExplorerResult => ({
+    const refused = (refusal: NonNullable<QCExplorerResult["refusal"]>, passProbability?: number): QCExplorerResult => ({
       success: false,
       explorer: this,
       refusal,
-      measured: false,
+      wasMeasurement: false,
       ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
     });
     if (this._ending) return refused("game_over");
@@ -322,12 +324,12 @@ export class StackExplorer implements QCExplorer {
 
     if (forced) {
       if (passProbability === undefined) return refused("no_measurement");
-      if (forced === "pass" ? passProbability === 0 : passProbability === 1) return refused("impossible_outcome", passProbability);
+      if (forced === "m1" ? passProbability === 0 : passProbability === 1) return refused("impossible_outcome", passProbability);
     }
 
     const savedLegalMoves = this._cachedLegalMoves;
     this._cachedLegalMoves = null;
-    if (forced) this.engine.setForceMeasurement(forced === "pass" ? "m1" : "m0", { refuseImpossible: true });
+    if (forced) this.engine.setForceMeasurement(forced, { refuseImpossible: true });
     let result;
     try {
       result = this.engine.executeMove(choice);
@@ -350,7 +352,7 @@ export class StackExplorer implements QCExplorer {
     return {
       success: true,
       explorer: this,
-      measured: result.moveRecord.wasMeasurement,
+      wasMeasurement: result.moveRecord.wasMeasurement,
       measurementPassed: result.moveRecord.measurementPassed,
       ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
       ...(this._ending ? { ending: this._ending } : {})
@@ -471,7 +473,7 @@ export class LazyStackExplorer implements QCExplorer {
     return this.real().ending;
   }
 
-  apply(choice: QCMoveChoice, options?: { forceMeasurement?: "pass" | "fail" }): QCExplorerResult {
+  apply(choice: QCMoveChoice, options?: { forceMeasurement?: QCForcedOutcome }): QCExplorerResult {
     const inner = this.real();
     const result = inner.apply(choice, options);
     return result.explorer === inner ? { ...result, explorer: this } : result;

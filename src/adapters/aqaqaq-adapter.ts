@@ -10,12 +10,12 @@ import type {
   QCGameResult,
   QCLegalMoveSet
 } from "../types";
-import { isLegalChoice, legalMoveStrings, moveStringToChoice } from "../move-choice";
+import { isLegalChoice, legalChoices, legalMoveStrings, moveStringToChoice } from "../move-choice";
 import { budgetMs, BUDGET_FLOOR_MS } from "../time-budget";
 import { findCertainKingCapture, guardKingSafety } from "../king-risk";
 import { UnreplayablePositionError } from "../engine-replay";
 import { PureSDKAdapter } from "./pure-sdk-ai";
-import { EngineCrashError, EngineDesyncError, EngineEndedGameError } from "./xboard-protocol";
+import { EngineCrashError, EngineDesyncError, EngineEndedGameError, UntranslatableHistoryError } from "./xboard-protocol";
 
 /**
  * What a bot values: aqaqaq's personality options, scored for the side the
@@ -552,8 +552,8 @@ function reasonForEngineError(err: unknown): string {
   // Before the message checks: an assertion's file name can say "timeout".
   if (err instanceof EngineCrashError) return "engine_crashed";
   if (err instanceof UnreplayablePositionError) return "unreplayable_position";
+  if (err instanceof UntranslatableHistoryError) return "untranslatable_history";
   if (err instanceof Error) {
-    if (err.name === "UntranslatableHistoryError") return "untranslatable_history";
     if (/timeout|timed out/i.test(err.message)) return "timeout";
     if (/no legal move/i.test(err.message)) return "engine_no_move";
   }
@@ -600,14 +600,7 @@ function withoutQuantumMoves(view: QCEngineView): QCEngineView {
 }
 
 function pickRandomLegalMove(legalMoves: QCLegalMoveSet): QCMoveChoice | null {
-  const all: QCMoveChoice[] = [];
-  for (const m of legalMoves.standard) {
-    all.push(m.promotionChoices?.length
-      ? { type: "standard", from: m.from, to: m.to, promotion: m.promotionChoices[0] }
-      : { type: "standard", from: m.from, to: m.to });
-  }
-  for (const m of legalMoves.splits) all.push({ type: "split", from: m.from, targetA: m.targetA, targetB: m.targetB });
-  for (const m of legalMoves.merges) all.push({ type: "merge", sourceA: m.sourceA, sourceB: m.sourceB, to: m.to });
+  const all = legalChoices(legalMoves);
   if (all.length === 0) return null;
   return all[Math.floor(Math.random() * all.length)];
 }

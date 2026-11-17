@@ -22,7 +22,7 @@
  * here names the piece on every square.
  */
 
-import { getFile, getRank, isEmptyProbability, isFullProbability } from "./board";
+import { getFile, getRank, isSuperposed } from "./board";
 import { MoveType, MoveVariant, type QChessBoardState, type QChessMove } from "./types";
 
 /** Times a position has to occur to end the game (see measuredEnding.ts). */
@@ -34,8 +34,7 @@ export function repetitionKey(board: QChessBoardState): string {
 }
 
 function isClassicalSquare(board: QChessBoardState, sq: number): boolean {
-  const p = board.probabilities[sq];
-  return isEmptyProbability(p) || isFullProbability(p);
+  return !isSuperposed(board.probabilities[sq]);
 }
 
 /** Every square a slide passes through, both ends included. */

@@ -1,19 +1,25 @@
-// Common interface for chess-on-QF adapters.
+// The quantum adapter the engine, the SDK and the app play through.
 //
-// Both the legacy port-backed QuantumChessQuantumAdapter (adapter.ts)
-// and the WASM-backed QuantumChessQuantumAdapterWasm (wasmAdapter.ts)
-// satisfy this surface. Consumers should type their dependency
-// against this interface instead of either concrete class — that
-// way the adapter implementation is swappable without changing
-// call sites.
+// QuantumChessQuantumAdapterWasm (wasmAdapter.ts), over the qc-game
+// engine, is the one real implementation; the web app's classical test
+// fake (apps/web/src/test-support/fakes.ts) is the only other. Consumers
+// type their dependency against this interface rather than the class, so
+// a test can hand the engine a fake.
 //
-// The snapshot / record types are opaque (`unknown`) — each
-// implementation chooses its own shape (the WASM facade returns a
-// frame ID), and the consumer passes the value back verbatim on rollback.
+// Undo handles are opaque (`unknown`): each implementation chooses its
+// own shape (the wasm facade returns a frame ID), and the consumer passes
+// the value back verbatim.
 
-import type { QChessGameData, QChessMove, QuantumMoveResult } from "../core";
+import type { QChessGameData, QChessMove } from "../core";
 
 import type { EntanglementVisualLink, RelativePhaseVisualLink } from "./visualTelemetry";
+
+/** What applying one move did. Returned by QuantumChessAdapter.applyMove. */
+export interface QuantumMoveResult {
+  applied: boolean;
+  measured: boolean;
+  measurementPassed?: boolean;
+}
 
 /** P(A, B) over the four occupancies of two squares; 0 empty, 1 occupied. */
 export interface JointOccupancy {
@@ -26,7 +32,6 @@ export interface JointOccupancy {
 export interface QuantumChessAdapter {
   // Lifecycle.
   initializeClassical(pieces: string[]): void;
-  isFullyClassical(): boolean;
   hasSquareProperty(square: number): boolean;
   /** Release any underlying simulation state. Idempotent. */
   dispose(): void;
@@ -41,8 +46,6 @@ export interface QuantumChessAdapter {
   /** The simulator's cap on basis states in one entangled component. */
   maxStateSize(): number;
   getExistenceProbability(square: number): number;
-  /** Sum of all squares' existence probabilities. Used to detect collapsed states. */
-  getTotalProbability(): number;
   /**
    * Measure one square, with no projection after it. `requested` (0 or 1)
    * forces that outcome; -1, the default, draws it. An outcome whose chance
@@ -50,19 +53,23 @@ export interface QuantumChessAdapter {
    */
   measureSquare(square: number, requested?: number): number;
 
-  // Undo.
-  captureBookkeeping(): unknown;
-  restoreBookkeeping(snapshot: unknown): void;
+  // Undo. One frame guards one move (or one measurement to take back).
   /**
-   * Discard a snapshot without rolling back — the move it guards is now
-   * permanent. Every captureBookkeeping() must be matched by exactly one
-   * restoreBookkeeping() or commitBookkeeping(); an unmatched snapshot
-   * keeps the simulation's undo state alive forever.
+   * Open an undo frame. From here the simulator records every gate, copies
+   * the state before the first projection, and keeps the bookkeeping it had,
+   * so rolling the frame back restores the position exactly, measured or
+   * not. Every pushFrame() is matched by exactly one rollbackFrame() or
+   * commitFrame(); an unmatched frame keeps the simulation's undo state, and
+   * the retired quantum properties it pins, alive forever.
+   *
+   * Frames nest. Rolling back or committing a frame does the same to every
+   * frame opened after it.
    */
-  commitBookkeeping(snapshot: unknown): void;
-  startRecording(): void;
-  stopRecording(): unknown;
-  undoRecordedOps(ops: unknown): void;
+  pushFrame(): unknown;
+  /** Put back everything since `frame` was pushed, and close it. */
+  rollbackFrame(frame: unknown): void;
+  /** Close `frame` without rolling back: what it guards is now permanent. */
+  commitFrame(frame: unknown): void;
 
   // Reads of the state a player sees: what the board's rings draw.
   /**
@@ -73,13 +80,13 @@ export interface QuantumChessAdapter {
   /**
    * The relative phase between A occupied with B empty and A empty with B
    * occupied: the angle and magnitude of that off-diagonal entry of the two
-   * squares' reduced density matrix. Null when the magnitude is below 1e-6
+   * squares' reduced density matrix. Null when the magnitude is below PROBABILITY_EPSILON
    * (no coherence to read) or either square is classical.
    */
   computeRelativePhase(squareA: number, squareB: number): { radians: number; magnitude: number } | null;
 
   // Visualization (overlays). Implementations may return empty arrays
   // when the underlying state has no superposition to summarize.
-  computeEntanglementLinks(gameData: QChessGameData, threshold?: number): EntanglementVisualLink[];
+  computeEntanglementLinks(): EntanglementVisualLink[];
   computeRelativePhaseLinks(gameData: QChessGameData): RelativePhaseVisualLink[];
 }

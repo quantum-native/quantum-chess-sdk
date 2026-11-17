@@ -1,4 +1,4 @@
-import { CLASSICAL_START_FEN, type GameEnding } from "./core";
+import { CLASSICAL_START_FEN, clockAfterMove, type EndingMeasurement, type GameEnding } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
@@ -63,6 +63,11 @@ export class QCMatchRunner {
    * an ending, which the next ending check calls.
    */
   private standingEndingCheck = false;
+  /**
+   * The start's recorded ending measurement, if it has one: the position's
+   * standing ending is measured to it instead of drawn again.
+   */
+  private startEndingMeasurement: readonly EndingMeasurement[] | undefined;
   /** The board's ply at the match's first turn: the ply cap counts from here. */
   private startPly = 0;
   /** Outcomes the match's owner fixed with forceOutcomeAt, by ply. */
@@ -106,7 +111,9 @@ export class QCMatchRunner {
     // replay ignores turn order. applySandboxToEngine then sets the switch
     // as the match plays it.
     if (config.sandbox) engine.setIgnoreTurnOrder(true);
-    engine.initializeFromPosition(position);
+    const { endingMeasurement, ...moves } = position;
+    engine.initializeFromPosition(moves);
+    this.startEndingMeasurement = endingMeasurement;
 
     this.sandbox = config.sandbox
       ? {
@@ -161,7 +168,7 @@ export class QCMatchRunner {
       const ply = gameData.board.ply;
 
       if (ply - this.startPly >= maxPly) {
-        return this.endGame("draw", "max_ply", onEvent);
+        return this.endGame(null, "max_ply", onEvent);
       }
 
       const isWhiteTurn = ply % 2 === 0;
@@ -181,8 +188,8 @@ export class QCMatchRunner {
       // on and back off before the next move calls nothing.
       if (this.standingEndingCheck && this.winConditionsOn()) {
         this.standingEndingCheck = false;
-        const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
-        if (standing) return this.endOnEnding(standing, onEvent);
+        const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
+        if (standing) return this.endOnEnding(standing, onEvent, this.startEndingMeasurement);
       }
 
       // A position with no legal move is over before anyone moves. With the
@@ -232,7 +239,7 @@ export class QCMatchRunner {
         const failureClass = isOOM ? "search_oom" as const : "player_exception" as const;
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" threw during chooseMove (${failureClass}):`, msg);
         onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
-        const winner = isWhiteTurn ? "black" : "white";
+        const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, reason, onEvent, {
           faultPlayer: faultColor,
           failureClass,
@@ -251,7 +258,7 @@ export class QCMatchRunner {
       // failure, as an illegal move is, and not a crash of the match.
       if (choice === null || typeof choice !== "object") {
         onEvent?.({ type: "error", ply, message: `${activePlayer.name} returned no move` });
-        return this.endGame(isWhiteTurn ? "black" : "white", "illegal_move", onEvent, {
+        return this.endGame(isWhiteTurn ? "black_win" : "white_win", "illegal_move", onEvent, {
           faultPlayer: faultColor,
           failureClass: "execution_failure",
           attemptedMove: JSON.stringify(choice) ?? "undefined",
@@ -261,24 +268,23 @@ export class QCMatchRunner {
       // How the player arrived at the move.
       const choiceMeta = choice.meta;
 
-      // Deduct time
+      // Charge the turn by qc-core's clock rule: the game's first move is
+      // free, a side at zero has lost on time, and the increment is added
+      // in full with no cap.
       if (config.timeControl) {
-        const elapsed = turnMs;
-        if (isWhiteTurn) {
-          this.whiteMs -= elapsed;
-          if (this.whiteMs <= 0) {
-            return this.endGame("black", "timeout", onEvent);
-          }
-          this.whiteMs += config.timeControl.incrementSeconds * 1000;
-          this.whiteMs = Math.min(this.whiteMs, config.timeControl.maxSeconds * 1000);
-        } else {
-          this.blackMs -= elapsed;
-          if (this.blackMs <= 0) {
-            return this.endGame("white", "timeout", onEvent);
-          }
-          this.blackMs += config.timeControl.incrementSeconds * 1000;
-          this.blackMs = Math.min(this.blackMs, config.timeControl.maxSeconds * 1000);
+        const after = clockAfterMove(
+          isWhiteTurn ? this.whiteMs : this.blackMs,
+          turnMs,
+          config.timeControl.incrementSeconds * 1000,
+          engine.getMoveHistory().length,
+        );
+        if (after.outOfTime) {
+          if (isWhiteTurn) this.whiteMs = 0;
+          else this.blackMs = 0;
+          return this.endGame(isWhiteTurn ? "black_win" : "white_win", "timeout", onEvent);
         }
+        if (isWhiteTurn) this.whiteMs = after.remainingMs;
+        else this.blackMs = after.remainingMs;
 
         onEvent?.({
           type: "clock",
@@ -303,7 +309,7 @@ export class QCMatchRunner {
       if (!isLegalChoice(choice, view.legalMoves) || engine.rulesetRefusal(choice)) {
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}:`, JSON.stringify(choice));
         onEvent?.({ type: "error", ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` });
-        const winner = isWhiteTurn ? "black" : "white";
+        const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, "illegal_move", onEvent, {
           faultPlayer: faultColor,
           failureClass: "quantum_divergence",
@@ -410,7 +416,7 @@ export class QCMatchRunner {
           continue;
         }
         console.error(`[QCMatchRunner] Move execution failed for ${activePlayer.name}:`, choice, result.moveRecord);
-        const winner = isWhiteTurn ? "black" : "white";
+        const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, "illegal_move", onEvent, {
           faultPlayer: faultColor,
           failureClass: "execution_failure",
@@ -458,7 +464,7 @@ export class QCMatchRunner {
       if (!this.winConditionsOn()) continue;
       // This check covers the position the win condition was turned on in.
       this.standingEndingCheck = false;
-      const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".", true);
+      const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".");
       if (ending?.kind === "over" && ending.reason !== "no_legal_move") {
         console.warn(`[QCMatchRunner] Win detected: ${ending.result} after ply ${engine.getGameData().board.ply}. Move: ${result.moveRecord.moveString}`);
       }
@@ -473,7 +479,11 @@ export class QCMatchRunner {
    * End the match on an ending gameEndingAfterMove found. A measured ending
    * measures the board here, unless a server decides the game.
    */
-  private async endOnEnding(ending: GameEnding, onEvent?: QCMatchEventHandler): Promise<QCGameResult> {
+  private async endOnEnding(
+    ending: GameEnding,
+    onEvent?: QCMatchEventHandler,
+    recorded?: readonly EndingMeasurement[]
+  ): Promise<QCGameResult> {
     const engine = this.engine!;
     if (ending.kind === "over") {
       if (ending.reason !== "no_legal_move") {
@@ -492,8 +502,7 @@ export class QCMatchRunner {
       // already gone still reads as a capture here — the record cannot
       // tell that sub-case apart, and attacking the king's own square
       // reads as a capture win to the player anyway.
-      const winner = ending.result === "white_win" ? "white" : ending.result === "black_win" ? "black" : "draw";
-      return this.endGame(winner, ending.reason, onEvent);
+      return this.endGame(ending.result, ending.reason, onEvent);
     }
     // Fifty-move rule and threefold repetition: the whole board is
     // measured and the surviving kings decide. With a server deciding the
@@ -504,9 +513,8 @@ export class QCMatchRunner {
       await this.untilAborted();
       return this.endGame(null, "abort", onEvent);
     }
-    const outcome = engine.measureForEnding();
-    const winner = outcome === "white_win" ? "white" : outcome === "black_win" ? "black" : "draw";
-    return this.endGame(winner, ending.rule, onEvent);
+    const outcome = engine.measureForEnding(recorded);
+    return this.endGame(outcome, ending.rule, onEvent);
   }
 
   /** Whether this match calls endings: always, except a sandbox with the win condition off. */
@@ -627,7 +635,7 @@ export class QCMatchRunner {
   }
 
   private endGame(
-    winner: QCGameResult["winner"],
+    gameResult: QCGameResult["result"],
     reason: QCGameResult["reason"],
     onEvent?: QCMatchEventHandler,
     diagnostics?: QCGameDiagnostics
@@ -637,7 +645,7 @@ export class QCMatchRunner {
     const endingMeasurement = engine.getGameData().position.endingMeasurement;
 
     const result: QCGameResult = {
-      winner,
+      result: gameResult,
       reason,
       totalPly: engine.getGameData().board.ply,
       moveHistory: [...engine.getMoveHistory()],

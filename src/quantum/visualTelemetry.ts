@@ -1,18 +1,9 @@
-import { isBlackPiece, PROBABILITY_EPSILON, type QChessGameData } from "../core";
+import { isEmptyProbability, type QChessGameData } from "../core";
 
-export interface ProbabilityRingVisual {
-  value: number;
-  visible: boolean;
-  color: string;
-  thickness: number;
-  opacity: number;
-}
-
+/** One square's existence probability, as the simulator holds it. */
 export interface SquareVisualTelemetry {
   square: number;
-  piece: string;
   probability: number;
-  ring: ProbabilityRingVisual;
 }
 
 export interface EntanglementVisualLink {
@@ -30,27 +21,15 @@ export interface RelativePhaseVisualLink {
   confidence: number;
 }
 
-export interface MeasurementImpactVisual {
-  square: number;
-  /** Change in probability if hovered square measures IN (occupied). */
-  deltaIfIn: number;
-  /** Change in probability if hovered square measures OUT (empty). */
-  deltaIfOut: number;
-}
-
-export interface QuantumVisualCapabilities {
-  probabilityRings: true;
-  entanglement: boolean;
-  relativePhase: boolean;
-}
-
+/**
+ * What the board's quantum overlays draw for one position: the
+ * probabilities of the squares that hold a piece or a quantum property,
+ * and the entanglement and relative-phase links when they were asked for.
+ */
 export interface QuantumVisualSnapshot {
-  revision: number;
   squares: SquareVisualTelemetry[];
   entanglement: EntanglementVisualLink[];
   relativePhase: RelativePhaseVisualLink[];
-  capabilities: QuantumVisualCapabilities;
-  warnings: string[];
 }
 
 export interface QuantumVisualAdapter {
@@ -58,74 +37,28 @@ export interface QuantumVisualAdapter {
   hasSquareProperty(square: number): boolean;
 }
 
-export interface QuantumRelationshipProvider {
-  getEntanglement?(gameData: QChessGameData): EntanglementVisualLink[];
-  getRelativePhase?(gameData: QChessGameData): RelativePhaseVisualLink[];
-}
-
-export interface QuantumVisualSnapshotOptions {
-  revision?: number;
-  probabilityEpsilon?: number;
-  ringColor?: string;
-  ringThickness?: number;
-  relationshipProvider?: QuantumRelationshipProvider;
+/** The links to compute; a link kind left out comes back empty. */
+export interface QuantumVisualLinks {
+  entanglement?: () => EntanglementVisualLink[];
+  relativePhase?: () => RelativePhaseVisualLink[];
 }
 
 export function createQuantumVisualSnapshot(
   gameData: QChessGameData,
   adapter: QuantumVisualAdapter,
-  options: QuantumVisualSnapshotOptions = {}
+  links: QuantumVisualLinks = {}
 ): QuantumVisualSnapshot {
-  const epsilon = options.probabilityEpsilon ?? PROBABILITY_EPSILON;
-  const whiteRingColor = options.ringColor ?? "#ff20d0";
-  const blackRingColor = "#ff6600";
-  const ringThickness = options.ringThickness ?? 3;
-
   const squares: SquareVisualTelemetry[] = [];
   for (let square = 0; square < 64; square += 1) {
     const probability = adapter.getExistenceProbability(square);
     const piece = gameData.board.pieces[square] ?? ".";
-    const active = piece !== "." || probability > epsilon || adapter.hasSquareProperty(square);
-    if (!active) {
-      continue;
-    }
-
-    squares.push({
-      square,
-      piece,
-      probability,
-      ring: {
-        value: probability,
-        visible: probability > epsilon && probability < 1 - epsilon,
-        color: isBlackPiece(piece) ? blackRingColor : whiteRingColor,
-        thickness: ringThickness,
-        opacity: Math.max(0.15, Math.min(1, probability))
-      }
-    });
-  }
-
-  const entanglement = options.relationshipProvider?.getEntanglement?.(gameData) ?? [];
-  const relativePhase = options.relationshipProvider?.getRelativePhase?.(gameData) ?? [];
-  const capabilities: QuantumVisualCapabilities = {
-    probabilityRings: true,
-    entanglement: typeof options.relationshipProvider?.getEntanglement === "function",
-    relativePhase: typeof options.relationshipProvider?.getRelativePhase === "function"
-  };
-
-  const warnings: string[] = [];
-  if (!capabilities.entanglement) {
-    warnings.push("Entanglement overlay provider not configured.");
-  }
-  if (!capabilities.relativePhase) {
-    warnings.push("Relative phase overlay provider not configured.");
+    if (piece === "." && isEmptyProbability(probability) && !adapter.hasSquareProperty(square)) continue;
+    squares.push({ square, probability });
   }
 
   return {
-    revision: options.revision ?? 0,
     squares,
-    entanglement,
-    relativePhase,
-    capabilities,
-    warnings
+    entanglement: links.entanglement?.() ?? [],
+    relativePhase: links.relativePhase?.() ?? [],
   };
 }

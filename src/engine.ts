@@ -20,11 +20,9 @@ import {
   MoveType,
   slidePathSquares,
   formatRiderSuffix,
-  isWholeQuarterPhase,
   normalizePhaseQuarters,
   normalizeSplitShare,
-  isSpellableSplitShare,
-  SPLIT_SHARE_SCALE,
+  rulesetRefusal,
   measureWholeBoard,
   measuredEndingResult,
   gameEndingAfterMove as endingAfterMove,
@@ -34,14 +32,16 @@ import {
   repetitionKey,
   isEmptyProbability,
   isFullProbability,
+  isSuperposed,
   totalPieceCount,
   type MeasuredEndingRule,
   type EndingMeasurement,
-  moveSizeLimitMessage
+  moveSizeLimitMessage,
+  rulesetTagValue,
 } from "./core";
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
 import { buildLegalMoveSet } from "./legal-moves";
-import { moveToChoice } from "./move-choice";
+import { choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
 import { viewWithPairs } from "./pairs";
 import type {
   QCEngineView,
@@ -184,12 +184,10 @@ const SETUP_LEGAL_OPTIONS: LegalTargetOptions = legalTargetOptions(true);
 interface EngineUndoEntry {
   gameData: QChessGameData;           // full gameData before the move
   moveHistoryLength: number;          // moveHistory.length before the move
-  // Opaque per-adapter snapshot returned by captureBookkeeping; the
-  // engine just stores it and passes it back to restoreBookkeeping
-  // verbatim. The WASM adapter returns a frame ID.
-  adapterBookkeeping: unknown;
-  /** Recorded quantum operations for reverse undo. Opaque per-adapter. */
-  recordedOps?: unknown;
+  // The adapter's undo frame for the move, opaque to the engine: it is
+  // passed back verbatim to roll the move back or commit it. The wasm
+  // adapter returns a frame ID.
+  frame: unknown;
 }
 
 export class QCEngine {
@@ -392,15 +390,14 @@ export class QCEngine {
       ? {
           moveString: played, notation: played,
           ply: gameData.board.ply,
-          wasBlocked: false,
-          wasMeasurement: quantumResult.measured,
+                    wasMeasurement: quantumResult.measured,
           measurementPassed: quantumResult.measured ? true : undefined,
           ...(captured ? { capturedPiece: captured } : {})
         }
       : {
           moveString: played, notation: played,
           ply: gameData.board.ply,
-          wasBlocked: true, wasMeasurement: true, measurementPassed: false
+          wasMeasurement: true, measurementPassed: false
         });
 
     return nextData;
@@ -418,6 +415,7 @@ export class QCEngine {
       sideToMove: this.gameData.board.ply % 2 === 0 ? "white" : "black",
       legalMoves: buildLegalMoveSet(this.gameData, opts),
       moveHistory: this.moveHistory,
+      ruleset: rulesetTagValue(this.rules),
       quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
     }, this.quantum, () => this.gameData);
@@ -464,8 +462,8 @@ export class QCEngine {
    * gameEnding.ts). `capturedPiece` is what stood on the move's target.
    * A "measure" ending is the caller's to run with measureForEnding.
    */
-  gameEndingAfterMove(capturedPiece: string, winConditions = true): GameEnding | null {
-    return endingAfterMove(this.gameData, capturedPiece, { legal: this.legalOptions(), winConditions });
+  gameEndingAfterMove(capturedPiece: string): GameEnding | null {
+    return endingAfterMove(this.gameData, capturedPiece, { legal: this.legalOptions() });
   }
 
   /** The fifty-move or repetition rule, if the position has reached one. */
@@ -570,25 +568,24 @@ export class QCEngine {
       return {
         success: false,
         gameData: this.gameData,
-        moveRecord: { moveString: "", notation: "", ply: this.gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString: "", notation: "", ply: this.gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: ruleError,
         refusal: "ruleset"
       };
     }
 
-    // Save undo entry BEFORE executing — always capture bookkeeping
-    // and record quantum operations for reverse undo.
+    // Open the move's undo frame BEFORE executing: from here the adapter
+    // records what the move does to the simulator.
     const undoEntry: EngineUndoEntry = {
       gameData: cloneGameData(this.gameData),
       moveHistoryLength: this.moveHistory.length,
-      adapterBookkeeping: this.quantum.captureBookkeeping(),
+      frame: this.quantum.pushFrame(),
     };
 
-    // Start recording quantum operations for undo
-    this.quantum.startRecording();
-
-    const phaseQuarters = normalizePhaseQuarters(choice.phaseQuarters);
+    // rulesetRefusal above has checked the riders are whole numbers.
+    const riders = choiceRiders(choice) ?? {};
+    const phaseQuarters = normalizePhaseQuarters(riders.phaseQuarters);
     let result: QCMoveExecutionResult;
     try {
       switch (choice.type) {
@@ -597,12 +594,12 @@ export class QCEngine {
           break;
         case "split":
           result = this.executeSplitMove(
-            choice.from, choice.targetA, choice.targetB, phaseQuarters, normalizeSplitShare(choice.splitShare)
+            choice.from, choice.targetA, choice.targetB, phaseQuarters, normalizeSplitShare(riders.splitShare)
           );
           break;
         case "merge":
           result = this.executeMergeMove(
-            choice.sourceA, choice.sourceB, choice.to, phaseQuarters, normalizeSplitShare(choice.splitShare)
+            choice.sourceA, choice.sourceB, choice.to, phaseQuarters, normalizeSplitShare(riders.splitShare)
           );
           break;
       }
@@ -618,8 +615,7 @@ export class QCEngine {
       // otherwise reach the caller as a bare number with no word of the
       // move.
       try {
-        this.quantum.undoRecordedOps(this.quantum.stopRecording());
-        this.quantum.restoreBookkeeping(undoEntry.adapterBookkeeping);
+        this.quantum.rollbackFrame(undoEntry.frame);
       } catch (undoErr) {
         throw new Error(
           `QCEngine.executeMove: the simulator failed part way through the move (${thrownText(err)}), and undoing it failed too (${thrownText(undoErr)}); the simulator no longer holds the game's position`,
@@ -632,23 +628,16 @@ export class QCEngine {
       throw new Error(`QCEngine.executeMove: the simulator failed part way through the move (${thrownText(err)}); the move was undone`, { cause: err });
     }
 
-    const recordedOps = this.quantum.stopRecording();
     if (result.success) {
-      undoEntry.recordedOps = recordedOps;
       this.undoStack.push(undoEntry);
     } else {
-      // Move failed — reverse any partial operations, then release the
-      // bookkeeping snapshot too. Undoing only the recorded ops leaves the
-      // snapshot unmatched, and an unmatched snapshot is never released by
-      // the adapter: a search that rejects many moves would leak one per
-      // rejection. We don't peek inside either handle (their shapes are
-      // adapter-specific); the adapter is responsible for handling the
-      // "nothing to undo" case as a no-op. A move refused for an impossible
-      // forced outcome comes here too: it drew the other outcome and ran the
-      // projection after it, and the adapter's frames undo both exactly,
-      // since they copy the state before a projection.
-      this.quantum.undoRecordedOps(recordedOps);
-      this.quantum.restoreBookkeeping(undoEntry.adapterBookkeeping);
+      // Move failed: roll back whatever it did, which also closes its frame.
+      // A frame left open is never released by the adapter, so a search
+      // that rejects many moves would leak one per rejection. A move refused
+      // for an impossible forced outcome comes here too: it drew the other
+      // outcome and ran the projection after it, and the frame undoes both
+      // exactly, since it copies the state before a projection.
+      this.quantum.rollbackFrame(undoEntry.frame);
     }
     return result;
   }
@@ -668,24 +657,10 @@ export class QCEngine {
     const entry = this.undoStack.pop();
     if (!entry) return false;
 
-    // We trust the adapter's undoRecordedOps to no-op when nothing
-    // needs undoing; the shape of entry.recordedOps is opaque to us.
-    if (entry.recordedOps !== undefined) {
-      try {
-        this.quantum.undoRecordedOps(entry.recordedOps);
-      } catch (err) {
-        throw new Error(
-          `QCEngine.undoMove: the simulator failed undoing the move (${thrownText(err)}); it no longer holds the game's position`,
-          { cause: err },
-        );
-      }
-    }
-
-    // Restore adapter bookkeeping (per-square quantum property slots, etc.).
-    // A throw from the simulator is a bare number, so it gets the same words
-    // as a failed undo of the gates.
+    // A throw from the simulator is a bare number, so it is wrapped in an
+    // Error that says what failed.
     try {
-      this.quantum.restoreBookkeeping(entry.adapterBookkeeping);
+      this.quantum.rollbackFrame(entry.frame);
     } catch (err) {
       throw new Error(
         `QCEngine.undoMove: the simulator failed undoing the move (${thrownText(err)}); it no longer holds the game's position`,
@@ -716,7 +691,7 @@ export class QCEngine {
    */
   commitUndoStack(): void {
     const oldest = this.undoStack[0];
-    if (oldest) this.quantum.commitBookkeeping(oldest.adapterBookkeeping);
+    if (oldest) this.quantum.commitFrame(oldest.frame);
     this.undoStack = [];
   }
 
@@ -727,36 +702,14 @@ export class QCEngine {
    * The legal move set is gated on the move kinds the same way; the riders
    * are on the choice alone, so the match and the environment ask here, and
    * executeMove refuses again for callers that skip them.
+   *
+   * The check is qc-core's rulesetRefusal, the one the relay runs on every
+   * online move: the engine only supplies the game's rules.
    */
   rulesetRefusal(choice: QCMoveChoice): string | null {
-    const phaseQuarters = normalizePhaseQuarters(choice.phaseQuarters);
-    if (phaseQuarters && !(this.rules.quantumEnabled && this.rules.allowPhaseRotation)) {
-      return "Phase rotation is not allowed by the active ruleset.";
-    }
-    if (phaseQuarters && !isWholeQuarterPhase(phaseQuarters) && !this.rules.phaseAnyAngle) {
-      return "The active ruleset only allows phase rotations in quarter turns.";
-    }
-    if (
-      (choice.type === "split" || choice.type === "merge") &&
-      choice.splitShare !== undefined &&
-      !isSpellableSplitShare(choice.splitShare)
-    ) {
-      return `Split strength is the share sent to the first square, a whole percent from 1 to ${SPLIT_SHARE_SCALE - 1}.`;
-    }
-    if (
-      (choice.type === "split" || choice.type === "merge") &&
-      normalizeSplitShare(choice.splitShare) !== undefined &&
-      !this.rules.allowSplitStrength
-    ) {
-      return "Split strength is not allowed by the active ruleset.";
-    }
-    if (choice.type === "split" && !(this.rules.quantumEnabled && this.rules.allowSplit)) {
-      return "Split moves are not allowed by the active ruleset.";
-    }
-    if (choice.type === "merge" && !(this.rules.quantumEnabled && this.rules.allowMerge)) {
-      return "Merge moves are not allowed by the active ruleset.";
-    }
-    return null;
+    const move = choiceRulesetMove(choice);
+    if (!move) return "A phase is a whole number of degrees and a share a whole percent.";
+    return rulesetRefusal(move, this.rules);
   }
 
   /**
@@ -793,7 +746,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -804,17 +757,14 @@ export class QCEngine {
     // interrogate.
     const pathHadSuperposedPiece =
       move.type === MoveType.Slide &&
-      slidePathSquares(source, target).some((sq) => {
-        const p = gameData.board.probabilities[sq];
-        return !isEmptyProbability(p) && !isFullProbability(p);
-      });
+      slidePathSquares(source, target).some((sq) => isSuperposed(gameData.board.probabilities[sq]));
 
     const sizeRefusal = this.stateSizeRefusal(move);
     if (sizeRefusal) {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: sizeRefusal,
         refusal: "size_limit"
@@ -826,7 +776,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
         refusal: "impossible_outcome"
@@ -853,8 +803,7 @@ export class QCEngine {
           moveString: failedNotation,
           notation: failedNotation,
           ply: gameData.board.ply,
-          wasBlocked: true,
-          wasMeasurement: true,
+                    wasMeasurement: true,
           measurementPassed: false,
           moverWasSuperposed,
           probabilitiesAfter: [...next.board.probabilities]
@@ -866,7 +815,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText
       };
     }
@@ -879,8 +828,7 @@ export class QCEngine {
       moveString: appliedNotation,
       notation: appliedNotation,
       ply: gameData.board.ply,
-      wasBlocked: false,
-      wasMeasurement: quantumResult.measured,
+            wasMeasurement: quantumResult.measured,
       measurementPassed: quantumResult.measured ? true : undefined,
       moverWasSuperposed,
       capturedPiece: capturedPieceOf(gameData, move),
@@ -906,7 +854,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString: "", notation: "", ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString: "", notation: "", ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -917,7 +865,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -927,7 +875,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: sizeRefusal,
         refusal: "size_limit"
@@ -939,7 +887,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
         refusal: "impossible_outcome"
@@ -954,7 +902,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText
       };
     }
@@ -970,8 +918,7 @@ export class QCEngine {
       moveString: splitNotation,
       notation: splitNotation,
       ply: gameData.board.ply,
-      wasBlocked: false,
-      wasMeasurement: quantumResult.measured,
+            wasMeasurement: quantumResult.measured,
       measurementPassed: quantumResult.measured ? true : undefined,
       probabilitiesAfter: [...nextData.board.probabilities]
     };
@@ -994,7 +941,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -1004,7 +951,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: sizeRefusal,
         refusal: "size_limit"
@@ -1016,7 +963,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
         refusal: "impossible_outcome"
@@ -1031,7 +978,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasBlocked: false, wasMeasurement: false },
+        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText
       };
     }
@@ -1047,8 +994,7 @@ export class QCEngine {
       moveString: mergeNotation,
       notation: mergeNotation,
       ply: gameData.board.ply,
-      wasBlocked: false,
-      wasMeasurement: quantumResult.measured,
+            wasMeasurement: quantumResult.measured,
       measurementPassed: quantumResult.measured ? true : undefined,
       probabilitiesAfter: [...nextData.board.probabilities]
     };

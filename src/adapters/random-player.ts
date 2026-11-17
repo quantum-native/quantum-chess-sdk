@@ -4,6 +4,7 @@ import type {
   QCMoveChoice,
   QCGameResult
 } from "../types";
+import { legalChoices } from "../move-choice";
 
 /**
  * AI that picks a uniformly random legal move each turn.
@@ -22,28 +23,8 @@ export class RandomPlayer implements QCPlayer {
   }
 
   async chooseMove(view: QCEngineView): Promise<QCMoveChoice> {
-    const { legalMoves } = view;
-
-    const all: QCMoveChoice[] = [
-      ...legalMoves.standard.map((m): QCMoveChoice => ({
-        type: "standard",
-        from: m.from,
-        to: m.to,
-        ...(m.promotionChoices ? { promotion: m.promotionChoices[Math.floor(Math.random() * m.promotionChoices.length)] } : {})
-      })),
-      ...legalMoves.splits.map((m): QCMoveChoice => ({
-        type: "split",
-        from: m.from,
-        targetA: m.targetA,
-        targetB: m.targetB
-      })),
-      ...legalMoves.merges.map((m): QCMoveChoice => ({
-        type: "merge",
-        sourceA: m.sourceA,
-        sourceB: m.sourceB,
-        to: m.to
-      }))
-    ];
+    // A promoting pawn becomes a random piece too.
+    const all = legalChoices(view.legalMoves, (choices) => choices[Math.floor(Math.random() * choices.length)]);
 
     if (all.length === 0) {
       throw new Error("RandomPlayer: no legal moves available");

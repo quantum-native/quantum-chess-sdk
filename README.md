@@ -61,8 +61,10 @@ You return one of:
 
 Two optional riders exist for rulesets that allow them; the engine refuses a rider the active rules forbid:
 
-- **`phaseQuarters`** -- a phase rotation of the moving piece, in quarter turns, snapped to a whole degree. Written `.p<degrees>` in a record, so `phaseQuarters: 1` is `.p90`. Needs `allowPhaseRotation`; any angle other than a whole quarter turn also needs `phaseAnyAngle`.
-- **`splitShare`** -- on a split or merge, the share of the piece sent to the first target, snapped to a whole percent strictly between 0 and 1. Written `.s<percent>`, so `splitShare: 0.25` is `.s25`. Needs `allowSplitStrength`. A merge at a share undoes the split at that share.
+- **`phaseDegrees`** -- a phase rotation of the moving piece, in whole degrees, taken modulo 360. Written `.p<degrees>` in a record, so `phaseDegrees: 90` is `.p90`. Needs `phase` in the ruleset.
+- **`sharePercent`** -- on a split or merge, the share of the piece sent to the first target, a whole percent from 1 to 99. Written `.s<percent>`, so `sharePercent: 25` is `.s25`. Needs `share` in the ruleset unless it is 50, the standard split. A merge at a share undoes the split at that share.
+
+A rider that isn't a whole number is an illegal move; nothing is rounded.
 
 ## Explorer (Lookahead)
 
@@ -94,7 +96,7 @@ async chooseMove(view, explorer, clock) {
 
 ### Explorer Methods
 
-- **`apply(choice, opts?)`** -- try a move, returns `{ success, measured, measurementPassed, measurementPassProbability }`. Every `success: true` result is paired with exactly one `undo()`; a `success: false` result changed nothing and must not be undone.
+- **`apply(choice, opts?)`** -- try a move, returns `{ success, wasMeasurement, measurementPassed, measurementPassProbability }`. Every `success: true` result is paired with exactly one `undo()`; a `success: false` result changed nothing and must not be undone.
 - **`undo()`** -- undo the last apply. The position comes back exactly, quantum state included, even after a measurement.
 - **`fork(count?)`** -- independent explorers at the current position, for parallel search. Dispose each one you fork.
 - **`sample(count)`** -- measure the whole board `count` times on copies, without touching this explorer.
@@ -106,14 +108,14 @@ async chooseMove(view, explorer, clock) {
 Some moves measure, and the outcome is random. `measurementPassProbability` is read before the move runs, so a search can play each branch with `forceMeasurement` and weight them:
 
 ```typescript
-const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+const pass = explorer.apply(choice, { forceMeasurement: "m1" });
 if (pass.success) {
   const passScore = explorer.evaluate().score;
   explorer.undo();
 
   const p = pass.measurementPassProbability ?? 1;
-  if (pass.measured && p < 1) {      // a certain pass has no fail branch
-    explorer.apply(choice, { forceMeasurement: "fail" });
+  if (pass.wasMeasurement && p < 1) {  // a certain pass has no fail branch
+    explorer.apply(choice, { forceMeasurement: "m0" });
     const failScore = explorer.evaluate().score;
     explorer.undo();
     const expected = p * passScore + (1 - p) * failScore;

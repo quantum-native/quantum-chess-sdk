@@ -1,28 +1,23 @@
 // WASM-backed quantum adapter.
 //
-// Wraps the canonical chess-on-QF library
-// (engines/quantum-chess-game, compiled to qc-game.wasm). Mirrors
-// the surface of QuantumChessQuantumAdapter that the game and SDK
-// actually consume — applyMove, probability queries, lifecycle,
-// initializeClassical — plus the visualization helpers needed for
-// the board overlay layer.
+// Wraps the canonical chess-on-QF library (engines/quantum-chess-game,
+// compiled to qc-game.wasm) behind the QuantumChessAdapter interface:
+// move application, probability queries, undo frames, and the reads the
+// board's overlays draw.
 //
-// Important difference from QuantumChessQuantumAdapter: this class
-// owns its QuantumForge state internally (inside the WASM module).
-// It does NOT accept a QuantumPrimitivePort. Callers that previously
-// constructed adapters with createIsolatedPort should instead
-// construct fresh QuantumChessQuantumAdapterWasm instances and
-// dispose() them when done. Each instance is independent.
+// Each instance owns one QCGame inside the loaded module, its own
+// QuantumForge state independent of every other instance. Make a fresh
+// one for a separate simulation and dispose() it when done.
 
 import {
-  isEmptyProbability,
-  isFullProbability,
+  isSuperposed,
+  PROBABILITY_EPSILON,
   STANDARD_SPLIT_SHARE,
   splitShareToIswapFraction,
-  type QChessGameData, type QChessMove, type QuantumMoveResult,
+  type QChessGameData, type QChessMove,
 } from "../core";
 
-import type { JointOccupancy } from "./quantumChessAdapter";
+import type { JointOccupancy, QuantumMoveResult } from "./quantumChessAdapter";
 import type {
   EntanglementVisualLink, RelativePhaseVisualLink,
 } from "./visualTelemetry";
@@ -51,9 +46,7 @@ export interface QCGameModule {
 }
 
 interface QCGameInstance {
-  clear(): void;
   initializeClassical(occupied: boolean[]): void;
-  initializeClassicalMask(maskAsDouble: number): void;
   applyMove(
     type: number, variant: number,
     s1: number, s2: number, s3: number,
@@ -61,7 +54,6 @@ interface QCGameInstance {
     phaseQuarters: number, iswapFraction: number,
   ): { applied: boolean; measured: boolean; measurementPassed: number };
   stateSizeBound(type: number, variant: number, s1: number, s2: number, s3: number): number;
-  isFullyClassical(): boolean;
   hasSquareProperty(s: number): boolean;
   isClassicallyOccupied(s: number): boolean;
   existenceProbability(s: number): number;
@@ -77,18 +69,10 @@ interface QCGameInstance {
 }
 
 /**
- * Opaque undo handle. The WASM facade returns a frame ID that lives
- * inside the C++ undo stack. Treat the type as a black box and pass
- * the value verbatim to restoreBookkeeping().
+ * Opaque undo frame: the ID of a frame on the C++ undo stack. Treat it
+ * as a black box and pass it verbatim to rollbackFrame() or commitFrame().
  */
-export type WasmUndoHandle = { frameId: number };
-
-/**
- * Opaque ops handle. Returned by stopRecording() and consumed by
- * undoRecordedOps(). The actual ops live in C++; we shuttle only the
- * frame ID across the boundary.
- */
-export type WasmRecordedOps = { frameId: number };
+export type WasmUndoFrame = { frameId: number };
 
 let modulePromise: Promise<QCGameModule> | null = null;
 
@@ -153,12 +137,6 @@ export class QuantumChessQuantumAdapterWasm {
     if (this.disposed) return;
     this.disposed = true;
     this.game.delete();
-  }
-
-  /** Wipe state but keep the WASM instance usable. */
-  clear(): void {
-    if (this.disposed) return;
-    this.game.clear();
   }
 
   /**
@@ -232,62 +210,28 @@ export class QuantumChessQuantumAdapterWasm {
 
   // --- Undo ------------------------------------------------------------------
   //
-  // Undo state (snapshot + recorded ops) collapses into a single C++
-  // undo frame; only a frame ID travels back through the bridge.
+  // Each frame is one C++ undo frame (QCGame::pushFrame): it captures the
+  // bookkeeping, records the gates applied after it, and copies the state
+  // before its first projection. Only the frame ID crosses the bridge.
   //
-  // The legacy SDK pattern:
-  //
-  //   const snap = q.captureBookkeeping();    // outer
-  //   q.startRecording();                     // inner
-  //   ...moves...
-  //   const ops = q.stopRecording();
-  //   // success: store snap + ops, later: q.undoRecordedOps(ops) + q.restoreBookkeeping(snap)
-  //   // failure: q.undoRecordedOps(ops)
-  //
-  // Both captureBookkeeping and startRecording push a frame. Both
-  // restoreBookkeeping and undoRecordedOps roll a frame back. The
-  // facade tracks pending frame IDs internally so the SDK's two-step
-  // pattern works without changes.
-  //
-  // A pushed frame only leaves the C++ undo stack via rollback or
-  // commit. Every captureBookkeeping() must therefore be matched by a
-  // restoreBookkeeping() (move undone) or a commitBookkeeping() (move
-  // kept) — an unmatched frame stays open forever, and while any frame
-  // is open the engine parks retired quantum properties in its ancilla
-  // pool instead of destroying them, so leaked frames leak memory.
+  // A pushed frame only leaves the C++ undo stack via rollback or commit,
+  // and while any frame is open the engine parks retired quantum
+  // properties in its ancilla pool instead of destroying them, so a leaked
+  // frame leaks memory.
 
-  private innerRecordingFrame: number | null = null;
-
-  captureBookkeeping(): WasmUndoHandle {
+  pushFrame(): WasmUndoFrame {
     if (this.disposed) return { frameId: 0 };
     return { frameId: this.game.pushFrame() };
   }
 
-  restoreBookkeeping(handle: WasmUndoHandle): void {
+  rollbackFrame(frame: WasmUndoFrame): void {
     if (this.disposed) return;
-    this.game.rollbackFrame(handle.frameId);
+    if (frame.frameId > 0) this.game.rollbackFrame(frame.frameId);
   }
 
-  commitBookkeeping(handle: WasmUndoHandle): void {
+  commitFrame(frame: WasmUndoFrame): void {
     if (this.disposed) return;
-    if (handle.frameId > 0) this.game.commitFrame(handle.frameId);
-  }
-
-  startRecording(): void {
-    if (this.disposed) return;
-    this.innerRecordingFrame = this.game.pushFrame();
-  }
-
-  stopRecording(): WasmRecordedOps {
-    if (this.disposed) return { frameId: 0 };
-    const id = this.innerRecordingFrame ?? 0;
-    this.innerRecordingFrame = null;
-    return { frameId: id };
-  }
-
-  undoRecordedOps(ops: WasmRecordedOps): void {
-    if (this.disposed) return;
-    if (ops.frameId > 0) this.game.rollbackFrame(ops.frameId);
+    if (frame.frameId > 0) this.game.commitFrame(frame.frameId);
   }
 
   // --- Queries ---------------------------------------------------------------
@@ -302,19 +246,6 @@ export class QuantumChessQuantumAdapterWasm {
     return this.game.hasSquareProperty(square);
   }
 
-  isFullyClassical(): boolean {
-    if (this.disposed) return true;
-    return this.game.isFullyClassical();
-  }
-
-  /** Sum of all square existence probabilities. */
-  getTotalProbability(): number {
-    if (this.disposed) return 0;
-    let total = 0;
-    for (let s = 0; s < 64; s++) total += this.game.existenceProbability(s);
-    return total;
-  }
-
   /** Squares whose probability is strictly between 0 and 1. */
   getSuperpositionSquares(): number[] {
     if (this.disposed) return [];
@@ -322,7 +253,7 @@ export class QuantumChessQuantumAdapterWasm {
     for (let s = 0; s < 64; s++) {
       if (!this.game.hasSquareProperty(s)) continue;
       const p = this.game.existenceProbability(s);
-      if (!isEmptyProbability(p) && !isFullProbability(p)) out.push(s);
+      if (isSuperposed(p)) out.push(s);
     }
     return out;
   }
@@ -363,7 +294,11 @@ export class QuantumChessQuantumAdapterWasm {
     return { strength: mi, correlation };
   }
 
-  computeEntanglementLinks(gameData: QChessGameData, threshold = 0.01): EntanglementVisualLink[] {
+  /**
+   * Pairs of squares in superposition whose mutual information is at least
+   * `threshold` bits, strongest first. The board draws the default.
+   */
+  computeEntanglementLinks(threshold = 0.01): EntanglementVisualLink[] {
     if (this.disposed) return [];
     const sp = this.getSuperpositionSquares();
     const links: EntanglementVisualLink[] = [];
@@ -382,7 +317,7 @@ export class QuantumChessQuantumAdapterWasm {
     if (this.disposed) return null;
     const z = this.game.offDiagonalAmplitude(squareA, squareB);
     const magnitude = Math.sqrt(z.real * z.real + z.imag * z.imag);
-    if (magnitude < 1e-6) return null;
+    if (magnitude < PROBABILITY_EPSILON) return null;
     return { radians: Math.atan2(z.imag, z.real), magnitude };
   }
 

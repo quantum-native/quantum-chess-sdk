@@ -9,8 +9,8 @@ import type {
   QCLegalMoveSet
 } from "../types";
 import { zobristHash } from "../zobrist";
-import { isSuperposed } from "../measurement";
-import { PROBABILITY_EPSILON } from "../core";
+import { legalChoices, standardChoice } from "../move-choice";
+import { isSuperposed, PROBABILITY_EPSILON } from "../core";
 
 // ---------------------------------------------------------------------------
 // Transposition Table (classical positions only)
@@ -407,14 +407,14 @@ export class PureSDKAdapter implements QCPlayer {
 
     if (move?.outcomeUncertain) {
       // Expectimax: branch on both measurement outcomes (sequential for do/undo)
-      const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+      const pass = explorer.apply(choice, { forceMeasurement: "m1" });
       const p = pass.measurementPassProbability ?? 0.5;
       const passScore = pass.success
         ? this.negamax(pass.explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
         : this.staticEval(pass.explorer);
       if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
-      const fail = explorer.apply(choice, { forceMeasurement: "fail" });
+      const fail = explorer.apply(choice, { forceMeasurement: "m0" });
       const failScore = fail.success
         ? this.negamax(fail.explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
         : this.staticEval(fail.explorer);
@@ -548,12 +548,12 @@ export class PureSDKAdapter implements QCPlayer {
         let score: number;
 
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.negamax(pass.explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(pass.explorer);
           if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "fail" });
+          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
           const fs = fail.success ? this.negamax(fail.explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(fail.explorer);
           if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
@@ -611,12 +611,12 @@ export class PureSDKAdapter implements QCPlayer {
         let score: number;
 
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.negamax(pass.explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(pass.explorer);
           if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "fail" });
+          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
           const fs = fail.success ? this.negamax(fail.explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(fail.explorer);
           if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
@@ -713,12 +713,12 @@ export class PureSDKAdapter implements QCPlayer {
         if (this.isTimeUp()) break;
         let score: number;
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.quiesce(pass.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
           if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "fail" });
+          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
           const fs = fail.success ? this.quiesce(fail.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
           if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
@@ -737,12 +737,12 @@ export class PureSDKAdapter implements QCPlayer {
         if (this.isTimeUp()) break;
         let score: number;
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "pass" });
+          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
           const ps = pass.success ? this.quiesce(pass.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
           if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "fail" });
+          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
           const fs = fail.success ? this.quiesce(fail.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
           if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
 
@@ -1041,18 +1041,7 @@ export class PureSDKAdapter implements QCPlayer {
       return { ...standardChoice(best), meta: { source: "pure_sdk", reason: "no_explorer", depth: 0 } };
     }
 
-    const all: QCMoveChoice[] = [
-      ...view.legalMoves.standard.map(standardChoice),
-      ...(this.classicalOnly ? [] : view.legalMoves.splits.map((m): QCMoveChoice => ({ type: "split", from: m.from, targetA: m.targetA, targetB: m.targetB }))),
-      ...(this.classicalOnly ? [] : view.legalMoves.merges.map((m): QCMoveChoice => ({ type: "merge", sourceA: m.sourceA, sourceB: m.sourceB, to: m.to })))
-    ];
+    const all = legalChoices(view.legalMoves).filter((c) => !this.classicalOnly || c.type === "standard");
     return { ...all[Math.floor(Math.random() * all.length)], meta: { source: "pure_sdk", reason: "no_explorer", depth: 0 } };
   }
-}
-
-/** The choice for a standard move; a promoting pawn names its first piece. */
-function standardChoice(m: QCMoveOption): QCMoveChoice {
-  return m.promotionChoices?.length
-    ? { type: "standard", from: m.from, to: m.to, promotion: m.promotionChoices[0] }
-    : { type: "standard", from: m.from, to: m.to };
 }

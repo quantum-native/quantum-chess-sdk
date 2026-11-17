@@ -15,20 +15,29 @@
  */
 
 import {
+  getLegalTargets,
   isEmptyProbability,
   isFullProbability,
+  isSuperposed,
+  isWhitePiece,
   MoveVariant,
+  reachesLastRank,
   PROBABILITY_EPSILON as EPS,
   type QChessBoardState
 } from "./core";
-import { fastLegalTargets } from "./attacks";
-import { isSuperposed, measurementPassProbability, squaresBetween } from "./measurement";
-import type { QCEngineView, QCExplorer, QCMoveChoice, QCMoveOption } from "./types";
+import { measurementPassProbability, squaresBetween } from "./measurement";
+import { legalChoices, PROMOTION_CHOICES, standardChoice } from "./move-choice";
+import type { QCEngineView, QCExplorer, QCForcedOutcome, QCMoveChoice } from "./types";
 
-/** A move whose king risk is at most this is safe. */
-export const KING_SAFE = 0.01;
-/** A move whose king risk is above this loses the king for certain. */
-export const KING_LOST = 0.99;
+/**
+ * The king guard's one margin. A move whose king risk is below it is safe,
+ * and one whose risk is more than 1 - KING_MARGIN loses the king for certain.
+ */
+export const KING_MARGIN = 0.01;
+/** A move whose king risk is below this is safe. */
+export const KING_SAFE = KING_MARGIN;
+/** A move whose king risk is above this loses the king for certain: 0.99, exactly as a double. */
+export const KING_LOST = 1 - KING_MARGIN;
 
 /**
  * Chance the king is lost, 0..1. `lo === hi` unless a measurement on the
@@ -57,20 +66,9 @@ function kingTotal(board: Readonly<QChessBoardState>, white: boolean): number {
   return total;
 }
 
-function isWhitePiece(piece: string): boolean {
-  return piece >= "A" && piece <= "Z";
-}
-
 function isSlider(piece: string): boolean {
   const t = piece.toLowerCase();
   return t === "r" || t === "b" || t === "q";
-}
-
-/** Standard choice for a move, naming a queen when a pawn promotes. */
-function standardChoice(from: number, to: number, piece: string): QCMoveChoice {
-  const rank = to >> 3;
-  const promotes = (piece === "P" && rank === 7) || (piece === "p" && rank === 0);
-  return promotes ? { type: "standard", from, to, promotion: "q" } : { type: "standard", from, to };
 }
 
 /**
@@ -124,7 +122,7 @@ function branches<T>(explorer: QCExplorer, choice: QCMoveChoice, visit: () => T)
   const gameData = explorer.view.gameData;
   const p = choice.type === "standard" ? measurementPassProbability(gameData, choice) : undefined;
 
-  const forced = (mode: "pass" | "fail"): T | null => {
+  const forced = (mode: QCForcedOutcome): T | null => {
     const r = explorer.apply(choice, { forceMeasurement: mode });
     if (!r.success) return null; // that outcome is impossible
     try {
@@ -135,8 +133,8 @@ function branches<T>(explorer: QCExplorer, choice: QCMoveChoice, visit: () => T)
   };
 
   const bothWays = (passWeight: number | null): Branch<T>[] | null => {
-    const pass = forced("pass");
-    const fail = forced("fail");
+    const pass = forced("m1");
+    const fail = forced("m0");
     if (pass === null && fail === null) return null;
     if (pass === null) return [{ weight: 1, value: fail as T }];
     if (fail === null) return [{ weight: 1, value: pass }];
@@ -150,7 +148,7 @@ function branches<T>(explorer: QCExplorer, choice: QCMoveChoice, visit: () => T)
 
   const r = explorer.apply(choice);
   if (!r.success) return null;
-  if (!r.measured || p !== undefined) {
+  if (!r.wasMeasurement || p !== undefined) {
     // No measurement, or one whose outcome was certain.
     try {
       return [{ weight: 1, value: visit() }];
@@ -208,25 +206,24 @@ function threat(explorer: QCExplorer, victimWhite: boolean): KingRisk {
     if (board.pieces[sq] === king && !isEmptyProbability(board.probabilities[sq])) kingSquares.add(sq);
   }
 
-  const attacks: Array<{ from: number; to: number; piece: string }> = [];
+  const gameData = explorer.view.gameData;
+  const attacks: Array<{ from: number; to: number; promotionChoices?: readonly string[] }> = [];
   for (let from = 0; from < 64; from++) {
     const piece = board.pieces[from];
     if (piece === "." || isEmptyProbability(board.probabilities[from])) continue;
     if (isWhitePiece(piece) === victimWhite) continue;
-    const targets = fastLegalTargets(
-      board.pieces, board.probabilities, from, piece, !victimWhite, board.enPassantSquare, board.castleFlags
-    );
-    for (const to of targets) {
+    // The attacker's moves whichever side the board says is to move.
+    for (const to of getLegalTargets(gameData, from, { ignoreTurnOrder: true })) {
       if (!kingSquares.has(to)) continue;
       if (classicallyCertain(board, from, to, before)) return { lo: 1, hi: 1 };
-      attacks.push({ from, to, piece });
+      attacks.push({ from, to, ...(reachesLastRank(piece, to) ? { promotionChoices: PROMOTION_CHOICES } : {}) });
     }
   }
   if (attacks.length === 0) return { lo: 0, hi: 0 };
 
   let best: KingRisk = { lo: 0, hi: 0 };
-  for (const { from, to, piece } of attacks) {
-    const list = branches(explorer, standardChoice(from, to, piece), () => {
+  for (const attack of attacks) {
+    const list = branches(explorer, standardChoice(attack), () => {
       const loss = (before - kingTotal(explorer.view.gameData.board, victimWhite)) / before;
       return { lo: loss, hi: loss };
     });
@@ -256,7 +253,7 @@ function assess(explorer: QCExplorer, choice: QCMoveChoice, moverWhite: boolean)
     // A move that ends the game has no reply. The mover's risk is the
     // chance the ending goes against the mover: none for a king capture, the
     // measurement's odds for a fifty-move or repetition ending.
-    const lost = ending ? (moverWhite ? ending.odds.blackWin : ending.odds.whiteWin) : null;
+    const lost = ending ? (moverWhite ? ending.odds.black_win : ending.odds.white_win) : null;
     const risk: KingRisk = lost !== null
       ? { lo: lost, hi: lost }
       : kingTotal(board, !moverWhite) <= EPS
@@ -284,21 +281,6 @@ export function kingCaptureChance(
   return assess(explorer, choice, moverWhite)?.risk ?? null;
 }
 
-/** Every legal choice in a view, a promoting pawn naming its first piece. */
-export function allLegalChoices(view: QCEngineView): QCMoveChoice[] {
-  const out: QCMoveChoice[] = [];
-  for (const m of view.legalMoves.standard) out.push(choiceOf(m));
-  for (const m of view.legalMoves.splits) out.push({ type: "split", from: m.from, targetA: m.targetA, targetB: m.targetB });
-  for (const m of view.legalMoves.merges) out.push({ type: "merge", sourceA: m.sourceA, sourceB: m.sourceB, to: m.to });
-  return out;
-}
-
-function choiceOf(m: QCMoveOption): QCMoveChoice {
-  return m.promotionChoices?.length
-    ? { type: "standard", from: m.from, to: m.to, promotion: m.promotionChoices[0] }
-    : { type: "standard", from: m.from, to: m.to };
-}
-
 /**
  * A legal move that takes the enemy king for certain, or null. Read off
  * the view alone when the capture is classical; otherwise, given an
@@ -316,11 +298,11 @@ export function findCertainKingCapture(view: QCEngineView, explorer: QCExplorer 
     (m) => board.pieces[m.to] === enemy && !isEmptyProbability(board.probabilities[m.to]) && m.variant === MoveVariant.Capture
   );
   for (const m of captures) {
-    if (classicallyCertain(board, m.from, m.to, enemyTotal)) return choiceOf(m);
+    if (classicallyCertain(board, m.from, m.to, enemyTotal)) return standardChoice(m);
   }
   if (!explorer) return null;
   for (const m of captures) {
-    const choice = choiceOf(m);
+    const choice = standardChoice(m);
     const list = branches(explorer, choice, () => kingTotal(explorer.view.gameData.board, !moverWhite));
     if (list && list.every((b) => b.weight === 0 || b.value <= EPS)) return choice;
   }
@@ -384,7 +366,7 @@ export function guardKingSafety(
 
   let best: { choice: QCMoveChoice; risk: number; score: number } | null = null;
   let timedOut = false;
-  for (const choice of allLegalChoices(view)) {
+  for (const choice of legalChoices(view.legalMoves)) {
     if (Date.now() >= deadline) { timedOut = true; break; }
     const a = assess(explorer, choice, moverWhite);
     if (!a || a.risk.hi >= KING_SAFE) continue;

@@ -19,16 +19,18 @@ export function computeStandings(
     const whiteStats = stats.get(match.white);
     const blackStats = stats.get(match.black);
     if (!whiteStats || !blackStats) continue;
-    // An aborted match has no result: it scores nothing for either player.
-    if (match.result.winner === null) continue;
+    // A match stopped at its ply limit has no result, and a tournament
+    // scores it as a draw. An aborted match scores nothing for either player.
+    const result = match.result.reason === "max_ply" ? "draw" : match.result.result;
+    if (result === null) continue;
 
     whiteStats.opponents.push(match.black);
     blackStats.opponents.push(match.white);
 
-    if (match.result.winner === "white") {
+    if (result === "white_win") {
       whiteStats.wins++;
       blackStats.losses++;
-    } else if (match.result.winner === "black") {
+    } else if (result === "black_win") {
       blackStats.wins++;
       whiteStats.losses++;
     } else {

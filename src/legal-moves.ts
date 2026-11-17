@@ -1,4 +1,5 @@
 import {
+  getLegalTargets,
   getSplitTargets,
   getMergeTargets,
   indexToSquareName,
@@ -8,16 +9,19 @@ import {
   isEmptyProbability,
   isSquareEmpty,
   MoveType,
+  reachesLastRank,
   type QChessGameData,
   type LegalTargetOptions
 } from "./core";
-import { fastLegalTargets } from "./attacks";
 import { measurementOutcomeUncertain, moveHasMeasurement } from "./measurement";
+import { PROMOTION_CHOICES } from "./move-choice";
 import type { QCLegalMoveSet, QCMoveOption, QCSplitOption, QCMergeOption } from "./types";
 
 /**
  * Build the complete set of legal moves for the current side to move: every
- * distinct move once. Wraps qc-core's getLegalTargets/getSplitTargets/getMergeTargets.
+ * distinct move once. Its targets are qc-core's getLegalTargets,
+ * getSplitTargets and getMergeTargets, the same generators isLegalMove
+ * checks a move against.
  */
 export function buildLegalMoveSet(
   gameData: QChessGameData,
@@ -48,19 +52,13 @@ function buildStandardMoves(
   options?: LegalTargetOptions
 ): QCMoveOption[] {
   const moves: QCMoveOption[] = [];
-  const { pieces, probabilities, enPassantSquare, castleFlags } = gameData.board;
+  const pieces = gameData.board.pieces;
 
   for (let source = 0; source < 64; source++) {
     if (!isMovableSource(gameData, source, options)) continue;
     const piece = pieces[source];
-    const isWhite = piece >= "A" && piece <= "Z";
 
-    // Use precomputed attack tables for fast target generation
-    const targets = fastLegalTargets(
-      pieces, probabilities, source, piece, isWhite, enPassantSquare, castleFlags
-    );
-
-    for (const target of targets) {
+    for (const target of getLegalTargets(gameData, source, options)) {
       const parsed = buildStandardMoveFromSquares(source, target, gameData);
 
       const move: QCMoveOption = {
@@ -74,12 +72,8 @@ function buildStandardMoves(
         notation: `${indexToSquareName(source)}-${indexToSquareName(target)}`
       };
 
-      if (piece.toLowerCase() === "p") {
-        const targetRank = target >> 3;
-        const isPromotion = (piece === "P" && targetRank === 7) || (piece === "p" && targetRank === 0);
-        if (isPromotion) {
-          move.promotionChoices = ["q", "r", "b", "n"];
-        }
+      if (reachesLastRank(piece, target)) {
+        move.promotionChoices = [...PROMOTION_CHOICES];
       }
 
       moves.push(move);

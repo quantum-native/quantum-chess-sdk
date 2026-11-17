@@ -1,7 +1,7 @@
 // Re-export core types, functions, and constants
 export * from "./core";
 
-// Re-export quantum adapter, port factories, and visual telemetry
+// Re-export the quantum adapter, its wasm engine and the visual telemetry
 export * from "./quantum";
 
 // SDK types
@@ -32,7 +32,7 @@ export type {
   QCForcedOutcome,
   QCExplorer,
   QCExplorerResult,
-  QCMoveRefusal,
+  QCRefusal,
   QCExplorerEnding,
   QCPositionEval,
   QCSample
@@ -40,6 +40,7 @@ export type {
 
 // Engine
 export { QCEngine, ReplayRefusedError } from "./engine";
+export { QCRefusalError } from "./refusal";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
 
 // Conformance with the published rules: replay the rules paper's reference
@@ -65,10 +66,8 @@ export { gameRecordPgn, matchRecordPgn, pgnResultOf, type MatchRecordOptions, ty
 // and moves, and match statistics.
 export {
   QCEnv,
-  QCEnvError,
   type QCChance,
   type QCEnvEndReason,
-  type QCEnvRefusal,
   type QCEnvOptions,
   type QCEnvResult,
   type QCStepResult,
@@ -119,7 +118,6 @@ export {
 // squares that are genuinely being measured, and to tell certain outcomes
 // from real collapses.
 export {
-  isSuperposed,
   squaresBetween,
   measurementPassProbability,
   measurementCanCollapse,
@@ -130,7 +128,8 @@ export { exactPassProbability } from "./outcome-odds";
 
 // Rule presets — spread and override instead of hand-writing the object:
 //   new QCEngine(adapter, { ...DEFAULT_RULES, allowMerge: false })
-export { DEFAULT_RULES, CLASSICAL_RULES, rulesForRuleset } from "./rules-presets";
+// DEFAULT_RULES is qc-core's, exported above with the rest of it.
+export { CLASSICAL_RULES, rulesForRuleset } from "./rules-presets";
 
 // One-call standalone helpers (position explorer / analysis engine).
 export { createAnalysisEngine, createPositionExplorer } from "./standalone";
@@ -185,7 +184,9 @@ export type { MatchBridgeCallbacks } from "./adapters/match-bridge";
 // One-at-a-time access to a single engine process
 export { SerialQueue } from "./serial-queue";
 export { engineReplayOf, UnreplayablePositionError, type EngineReplay } from "./engine-replay";
-export { announcesEndSetup, casePromotion, END_SETUP_COMMAND, EngineDesyncError, EngineEndedGameError, engineSanToSdkMove, expectedSide, formatSt, HISTORY_SYNC_MS, historySyncLines, isEngineTelemetry, isRejectionLine, isResultLine, MAX_HISTORY_UNDO, planHistorySync, type EngineHistory, type HistorySync } from "./adapters/xboard-protocol";
+export { announcesEndSetup, casePromotion, END_SETUP_COMMAND, EngineCrashError, EngineDesyncError, EngineEndedGameError, enginePositionOf, engineSanToSdkMove, expectedSide, findUntranslatableMoves, formatSt, HISTORY_SYNC_MS, historySyncLines, isEngineTelemetry, isEngineTranslatableMove, isNoMove, isRejectionLine, isResultLine, loadedPositionOf, MAX_HISTORY_UNDO, moveFromEngine, moveToEngine, planHistorySync, UntranslatableHistoryError, type EngineHistory, type EnginePosition, type HistorySync, type LoadedPosition } from "./adapters/xboard-protocol";
+export { candidateMovesOf, MoveTimeoutError, XBoardDriver, type EffectiveOptions, type EngineOptionSet, type HostClock, type MoveAnswer, type MoveLine, type MoveSearch, type PairedEvalAnswer, type PairedEvalSearch, type ThinkingLine, type XBoardDriverHooks, type XBoardDriverOptions, type XBoardTransport } from "./adapters/xboard-driver";
+export { XBoardEngineAdapter, type EnginePlies, type XBoardSearchSettings } from "./adapters/xboard-engine-adapter";
 
 // Aqaqaq adapters
 export { AqaqaqAdapter, NEUTRAL_AQAQAQ_TASTE, tasteEngineOptions } from "./adapters/aqaqaq-adapter";

@@ -92,7 +92,7 @@ export class MatchBridge {
     this.runPromise = this.runner.runLoop(handler, adapterFactory).catch((err) => {
       this.callbacks.onError(`Match error: ${err?.message ?? err}`);
       return {
-        winner: null,
+        result: null,
         reason: "abort" as const,
         totalPly: 0,
         moveHistory: []

@@ -10,8 +10,7 @@
 
 import {
   buildStandardMoveFromSquares,
-  isEmptyProbability,
-  isFullProbability,
+  isSuperposed,
   MoveType,
   MoveVariant,
   type QChessGameData,
@@ -19,11 +18,6 @@ import {
 } from "./core";
 
 import type { QCMoveChoice } from "./types";
-
-/** Neither empty nor full by the rules' tests, i.e. carrying amplitude to collapse. */
-export function isSuperposed(p: number): boolean {
-  return !isEmptyProbability(p) && !isFullProbability(p);
-}
 
 /**
  * Whether a standard move has a measurement in the rules' Table 1: every

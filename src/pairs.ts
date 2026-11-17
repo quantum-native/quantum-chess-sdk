@@ -2,7 +2,7 @@
 // superposition: what a human player reads off the board's rings, handed to
 // a program whole.
 
-import type { QChessGameData } from "./core";
+import { isSuperposed, type QChessGameData } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 
 import type { QCEngineView, QCSquarePair } from "./types";
@@ -11,8 +11,7 @@ import type { QCEngineView, QCSquarePair } from "./types";
 export function readSquarePairs(gameData: Readonly<QChessGameData>, quantum: QuantumChessAdapter): QCSquarePair[] {
   const squares: number[] = [];
   for (let sq = 0; sq < 64; sq++) {
-    const p = gameData.board.probabilities[sq] ?? 0;
-    if (p > 0 && p < 1) squares.push(sq);
+    if (isSuperposed(gameData.board.probabilities[sq] ?? 0)) squares.push(sq);
   }
   const pairs: QCSquarePair[] = [];
   for (let i = 0; i < squares.length; i++) {

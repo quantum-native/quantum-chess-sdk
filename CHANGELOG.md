@@ -121,8 +121,36 @@ undone move no longer leaves the quantum state wider.
 **Breaking:**
 
 - Node 22 or later.
-- A match stopped with the reason `abort` has `winner: null`. It has no
-  result, so count it as a failed game and never as a draw.
+- A match's result is `result`, `"white_win"`, `"black_win"` or `"draw"`,
+  the words the environment and the explorer's odds use (was `winner`,
+  `"white"`/`"black"`/`"draw"`). A match stopped with the reason `abort` or
+  `max_ply` has `result: null`. An aborted match is a failed game; a
+  ply-limit stop is one you count as you choose, and say how.
+- One measurement outcome: the explorer's `forceMeasurement` takes `"m1"` or
+  `"m0"` (was `"pass"`/`"fail"`), and its result's `measured` is
+  `wasMeasurement`, as on the move record. `QCMoveRecord.wasBlocked` is gone;
+  a failed move has `measurementPassed: false`. The explorer's ending odds
+  are `{ white_win, black_win, draw }`.
+- A step's result holds the move's record and no longer repeats it:
+  `measured`, `passed` and `passProbability` are gone, read
+  `move.wasMeasurement`, `move.measurementPassed` and
+  `move.measurementPassProbability`. The bridge's step reply uses those
+  three names too, and its state's `ply` is `pliesPlayed`, as is the
+  environment's getter.
+- One refusal type, `QCRefusal`, and one error, `QCRefusalError`, replace
+  `QCMoveRefusal`, `QCEnvRefusal` and `QCEnvError`. `playMatch` rejects an
+  unreadable start, or one that doesn't replay, with `QCRefusalError` of
+  code `bad_start`.
+- `playMatch` takes the ruleset by name, `ruleset: "split merge"`, in place
+  of `rules` and `classicalOnly`, and one `start`, a position string or a
+  `QChessPosition`, in place of `startingFen`, `setupMoves` and `history`.
+  A start's recorded ending measurement is kept, not drawn again. `QCEnv`
+  takes `ruleset` by name too, and the view has `ruleset`.
+- A FEN alone is a position string. `parsePositionStringOrFen` is gone.
+- The coherence a square pair reports is null below the rules' ε (was 1e-6).
+- The clock starts with the game's first move, so nobody is charged for the
+  think before it, and the increment is added in full after each move, with
+  no cap. A time control is `{ initialSeconds, incrementSeconds }`.
 - A bridge error is `{"code", "message"}`, where it was a string. The Python
   client's `BridgeError` carries the code as `code`.
 - `BRIDGE_PROTOCOL` is in the main entry, where it was in the Node entry.
@@ -141,8 +169,10 @@ undone move no longer leaves the quantum state wider.
 - Riders follow Rules 1.0. A phase rotation is `.p<degrees>` (`.p90` for a
   quarter turn, was `.p1`), and `.a<millidegrees>` is gone. A split share is
   `.s<percent>` (`.s25`, was `.s2500`).
-- `QCMoveChoice.splitFraction` is now `splitShare`: the share of the piece
-  the split sends to the first target, at whole-percent resolution.
+- `QCMoveChoice`'s riders are the notation's numbers: `phaseDegrees`, whole
+  degrees (was `phaseQuarters`, quarter turns), and `sharePercent`, a whole
+  percent (was `splitFraction`, a fraction). A rider that isn't a whole
+  number is an illegal move, where it used to be rounded.
   `normalizeSplitFraction`, `SPLIT_FRACTION_SCALE`, `STANDARD_SPLIT_FRACTION`,
   `PHASE_MILLIDEGREES_PER_QUARTER` and `phaseQuartersToMillidegrees` are
   replaced by `normalizeSplitShare`, `SPLIT_SHARE_SCALE`,

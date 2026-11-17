@@ -1,17 +1,10 @@
-import { parseRulesetTag, rulesFromRulesetSwitches, type RulesConfig } from "./core";
+import { DEFAULT_RULES, parseRulesetTag, rulesFromRulesetSwitches, type RulesConfig } from "./core";
 
-/**
- * Standard quantum chess rules: superposition, split/merge, king capture
- * objective. Castling, en passant and promotion are always on. Spread and
- * override fields to customize:  `{ ...DEFAULT_RULES, allowMerge: false }`.
- */
-export const DEFAULT_RULES: RulesConfig = {
-  quantumEnabled: true,
-  allowSplit: true,
-  allowMerge: true,
-  allowPhaseRotation: false,
-  objective: "king_capture",
-};
+// The standard rules are qc-core's, the one copy every package starts from
+// (the SDK index exports them with the rest of qc-core). Re-exported here
+// because the papers' verification scripts import them from this file
+// (docs/papers/qc-rules/examples/engine-check.mts).
+export { DEFAULT_RULES };
 
 /**
  * The rules of a ruleset, named the way a record's QCRuleset tag names it:

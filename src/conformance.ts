@@ -9,6 +9,7 @@
 import {
   QC_RULES_VERSION,
   indexToSquareName,
+  isSuperposed,
   parseMoveString,
   parseRulesetTag,
   rulesFromRulesetSwitches,
@@ -86,8 +87,7 @@ function verdict(engine: QCEngine, b: { pieces: string[]; probabilities: number[
   const win = engine.checkWinCondition();
   if (win !== null) return win;
   if (engine.measuredEndingRule() !== null) {
-    // Empty and full are exact 0 and 1 (rules Sec. 2), so any other value is a square in superposition.
-    if (b.probabilities.some((p) => p > 0 && p < 1)) return null;
+    if (b.probabilities.some(isSuperposed)) return null;
     const stands = (k: string) => b.pieces.some((x, i) => x === k && b.probabilities[i] > 0);
     const w = stands("K"), bl = stands("k");
     return w === bl ? "draw" : w ? "white_win" : "black_win";

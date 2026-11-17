@@ -48,10 +48,15 @@ export interface PlayerConfig {
   control: PlayerControl;
 }
 
+/**
+ * A timed game's clock: `initialSeconds` each, `incrementSeconds` added after
+ * every move, no cap (qc-core clock.ts has the rule). Clients up to 1.22.0
+ * also send a `maxSeconds` in a room's start payload and in saved games; it
+ * is read nowhere, and createGameModeConfig drops it.
+ */
 export interface TimeControlConfig {
   initialSeconds: number;
   incrementSeconds: number;
-  maxSeconds: number;
 }
 
 export interface RulesConfig {
@@ -100,19 +105,60 @@ export interface GameModeConfigOverrides {
   variant?: VariantDefinition;
 }
 
-const BASE_RULES: RulesConfig = {
+/**
+ * Standard Quantum Chess: superposition, split and merge, no phase rotation,
+ * played to king capture. Castling, en passant and promotion are always on.
+ * The one copy of the standard rules: every mode preset below, the SDK, the
+ * relay's matched rooms and the reading of a missing wire rules object start
+ * from it. Spread and override fields to customize:
+ * `{ ...DEFAULT_RULES, allowMerge: false }`.
+ */
+export const DEFAULT_RULES: Readonly<RulesConfig> = Object.freeze({
   quantumEnabled: true,
   allowSplit: true,
   allowMerge: true,
   allowPhaseRotation: false,
   objective: "king_capture"
-};
+});
+
+/**
+ * The rules of an online game, read from the rules object a host published
+ * (a game:start, a waiting-room config, a relay snapshot). The object is a
+ * client's and untyped on the wire, so the relay and every client read it
+ * here, the one way:
+ *
+ * - `quantumEnabled` and `allowPhaseRotation` are on only when sent as true.
+ *   Every client folds quantumEnabled into the split and merge gates
+ *   (legalTargetOptions, rulesetRefusal), so a host declaring quantum off
+ *   with splits on plays no splits anywhere.
+ * - `allowSplit` and `allowMerge` are on unless sent as false: a gate that is
+ *   missing must not strip splits or merges from a standard game.
+ * - The objective is a puzzle's or king capture, an old "checkmate" included.
+ * - The lab riders (`phaseAnyAngle`, `allowSplitStrength`) are never read: no
+ *   online game allows them, so a phase off the quarter turn or a split
+ *   strength is refused online by rulesetRefusal.
+ *
+ * A missing object is the standard game.
+ */
+export function parseWireRules(rules: unknown): RulesConfig {
+  if (typeof rules !== "object" || rules === null) return { ...DEFAULT_RULES };
+  const r = rules as Record<string, unknown>;
+  return {
+    quantumEnabled: r.quantumEnabled === true,
+    allowSplit: r.allowSplit !== false,
+    allowMerge: r.allowMerge !== false,
+    allowPhaseRotation: r.allowPhaseRotation === true,
+    objective: currentObjective(r.objective) === "puzzle" ? "puzzle" : "king_capture"
+  };
+}
 
 /**
  * The three rules an Alchemy League season is allowed to change.
  *
- * The same triple the relay enforces on every move and the Convex season row
- * stores, so a season is described identically everywhere it is read.
+ * The one declaration of the triple: the relay reads a season's or an event's
+ * gates as this, the Convex season row stores it, and the client builds a
+ * season's variant from it, so a season is described identically everywhere
+ * it is read.
  */
 export interface VariantGates {
   allowSplit: boolean;
@@ -178,7 +224,7 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "human_local" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "none",
     startingPosition: "classical"
   },
@@ -189,12 +235,12 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "ai" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "none",
     startingPosition: "classical",
     // 10+5, the default live clock. qc-core cannot import it; the source is
     // DEFAULT_LIVE_TIME_CONTROL in convex/utils/matchmakingTimeControls.ts.
-    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
+    timeControl: { initialSeconds: 600, incrementSeconds: 5 }
   },
   vs_ai: {
     modeId: "vs_ai",
@@ -203,11 +249,11 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "ai" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "none",
     startingPosition: "classical",
     // Same 10+5 default as local above.
-    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
+    timeControl: { initialSeconds: 600, incrementSeconds: 5 }
   },
   ai_vs_ai: {
     modeId: "ai_vs_ai",
@@ -216,10 +262,10 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "ai" },
       { side: "black", control: "ai" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "none",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 300, incrementSeconds: 5, maxSeconds: 600 }
+    timeControl: { initialSeconds: 300, incrementSeconds: 5 }
   },
   online_ranked: {
     modeId: "online_ranked",
@@ -228,10 +274,10 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "human_remote" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "ranked",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
+    timeControl: { initialSeconds: 600, incrementSeconds: 5 }
   },
   online_unranked: {
     modeId: "online_unranked",
@@ -240,10 +286,10 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "human_remote" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "casual",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 900, incrementSeconds: 3, maxSeconds: 900 }
+    timeControl: { initialSeconds: 900, incrementSeconds: 3 }
   },
   alchemy_league: {
     modeId: "alchemy_league",
@@ -256,10 +302,10 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
     // `variantFromSeasonGates`. The preset cannot name a season's rules: it
     // is compiled into the client, and a client is exactly the thing that
     // goes stale when a new season opens.
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "ranked",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
+    timeControl: { initialSeconds: 600, incrementSeconds: 5 }
   },
   tournament: {
     modeId: "tournament",
@@ -272,14 +318,14 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
     // reason as the league preset above: the rules an event is played under
     // live on the tournament row and reach the client through the query, so
     // a client compiled before the event was created still plays it right.
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     // Declared the way the league declares it: an event pairs its entrants
     // and its results move a standing, so the seat is competitive rather
     // than casual. The pairing itself is the tournament's, not the queue's —
     // nothing in the client reads this field to decide how to find a game.
     matchmaking: "ranked",
     startingPosition: "classical",
-    timeControl: { initialSeconds: 600, incrementSeconds: 5, maxSeconds: 600 }
+    timeControl: { initialSeconds: 600, incrementSeconds: 5 }
   },
   puzzle: {
     modeId: "puzzle",
@@ -288,7 +334,7 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "ai" }
     ],
-    rules: { ...BASE_RULES, objective: "puzzle" },
+    rules: { ...DEFAULT_RULES, objective: "puzzle" },
     matchmaking: "none",
     startingPosition: "custom"
   },
@@ -299,7 +345,7 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "ai" }
     ],
-    rules: { ...BASE_RULES, objective: "puzzle" },
+    rules: { ...DEFAULT_RULES, objective: "puzzle" },
     matchmaking: "none",
     startingPosition: "custom"
   },
@@ -310,7 +356,7 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_remote" },
       { side: "black", control: "human_remote" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "none",
     startingPosition: "classical"
   },
@@ -321,7 +367,7 @@ const PRESET_MAP: Record<GameModeId, GameModeConfig> = {
       { side: "white", control: "human_local" },
       { side: "black", control: "human_local" }
     ],
-    rules: { ...BASE_RULES },
+    rules: { ...DEFAULT_RULES },
     matchmaking: "none",
     startingPosition: "custom"
   }
@@ -367,9 +413,11 @@ export function createGameModeConfig(modeId: GameModeId, overrides: GameModeConf
     base.players[1].control = overrides.players.black;
   }
   if (overrides.timeControl) {
+    // Built field by field, so a maxSeconds from an older client's payload
+    // or a saved game does not ride along.
     base.timeControl = {
-      ...overrides.timeControl,
-      maxSeconds: overrides.timeControl.maxSeconds ?? overrides.timeControl.initialSeconds
+      initialSeconds: overrides.timeControl.initialSeconds,
+      incrementSeconds: overrides.timeControl.incrementSeconds,
     };
   }
   if (overrides.puzzleId) {
@@ -472,12 +520,6 @@ export function validateGameModeConfig(config: GameModeConfig): string[] {
   if (config.timeControl) {
     if (config.timeControl.initialSeconds <= 0 || config.timeControl.incrementSeconds < 0) {
       errors.push("time control values must be non-negative and initialSeconds must be positive.");
-    }
-    if (config.timeControl.maxSeconds <= 0) {
-      errors.push("time control maxSeconds must be positive.");
-    }
-    if (config.timeControl.maxSeconds < config.timeControl.initialSeconds) {
-      errors.push("time control maxSeconds cannot be less than initialSeconds.");
     }
   }
 

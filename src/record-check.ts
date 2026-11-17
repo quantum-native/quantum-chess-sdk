@@ -17,8 +17,7 @@ import {
   detectKingCapture,
   EndingMeasurementMismatchError,
   EndingOutcomeImpossibleError,
-  isEmptyProbability,
-  isFullProbability,
+  isSuperposed,
   PGN_FORMAT_TAG,
   pgnFormatReadable,
   pgnPosition,
@@ -120,11 +119,10 @@ export function checkGameRecord(game: PgnGame, quantum: QuantumChessAdapter): vo
 function endingResult(engine: QCEngine, measured: boolean): "white_win" | "black_win" | "draw" | null {
   const gameData = engine.getGameData();
   if (measured) return detectKingCapture(gameData) ?? "draw";
-  const ending = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".", true);
+  const ending = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
   if (ending === null) return null;
   if (ending.kind === "over") return ending.result;
-  const superposed = gameData.board.probabilities.some((p) => !isEmptyProbability(p) && !isFullProbability(p));
-  if (superposed) {
+  if (gameData.board.probabilities.some(isSuperposed)) {
     const rule = ending.rule === "fifty_move" ? "fifty-move" : "repetition";
     throw new RecordRefusedError(`The ${rule} rule ends this game by measuring the board, and the record has no QCEnding`);
   }

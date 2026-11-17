@@ -7,11 +7,12 @@
 
 import { isWhitePiece, isBlackPiece, isEmptyProbability, updateFiftyMoveCounter } from "./board";
 import type { RulesConfig } from "./gameMode";
-import { clearCastlingRightsForSquare } from "./rules";
 import { nextRepetitionPositions } from "./repetition";
 import { cloneGameData, createEmptyGameData } from "./state";
 import { MoveType, type QChessGameData, type QChessMove } from "./types";
 import {
+  clearCastlingRightsFromMove,
+  enPassantSquareAfter,
   getLegalTargets,
   getSplitTargets,
   getMergeTargets,
@@ -32,17 +33,6 @@ export const FIFTY_MOVE_PLY_LIMIT = 100;
  */
 export function fiftyMoveRuleReached(gameData: QChessGameData): boolean {
   return gameData.board.fiftyCount >= FIFTY_MOVE_PLY_LIMIT;
-}
-
-// ---------------------------------------------------------------------------
-// Castling rights
-// ---------------------------------------------------------------------------
-
-export function clearCastlingRightsFromMove(castleFlags: number, squares: number[]): number {
-  return squares.reduce(
-    (flags, sq) => (sq >= 0 ? clearCastlingRightsForSquare(flags, sq) : flags),
-    castleFlags
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -96,22 +86,8 @@ function applyClassicalShadowMove(gameData: QChessGameData, move: QChessMove): Q
   const movedPiece = promotedOrSourcePiece(sourcePiece, move);
 
   next.board.ply += 1;
-
-  // Set en passant square for two-step pawn advances
-  if (sourcePiece.toLowerCase() === "p") {
-    const delta = move.square2 - move.square1;
-    if (delta === 16 || delta === -16) {
-      next.board.enPassantSquare = move.square1 + delta / 2;
-    } else {
-      next.board.enPassantSquare = -1;
-    }
-  } else {
-    next.board.enPassantSquare = -1;
-  }
-  next.board.castleFlags = clearCastlingRightsFromMove(
-    next.board.castleFlags,
-    [move.square1, move.square2, move.square3]
-  );
+  next.board.enPassantSquare = enPassantSquareAfter(sourcePiece, move);
+  next.board.castleFlags = clearCastlingRightsFromMove(next.board.castleFlags, move);
 
   if (sourcePiece === ".") return next;
 

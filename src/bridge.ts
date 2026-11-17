@@ -29,7 +29,6 @@ import {
   promotionInMoversCase,
   rulesVersionNotice,
   rulesetTagValue,
-  type RulesConfig,
 } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
@@ -45,10 +44,11 @@ import {
   decodeAction,
   encodeAction,
 } from "./research/encoding";
-import { QCEnv, QCEnvError, type QCEnvRefusal, type QCStepResult } from "./research/env";
+import { QCEnv, type QCStepResult } from "./research/env";
+import { QCRefusalError } from "./refusal";
 import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
 import { BRIDGE_PROTOCOL, SDK_SPEC } from "./spec";
-import type { QCForcedOutcome, QCMoveChoice } from "./types";
+import type { QCForcedOutcome, QCMoveChoice, QCRefusal } from "./types";
 
 export { BRIDGE_PROTOCOL };
 
@@ -64,7 +64,7 @@ export { BRIDGE_PROTOCOL };
  *                 twice with two values or to an op that takes none, a move
  *                 the action index can't spell, or an index that is no move
  *   game_over, illegal_move, no_measurement, impossible_outcome, size_limit
- *                 the environment refused the move (QCEnvRefusal)
+ *                 the environment refused the move (QCRefusal)
  *   internal      the bridge itself failed; the environment may be unusable
  */
 export type BridgeErrorCode =
@@ -73,7 +73,7 @@ export type BridgeErrorCode =
   | "unknown_env"
   | "bad_ruleset"
   | "bad_move"
-  | QCEnvRefusal
+  | QCRefusal
   | "internal";
 
 /** A request the bridge answers with an error reply. Nothing changed. */
@@ -122,12 +122,12 @@ export class BridgeSession {
       return { id, ok: true, result: this.handle(str(op, "op"), (args ?? {}) as Args) ?? null };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      const code: BridgeErrorCode = e instanceof BridgeRequestError || e instanceof QCEnvError ? e.code : "internal";
+      const code: BridgeErrorCode = e instanceof BridgeRequestError || e instanceof QCRefusalError ? e.code : "internal";
       return { id, ok: false, error: { code, message } };
     }
   }
 
-  /** One op's result. A request the bridge refuses throws a BridgeRequestError or the environment's QCEnvError. */
+  /** One op's result. A request the bridge refuses throws a BridgeRequestError or the environment's QCRefusalError. */
   handle(op: string, args: Args): unknown {
     switch (op) {
       case "hello":
@@ -143,7 +143,7 @@ export class BridgeSession {
         if (maxPly !== undefined && maxPly < 1) throw new BridgeRequestError("bad_request", "maxPly must be 1 or more");
         const env = new QCEnv({
           quantumFactory: this.quantumFactory,
-          rules: rulesOf(args.ruleset),
+          ruleset: rulesetOf(args.ruleset),
           ...(args.start !== undefined && args.start !== null ? { start: str(args.start, "start") } : {}),
           ...(maxPly !== undefined ? { maxPly } : {}),
         });
@@ -276,7 +276,7 @@ export class BridgeSession {
 
   private state(env: QCEnv) {
     return {
-      ply: env.ply,
+      pliesPlayed: env.pliesPlayed,
       sideToMove: env.sideToMove,
       done: env.done,
       result: env.result,
@@ -297,13 +297,13 @@ function int(v: unknown, what: string): number {
 }
 
 /** A ruleset as a record's QCRuleset tag names it: the switches that are on, "split merge phase share" in that order. */
-function rulesOf(v: unknown): RulesConfig {
-  if (v === undefined || v === null) return DEFAULT_RULES;
-  const rules = rulesForRuleset(str(v, "ruleset"));
-  if (!rules) {
-    throw new BridgeRequestError("bad_ruleset", `ruleset "${String(v)}" is not one the record format names (switches split, merge, phase, share, in that order)`);
+function rulesetOf(v: unknown): string {
+  if (v === undefined || v === null) return rulesetTagValue(DEFAULT_RULES);
+  const name = str(v, "ruleset");
+  if (!rulesForRuleset(name)) {
+    throw new BridgeRequestError("bad_ruleset", `ruleset "${name}" is not one the record format names (switches split, merge, phase, share, in that order)`);
   }
-  return rules;
+  return name;
 }
 
 /** A move from an action index or a move string. Only env.step reads an outcome suffix, so only it takes one. */
@@ -328,7 +328,7 @@ function spellsTheBoardsMove(env: QCEnv, v: unknown): void {
   if (typeof v !== "string" || env.done) return;
   const gameData = env.gameData;
   if (!parseMoveString(promotionInMoversCase(gameData, v), gameData)) {
-    throw new QCEnvError("illegal_move", `move "${v}" is not a legal move: its piece letter, x, w, ep or promotion disagrees with the position`);
+    throw new QCRefusalError("illegal_move", `move "${v}" is not a legal move: its piece letter, x, w, ep or promotion disagrees with the position`);
   }
 }
 
@@ -348,9 +348,9 @@ function outcomeOf(v: unknown): QCForcedOutcome {
 function stepResult(r: QCStepResult) {
   return {
     move: r.move.moveString,
-    measured: r.measured,
-    passed: r.passed ?? null,
-    passProbability: r.passProbability ?? null,
+    wasMeasurement: r.move.wasMeasurement,
+    measurementPassed: r.move.measurementPassed ?? null,
+    measurementPassProbability: r.move.measurementPassProbability ?? null,
     terminated: r.terminated,
     truncated: r.truncated,
     result: r.result,

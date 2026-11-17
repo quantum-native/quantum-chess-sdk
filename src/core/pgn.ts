@@ -328,13 +328,14 @@ export interface MoveRecordLike {
   moveString: string;
   notation: string;
   ply: number;
-  wasBlocked?: boolean;
   wasMeasurement?: boolean;
+  /** False for a failed move: its measurement found the path blocked. */
+  measurementPassed?: boolean;
 }
 
 export function moveRecordsToPgnEntries(records: MoveRecordLike[]): PgnMoveEntry[] {
   return records.map((r) => {
-    const comment = r.wasBlocked ? "blocked" : undefined;
+    const comment = r.measurementPassed === false ? "blocked" : undefined;
     return {
       moveString: r.moveString,
       notation: r.notation,

@@ -30,9 +30,9 @@ class StepResult:
     """What a step did. ``reward`` is from the mover's side: 1 won, -1 lost, 0 otherwise."""
 
     move: str
-    measured: bool
-    passed: Optional[bool]
-    pass_probability: Optional[float]
+    was_measurement: bool
+    measurement_passed: Optional[bool]
+    measurement_pass_probability: Optional[float]
     terminated: bool
     truncated: bool
     result: Optional[str]
@@ -43,7 +43,7 @@ class StepResult:
 
 @dataclass(frozen=True)
 class State:
-    ply: int
+    plies_played: int
     side_to_move: str
     done: bool
     result: Optional[str]
@@ -118,9 +118,9 @@ class Env:
         r = self._call("env.step", move=move, **({} if outcome is None else {"outcome": outcome}))
         return StepResult(
             move=r["move"],
-            measured=r["measured"],
-            passed=r["passed"],
-            pass_probability=r["passProbability"],
+            was_measurement=r["wasMeasurement"],
+            measurement_passed=r["measurementPassed"],
+            measurement_pass_probability=r["measurementPassProbability"],
             terminated=r["terminated"],
             truncated=r["truncated"],
             result=r["result"],
@@ -155,4 +155,4 @@ class Env:
 
     @staticmethod
     def _state(r: Dict[str, Any]) -> State:
-        return State(r["ply"], r["sideToMove"], r["done"], r["result"], r["reason"], r["position"])
+        return State(r["pliesPlayed"], r["sideToMove"], r["done"], r["result"], r["reason"], r["position"])

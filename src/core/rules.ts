@@ -23,31 +23,65 @@ export interface LegalTargetOptions {
   allowMerge?: boolean;
 }
 
-const KNIGHT_OFFSETS = [
-  { file: 1, rank: 2 },
-  { file: 2, rank: 1 },
-  { file: 2, rank: -1 },
-  { file: 1, rank: -2 },
-  { file: -1, rank: -2 },
-  { file: -2, rank: -1 },
-  { file: -2, rank: 1 },
-  { file: -1, rank: 2 }
-];
+// ---------------------------------------------------------------------------
+// Geometry, precomputed: for every square, where each piece's movement
+// reaches on an empty board. A jump lists its squares; a slide lists one ray
+// per direction, nearest square first, and the walk stops at the first full
+// square. Targets are listed in this order.
+// ---------------------------------------------------------------------------
 
-const KING_OFFSETS = [
-  { file: -1, rank: -1 },
-  { file: 0, rank: -1 },
-  { file: 1, rank: -1 },
-  { file: -1, rank: 0 },
-  { file: 1, rank: 0 },
-  { file: -1, rank: 1 },
-  { file: 0, rank: 1 },
-  { file: 1, rank: 1 }
-];
+type Step = readonly [file: number, rank: number];
+
+const KNIGHT_STEPS: readonly Step[] = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+const KING_STEPS: readonly Step[] = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const ROOK_DIRECTIONS: readonly Step[] = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+const BISHOP_DIRECTIONS: readonly Step[] = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 function toIndex(file: number, rank: number): number {
   return rank * 8 + file;
 }
+
+function onBoard(file: number, rank: number): boolean {
+  return file >= 0 && file < 8 && rank >= 0 && rank < 8;
+}
+
+/** table[square] = the squares one step away. */
+function jumpTable(steps: readonly Step[]): readonly (readonly number[])[] {
+  const table: number[][] = [];
+  for (let sq = 0; sq < 64; sq++) {
+    const targets: number[] = [];
+    for (const [df, dr] of steps) {
+      const file = getFile(sq) + df;
+      const rank = getRank(sq) + dr;
+      if (onBoard(file, rank)) targets.push(toIndex(file, rank));
+    }
+    table.push(targets);
+  }
+  return table;
+}
+
+/** table[square][direction] = the squares along that direction to the edge. */
+function rayTable(directions: readonly Step[]): readonly (readonly (readonly number[])[])[] {
+  const table: number[][][] = [];
+  for (let sq = 0; sq < 64; sq++) {
+    const rays: number[][] = [];
+    for (const [df, dr] of directions) {
+      const ray: number[] = [];
+      for (let file = getFile(sq) + df, rank = getRank(sq) + dr; onBoard(file, rank); file += df, rank += dr) {
+        ray.push(toIndex(file, rank));
+      }
+      rays.push(ray);
+    }
+    table.push(rays);
+  }
+  return table;
+}
+
+const KNIGHT_JUMPS = jumpTable(KNIGHT_STEPS);
+const KING_JUMPS = jumpTable(KING_STEPS);
+const ROOK_RAYS = rayTable(ROOK_DIRECTIONS);
+const BISHOP_RAYS = rayTable(BISHOP_DIRECTIONS);
+const QUEEN_RAYS = rayTable([...ROOK_DIRECTIONS, ...BISHOP_DIRECTIONS]);
 
 function currentTurnColor(ply: number): PieceColor {
   return ply % 2 === 0 ? "white" : "black";
@@ -61,9 +95,16 @@ export function isSquareFull(gameData: QChessGameData, square: number): boolean 
   return isFullProbability(gameData.board.probabilities[square]);
 }
 
-function isStandardNonPawnTarget(gameData: QChessGameData, square: number, color: PieceColor): boolean {
-  return !isSquareFull(gameData, square) || isEnemyPiece(gameData.board.pieces[square], color);
-}
+/**
+ * Where a piece may land, given the square, the mover's color and its piece
+ * letter. A plain function, not a closure, so the walks below allocate
+ * nothing but their result.
+ */
+type LandingTest = (gameData: QChessGameData, square: number, color: PieceColor, piece: string) => boolean;
+
+/** A standard move lands on any square that is not full, or that carries an enemy label. */
+const isStandardTarget: LandingTest = (gameData, square, color) =>
+  !isSquareFull(gameData, square) || isEnemyPiece(gameData.board.pieces[square], color);
 
 /**
  * A split target is empty, or not full and carrying the moving piece's own
@@ -72,73 +113,37 @@ function isStandardNonPawnTarget(gameData: QChessGameData, square: number, color
  * versioned may still hold one; its replay is not checked
  * (replayChecksLegality).
  */
-function isSplitTarget(gameData: QChessGameData, square: number, piece: string): boolean {
-  if (isSquareEmpty(gameData, square)) return true;
-  return gameData.board.pieces[square] === piece && !isSquareFull(gameData, square);
+const isSplitTarget: LandingTest = (gameData, square, _color, piece) =>
+  isSquareEmpty(gameData, square) || (gameData.board.pieces[square] === piece && !isSquareFull(gameData, square));
+
+function collectJumpTargets(
+  gameData: QChessGameData,
+  jumps: readonly number[],
+  color: PieceColor,
+  piece: string,
+  canLandOn: LandingTest
+): number[] {
+  const targets: number[] = [];
+  for (let i = 0; i < jumps.length; i++) {
+    if (canLandOn(gameData, jumps[i], color, piece)) targets.push(jumps[i]);
+  }
+  return targets;
 }
 
 function collectSlidingTargets(
   gameData: QChessGameData,
-  source: number,
-  directions: Array<{ file: number; rank: number }>,
-  canLandOn: (square: number) => boolean
+  rays: readonly (readonly number[])[],
+  color: PieceColor,
+  piece: string,
+  canLandOn: LandingTest
 ): number[] {
   const targets: number[] = [];
-  const startFile = getFile(source);
-  const startRank = getRank(source);
-
-  for (const direction of directions) {
-    let file = startFile + direction.file;
-    let rank = startRank + direction.rank;
-    while (file >= 0 && file < 8 && rank >= 0 && rank < 8) {
-      const index = toIndex(file, rank);
-      if (canLandOn(index)) {
-        targets.push(index);
-      }
-      if (isSquareFull(gameData, index)) {
-        break;
-      }
-      file += direction.file;
-      rank += direction.rank;
-    }
-  }
-
-  return targets;
-}
-
-function collectKnightTargets(gameData: QChessGameData, source: number, canLandOn: (square: number) => boolean): number[] {
-  const targets: number[] = [];
-  const sourceFile = getFile(source);
-  const sourceRank = getRank(source);
-
-  for (const offset of KNIGHT_OFFSETS) {
-    const file = sourceFile + offset.file;
-    const rank = sourceRank + offset.rank;
-    if (file < 0 || file > 7 || rank < 0 || rank > 7) {
-      continue;
-    }
-    const index = toIndex(file, rank);
-    if (canLandOn(index)) {
-      targets.push(index);
-    }
-  }
-  return targets;
-}
-
-function collectKingTargets(gameData: QChessGameData, source: number, canLandOn: (square: number) => boolean): number[] {
-  const targets: number[] = [];
-  const sourceFile = getFile(source);
-  const sourceRank = getRank(source);
-
-  for (const offset of KING_OFFSETS) {
-    const file = sourceFile + offset.file;
-    const rank = sourceRank + offset.rank;
-    if (file < 0 || file > 7 || rank < 0 || rank > 7) {
-      continue;
-    }
-    const index = toIndex(file, rank);
-    if (canLandOn(index)) {
-      targets.push(index);
+  for (let d = 0; d < rays.length; d++) {
+    const ray = rays[d];
+    for (let i = 0; i < ray.length; i++) {
+      const square = ray[i];
+      if (canLandOn(gameData, square, color, piece)) targets.push(square);
+      if (isSquareFull(gameData, square)) break;
     }
   }
   return targets;
@@ -152,11 +157,11 @@ function hasCastleRight(castleFlags: number, color: PieceColor, side: "king" | "
   return side === "king" ? (castleFlags & 4) !== 0 : (castleFlags & 8) !== 0;
 }
 
-function collectKingCastleTargets(gameData: QChessGameData, source: number, color: PieceColor): number[] {
-  const targets: number[] = [];
+/** Appends the king's castling targets to `targets`. */
+function collectKingCastleTargets(gameData: QChessGameData, source: number, color: PieceColor, targets: number[]): void {
   const expectedSource = color === "white" ? 4 : 60;
   if (source !== expectedSource) {
-    return targets;
+    return;
   }
   // The side's own rook must stand on the corner. A right can outlive its
   // rook only in a set-up position (sandbox edits, a loaded FEN), and there
@@ -182,8 +187,6 @@ function collectKingCastleTargets(gameData: QChessGameData, source: number, colo
   ) {
     targets.push(source - 2);
   }
-
-  return targets;
 }
 
 function collectPawnTargets(gameData: QChessGameData, source: number, color: PieceColor): number[] {
@@ -192,33 +195,35 @@ function collectPawnTargets(gameData: QChessGameData, source: number, color: Pie
   const sourceRank = getRank(source);
   const forward = color === "white" ? 1 : -1;
   const startRank = color === "white" ? 1 : 6;
+  const nextRank = sourceRank + forward;
+  if (nextRank < 0 || nextRank > 7) {
+    return targets;
+  }
 
-  const oneStepRank = sourceRank + forward;
-  if (oneStepRank >= 0 && oneStepRank <= 7) {
-    const oneStep = toIndex(sourceFile, oneStepRank);
-    if (!isSquareFull(gameData, oneStep)) {
-      targets.push(oneStep);
-      if (sourceRank === startRank) {
-        const twoStepRank = sourceRank + 2 * forward;
-        const twoStep = toIndex(sourceFile, twoStepRank);
-        if (!isSquareFull(gameData, twoStep)) {
-          targets.push(twoStep);
-        }
+  // Forward: blocked only by a full square, and the double step only from
+  // the start rank past an unblocked first square.
+  const oneStep = toIndex(sourceFile, nextRank);
+  if (!isSquareFull(gameData, oneStep)) {
+    targets.push(oneStep);
+    if (sourceRank === startRank) {
+      const twoStep = toIndex(sourceFile, sourceRank + 2 * forward);
+      if (!isSquareFull(gameData, twoStep)) {
+        targets.push(twoStep);
       }
     }
   }
 
-  for (const fileOffset of [-1, 1]) {
-    const targetFile = sourceFile + fileOffset;
-    const targetRank = sourceRank + forward;
-    if (targetFile < 0 || targetFile > 7 || targetRank < 0 || targetRank > 7) {
+  // Diagonals: onto a square that carries an enemy label and is not empty,
+  // or onto the en passant square when the other side set it (rank 6 for
+  // White, rank 3 for Black). Never onto a friendly label.
+  for (let targetFile = sourceFile - 1; targetFile <= sourceFile + 1; targetFile += 2) {
+    if (targetFile < 0 || targetFile > 7) {
       continue;
     }
-    const target = toIndex(targetFile, targetRank);
-    const occupant = gameData.board.pieces[target];
-    if (isEnemyPiece(occupant, color) && !isSquareEmpty(gameData, target)) {
+    const target = toIndex(targetFile, nextRank);
+    if (isEnemyPiece(gameData.board.pieces[target], color) && !isSquareEmpty(gameData, target)) {
       targets.push(target);
-    } else if (gameData.board.enPassantSquare === target && targetRank === enPassantRankFor(color)) {
+    } else if (gameData.board.enPassantSquare === target && nextRank === enPassantRankFor(color)) {
       targets.push(target);
     }
   }
@@ -235,43 +240,37 @@ function collectNonPawnTargets(
   gameData: QChessGameData,
   source: number,
   piece: string,
-  canLandOn: (square: number) => boolean
+  color: PieceColor,
+  canLandOn: LandingTest
 ): number[] {
-  switch (piece.toLowerCase()) {
+  switch (piece) {
+    case "N":
     case "n":
-      return collectKnightTargets(gameData, source, canLandOn);
-    case "b":
-      return collectSlidingTargets(gameData, source, [
-        { file: 1, rank: 1 },
-        { file: 1, rank: -1 },
-        { file: -1, rank: 1 },
-        { file: -1, rank: -1 }
-      ], canLandOn);
-    case "r":
-      return collectSlidingTargets(gameData, source, [
-        { file: 0, rank: 1 },
-        { file: 0, rank: -1 },
-        { file: 1, rank: 0 },
-        { file: -1, rank: 0 }
-      ], canLandOn);
-    case "q":
-      return collectSlidingTargets(gameData, source, [
-        { file: 0, rank: 1 },
-        { file: 0, rank: -1 },
-        { file: 1, rank: 0 },
-        { file: -1, rank: 0 },
-        { file: 1, rank: 1 },
-        { file: 1, rank: -1 },
-        { file: -1, rank: 1 },
-        { file: -1, rank: -1 }
-      ], canLandOn);
+      return collectJumpTargets(gameData, KNIGHT_JUMPS[source], color, piece, canLandOn);
+    case "K":
     case "k":
-      return collectKingTargets(gameData, source, canLandOn);
+      return collectJumpTargets(gameData, KING_JUMPS[source], color, piece, canLandOn);
+    case "B":
+    case "b":
+      return collectSlidingTargets(gameData, BISHOP_RAYS[source], color, piece, canLandOn);
+    case "R":
+    case "r":
+      return collectSlidingTargets(gameData, ROOK_RAYS[source], color, piece, canLandOn);
+    case "Q":
+    case "q":
+      return collectSlidingTargets(gameData, QUEEN_RAYS[source], color, piece, canLandOn);
     default:
       return [];
   }
 }
 
+/**
+ * Every square a standard move of the piece on `source` may go to. This is
+ * the one standard-move generator: the board's highlights, the legality
+ * check (isLegalMove), SAN import, the SDK's legal move list and its
+ * king-safety guard all read it. With `ignoreTurnOrder` a piece of either
+ * side moves.
+ */
 export function getLegalTargets(gameData: QChessGameData, source: number, options?: LegalTargetOptions): number[] {
   if (!isOnBoard(source)) {
     return [];
@@ -283,21 +282,18 @@ export function getLegalTargets(gameData: QChessGameData, source: number, option
     return [];
   }
 
-  switch (piece.toLowerCase()) {
+  switch (piece) {
+    case "P":
     case "p":
       return collectPawnTargets(gameData, source, color);
-    case "k":
-      return [
-        ...collectNonPawnTargets(gameData, source, piece, (target) => isStandardNonPawnTarget(gameData, target, color)),
-        ...collectKingCastleTargets(gameData, source, color)
-      ];
+    case "K":
+    case "k": {
+      const targets = collectNonPawnTargets(gameData, source, piece, color, isStandardTarget);
+      collectKingCastleTargets(gameData, source, color, targets);
+      return targets;
+    }
     default:
-      return collectNonPawnTargets(
-        gameData,
-        source,
-        piece,
-        (target) => isStandardNonPawnTarget(gameData, target, color)
-      );
+      return collectNonPawnTargets(gameData, source, piece, color, isStandardTarget);
   }
 }
 
@@ -310,7 +306,7 @@ export function getSplitTargets(gameData: QChessGameData, source: number, option
   if (!color || (!options?.ignoreTurnOrder && color !== currentTurnColor(gameData.board.ply)) || piece.toLowerCase() === "p") {
     return [];
   }
-  return collectNonPawnTargets(gameData, source, piece, (target) => isSplitTarget(gameData, target, piece));
+  return collectNonPawnTargets(gameData, source, piece, color, isSplitTarget);
 }
 
 export function getMergeTargets(gameData: QChessGameData, sourceA: number, sourceB: number, options?: LegalTargetOptions): number[] {
@@ -372,8 +368,9 @@ function promotesPawn(gameData: QChessGameData, move: QChessMove): boolean {
 
 /**
  * The one legality check for any move kind. Standard moves, splits and merges
- * each go through the same target generators that build the legal move set,
- * so anything that applies a move it did not generate itself (the SDK engine's
+ * go through getLegalTargets, getSplitTargets and getMergeTargets, the only
+ * target generators, which the SDK's legal move set is built from too. So
+ * anything that applies a move it did not generate itself (the SDK engine's
  * backstop, the multiplayer relay) refuses exactly what the move list omits.
  */
 export function isLegalMove(gameData: QChessGameData, move: QChessMove, options?: LegalTargetOptions): boolean {
@@ -396,8 +393,11 @@ export function isLegalMove(gameData: QChessGameData, move: QChessMove, options?
   }
 }
 
-function updateEnPassantSquare(gameData: QChessGameData, move: QChessMove): number {
-  const piece = gameData.board.pieces[move.square1];
+/**
+ * The en passant square after `piece` makes `move`: the square a pawn's
+ * double step passed over, else none (-1).
+ */
+export function enPassantSquareAfter(piece: string, move: QChessMove): number {
   if (piece.toLowerCase() !== "p") {
     return -1;
   }
@@ -429,7 +429,8 @@ export function clearCastlingRightsForSquare(castleFlags: number, source: number
   return next;
 }
 
-function clearCastlingRights(castleFlags: number, move: QChessMove): number {
+/** Castling rights after `move`: a right goes when its king or rook square is left or entered. */
+export function clearCastlingRightsFromMove(castleFlags: number, move: QChessMove): number {
   let next = clearCastlingRightsForSquare(castleFlags, move.square1);
   next = clearCastlingRightsForSquare(next, move.square2);
   if (move.square3 >= 0) {
@@ -490,8 +491,8 @@ export function applyStandardMove(gameData: QChessGameData, moveInput: string | 
   }
 
   next.board.ply += 1;
-  next.board.enPassantSquare = updateEnPassantSquare(gameData, move);
-  next.board.castleFlags = clearCastlingRights(next.board.castleFlags, move);
+  next.board.enPassantSquare = enPassantSquareAfter(sourcePiece, move);
+  next.board.castleFlags = clearCastlingRightsFromMove(next.board.castleFlags, move);
   // The game's piece-count rule, as play keeps it: a capture resets the
   // counter and a pawn move does not.
   const fifty = updateFiftyMoveCounter(next);

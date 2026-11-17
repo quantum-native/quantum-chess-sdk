@@ -1,7 +1,9 @@
 // Shared xboard-protocol pieces for the two aqaqaq drivers (the browser's
 // WasmXBoardAdapter and the SDK's NodeXBoardAdapter). Browser-safe.
 
-import { CLASSICAL_START_FEN, indexToSquareName, parseSan, type QChessBoardState } from "../core";
+import { CLASSICAL_START_FEN, indexToSquareName, parseSan, type QChessBoardState, type QChessGameData } from "../core";
+
+import { engineReplayOf, UnreplayablePositionError } from "../engine-replay";
 
 /**
  * The engine refused part of the history it was given, so its board is no
@@ -248,6 +250,150 @@ export function historySyncLines(plan: HistorySync, fen: string, moves: readonly
   if (plan.undo > 0 && endSetupAt > 0 && common === endSetupAt) lines.push(END_SETUP_COMMAND);
   feed(common);
   return lines;
+}
+
+/**
+ * A move string's base move and its trailing suffix chain. A move can carry
+ * more than one suffix (".m1.p180" is a measured phase-rotation move), so the
+ * chain is peeled off from the right: a single $-anchored match of ".m[01]"
+ * never saw the ".m1" in ".m1.p180" and passed the whole string through.
+ */
+function splitMoveSuffixes(moveString: string): { base: string; suffixes: string[] } {
+  const suffixes: string[] = [];
+  let base = moveString;
+  for (;;) {
+    const m = base.match(/\.[a-z]-?\d+$/);
+    if (!m) break;
+    suffixes.unshift(m[0]);
+    base = base.slice(0, -m[0].length);
+  }
+  return { base, suffixes };
+}
+
+/**
+ * The suffixes aqaqaq's xboard parser reads. Protocol::text_to_move strips a
+ * trailing ".m0"/".m1" and nothing else; any other suffix (the ".pN" phase
+ * rotation and ".sN" share of the variant rulesets) makes the move parse as a
+ * null move, which the usermove handler skips without a word.
+ */
+function isEngineSuffix(suffix: string): boolean {
+  return suffix === ".m0" || suffix === ".m1";
+}
+
+/** Whether moveToEngine can translate this move without losing anything. */
+export function isEngineTranslatableMove(moveString: string): boolean {
+  return splitMoveSuffixes(moveString).suffixes.every(isEngineSuffix);
+}
+
+/** Every move in `moves` the engine cannot faithfully be fed. */
+export function findUntranslatableMoves(moves: readonly string[]): string[] {
+  return moves.filter((m) => !isEngineTranslatableMove(m));
+}
+
+/**
+ * A history handed to the engine that it cannot replay move for move.
+ *
+ * Feeding it anyway is worse than refusing: aqaqaq drops the moves it cannot
+ * parse while the driver still counts them, so the engine searches a stale
+ * position, for what may be the wrong side, and an eval comes back as a
+ * confident wrong number.
+ */
+export class UntranslatableHistoryError extends Error {
+  readonly moves: string[];
+  constructor(moves: string[]) {
+    super(`aqaqaq cannot replay ${moves.length} move(s) in this history: ${moves.join(", ")}`);
+    this.name = "UntranslatableHistoryError";
+    this.moves = moves;
+  }
+}
+
+/**
+ * A move in the SDK's notation as the engine takes it:
+ * - standard "e2-e4" loses its dash: "e2e4"
+ * - splits "b1^a3c3" and merges "a3c3^b5" pass through
+ * - a measurement suffix ".m0"/".m1" is kept
+ * - a promotion letter is cased for the mover: "e7-e8q" to "e7e8Q" (D12)
+ *
+ * A suffix the engine does not read is dropped rather than passed through as
+ * garbage; a history carrying one is refused before it gets here
+ * (enginePositionOf).
+ */
+export function moveToEngine(moveString: string): string {
+  const { base, suffixes } = splitMoveSuffixes(moveString);
+  const kept = suffixes.filter(isEngineSuffix).join("");
+  if (base.includes("^")) return base + kept;
+  return casePromotion(base.replace(/-/g, "")) + kept;
+}
+
+/**
+ * An engine move in the SDK's notation: "e2e4" to "e2-e4", "e7e8q" to
+ * "e7-e8q", with ".mN" when the engine reported a measurement for it. Splits
+ * and merges carry "^" and pass through: they never measure, and the move
+ * grammar gives them no ".m", so a stray "Measurement: N" is dropped.
+ */
+export function moveFromEngine(engineMove: string, measurementOutcome?: number): string {
+  if (engineMove.includes("^")) return engineMove;
+  if (engineMove === "0000" || engineMove === "(none)") return engineMove;
+  const m = engineMove.match(/^([a-h][1-8])([a-h][1-8])([nbrqNBRQ]?)$/);
+  if (!m) return engineMove;
+  const [, src, dst, promo] = m;
+  const dashed = `${src}-${dst}${promo.toLowerCase()}`;
+  return measurementOutcome !== undefined ? `${dashed}.m${measurementOutcome}` : dashed;
+}
+
+/** What the engine answers in place of a move it has none for. */
+const NO_MOVE = new Set(["0000", "(none)", "resign"]);
+
+export function isNoMove(engineMove: string): boolean {
+  return NO_MOVE.has(engineMove);
+}
+
+/**
+ * A position as one load call handed it to a driver. Each load replaces it
+ * whole, and each search takes the one current when it is called: searches
+ * queue for the engine, and a load made while one waits (the eval bar asking
+ * about the next move, history navigation asking about an earlier one) must
+ * not change what the waiting one searches.
+ */
+export interface LoadedPosition {
+  readonly fen: string;
+  /** Setup then history, SDK notation as handed in, so the refusal check sees what the caller gave. */
+  readonly history: readonly string[];
+  /** How many of `history` are the position's setup (engineReplayOf). */
+  readonly setupCount: number;
+  /** Set when the position's setup moves cannot be replayed (see engineReplayOf). */
+  readonly refusal?: string;
+  /** The display board, only for reading candidate lines' SAN. */
+  readonly board: QChessBoardState;
+}
+
+/** Copies what a search needs out of the caller's objects, which it may go on mutating. */
+export function loadedPositionOf(gameData: QChessGameData, history: readonly string[]): LoadedPosition {
+  const replay = engineReplayOf(gameData.position.startingFen, gameData.position.setupMoves ?? [], history);
+  const board = structuredClone(gameData.board);
+  return replay.ok
+    ? { fen: replay.fen, history: replay.moves, setupCount: replay.setupCount, board }
+    : { fen: gameData.position.startingFen, history: [], setupCount: 0, refusal: replay.reason, board };
+}
+
+/** What the engine is fed for a position: its start, and every move in engine notation. */
+export interface EnginePosition {
+  readonly fen: string;
+  readonly moves: readonly string[];
+  readonly setupCount: number;
+}
+
+/**
+ * The engine's feed for `position`, or the refusal of it: a setup the engine
+ * cannot replay (UnreplayablePositionError) or a move it cannot read
+ * (UntranslatableHistoryError). Both drivers call it at the search, not the
+ * load, so the refusal lands on the promise the caller already catches.
+ */
+export function enginePositionOf(position: LoadedPosition): EnginePosition {
+  if (position.refusal) throw new UnreplayablePositionError(position.refusal);
+  const bad = findUntranslatableMoves(position.history);
+  if (bad.length > 0) throw new UntranslatableHistoryError(bad);
+  return { fen: position.fen, moves: position.history.map(moveToEngine), setupCount: position.setupCount };
 }
 
 /**

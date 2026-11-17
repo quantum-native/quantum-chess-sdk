@@ -30,17 +30,20 @@ export interface StandaloneOptions {
   rules?: Partial<RulesConfig>;
 }
 
+/**
+ * The published SDK documents these helpers as taking "a position/FEN
+ * string", so a FEN alone is read as the classical position it describes,
+ * with no moves. That is never a quantum position: a FEN can't say a piece
+ * is partly there, and a quantum start is written as a position string
+ * with its setup moves.
+ */
 function toPosition(input: PositionInput): QChessPosition {
   if (typeof input !== "string") return input;
   const parsed = parsePositionString(input);
   if (parsed) return parsed;
-  // Allow a bare FEN too (no "fen"/"position" keyword).
-  if (/^[1-8pnbrqkPNBRQK/]+\s+[wb]/.test(input.trim())) {
-    return { startingFen: input.trim(), history: [] };
-  }
   throw new Error(
-    `createPositionExplorer: could not parse position "${input}". ` +
-      `Expected a FEN or "position fen <fen> [setup ...] [moves ...]".`,
+    `could not read the position "${input}". ` +
+      `Expected a classical FEN or "position fen <fen> [setup ...] [moves ...]".`,
   );
 }
 

@@ -7,14 +7,16 @@
  * Usage:
  *   const runner = await createGameRunner();
  *   const result = await runner.playMatch(myAI, opponentAI);
- *   console.log(result.winner);
+ *   console.log(result.result);
  */
 
-import { CLASSICAL_START_FEN, QC_RULES_VERSION, type RulesConfig } from "./core";
+import { QC_RULES_VERSION, fenToGameData, parsePositionString, type QChessPosition } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
 import { matchRecordPgn, type MatchRecordOptions } from "./record";
-import { DEFAULT_RULES, CLASSICAL_RULES } from "./rules-presets";
+import { ReplayRefusedError } from "./engine";
+import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
+import { rulesForRuleset } from "./rules-presets";
 import type {
   QCPlayer,
   QCGameResult,
@@ -28,17 +30,19 @@ import type {
 // ---------------------------------------------------------------------------
 
 export interface PlayMatchOptions {
-  /** Game rules. Defaults to quantum chess (splits, merges, measurements enabled). */
-  rules?: Partial<RulesConfig>;
-  /** Classical only — no quantum moves. Shorthand for disabling quantum rules. */
-  classicalOnly?: boolean;
-  /** Starting FEN. Defaults to standard chess starting position. */
-  startingFen?: string;
-  /** Moves that build a quantum starting position from the FEN (QCSetup); not game moves. */
-  setupMoves?: string[];
-  /** Move history to replay before starting (for resuming games). */
-  history?: string[];
-  /** Plies the match plays before it declares a draw. Default 500. */
+  /**
+   * The ruleset, by name, as a record's QCRuleset tag names it: "split merge"
+   * (standard play, the default), "" (standard moves alone), and so on.
+   */
+  ruleset?: string;
+  /**
+   * The start: a position string (a FEN alone is one) or a QChessPosition,
+   * with its setup moves and the history to replay before the match's own
+   * moves. Default the usual start. A start whose moves don't replay is
+   * refused with the QCRefusalError "bad_start".
+   */
+  start?: string | QChessPosition;
+  /** Plies the match plays before it stops with the reason "max_ply" and no result. Default 500. */
   maxPly?: number;
   /**
    * Measurement outcomes the caller fixes, for a run that replays outcomes
@@ -47,7 +51,7 @@ export interface PlayMatchOptions {
    */
   forcedOutcome?: QCMatchConfig["forcedOutcome"];
   /** Time control (optional). */
-  timeControl?: { initialSeconds: number; incrementSeconds: number; maxSeconds: number };
+  timeControl?: { initialSeconds: number; incrementSeconds: number };
   /** Delay between moves in ms (for watching AI vs AI). Default 0. */
   moveDelayMs?: number;
   /** Called for each game event (moves, clock updates, game over). */
@@ -94,7 +98,7 @@ export interface GameRunner {
    *   new PureSDKAdapter("opponent", { maxDepth: 3 }),
    *   { onEvent: (e) => { if (e.type === "move") console.log(e.moveRecord.moveString); } }
    * );
-   * console.log(`Winner: ${result.winner} (${result.reason})`);
+   * console.log(`Result: ${result.result} (${result.reason})`);
    * ```
    */
   playMatch(
@@ -133,9 +137,14 @@ export async function createGameRunner(): Promise<GameRunner> {
 
   return {
     async playMatch(white, black, options = {}) {
-      const rules: RulesConfig = options.classicalOnly
-        ? { ...CLASSICAL_RULES, ...options.rules }
-        : { ...DEFAULT_RULES, ...options.rules };
+      const ruleset = options.ruleset ?? "split merge";
+      const rules = rulesForRuleset(ruleset);
+      if (!rules) throw new Error(`playMatch: "${ruleset}" is not a ruleset`);
+      const start = typeof options.start === "string" ? parsePositionString(options.start) : options.start;
+      if (start === null) throw new QCRefusalError("bad_start", `playMatch: could not read the start position "${options.start}"`);
+      if (start && !fenToGameData(start.startingFen)) {
+        throw new QCRefusalError("bad_start", `playMatch: could not read the start position's FEN "${start.startingFen}"`);
+      }
 
       const config: QCMatchConfig = {
         white,
@@ -147,11 +156,12 @@ export async function createGameRunner(): Promise<GameRunner> {
         forcedOutcome: options.forcedOutcome,
         // The record says Rules 1.0, so the start is replayed under them: an
         // illegal setup or history move, or an outcome it can't have, is refused.
-        startingPosition: options.startingFen || options.setupMoves?.length || options.history
+        startingPosition: start
           ? {
-              startingFen: options.startingFen ?? CLASSICAL_START_FEN,
-              ...(options.setupMoves?.length ? { setupMoves: options.setupMoves } : {}),
-              history: options.history ?? [],
+              startingFen: start.startingFen,
+              ...(start.setupMoves?.length ? { setupMoves: start.setupMoves } : {}),
+              history: start.history ?? [],
+              ...(start.endingMeasurement ? { endingMeasurement: start.endingMeasurement } : {}),
               rulesVersion: QC_RULES_VERSION
             }
           : undefined,
@@ -182,10 +192,29 @@ export async function createGameRunner(): Promise<GameRunner> {
       try {
          // Set up first, as run() does, so a signal that was already aborted
          // stops the match before anyone is asked for a move.
-         runner.initialize(quantum, config);
+         try {
+           runner.initialize(quantum, config);
+         } catch (e) {
+           if (e instanceof ReplayRefusedError) throw new QCRefusalError("bad_start", `playMatch: the start position doesn't replay: ${e.message}`);
+           throw e;
+         }
+         // A recorded ending measurement belongs to a start whose moves reach a measured ending.
+         if (start?.endingMeasurement) {
+           const engine = runner.getEngine()!;
+           const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
+           if (standing?.kind !== "measure") {
+             throw new QCRefusalError("bad_start", "playMatch: the start has an ending measurement, but its moves reach no measured ending");
+           }
+         }
          if (options.signal?.aborted) stop();
          else options.signal?.addEventListener("abort", stop, { once: true });
-         const result = await runner.runLoop(onEvent, adapterFactory);
+         let result: QCGameResult;
+         try {
+           result = await runner.runLoop(onEvent, adapterFactory);
+         } catch (e) {
+           if (isRecordedEndingRefusal(e)) throw new QCRefusalError("bad_start", `playMatch: the start's ending measurement doesn't fit its position: ${e.message}`);
+           throw e;
+         }
          // The record carries the setup as the engine played it, each
          // measurement with its outcome, not as the caller wrote it.
          const played = runner.getEngine()?.getGameData().position;

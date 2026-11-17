@@ -21,15 +21,6 @@ export enum MoveVariant {
   Capture = 3
 }
 
-export enum MoveCode {
-  Fail = 0,
-  Success = 1,
-  WhiteWin = 2,
-  BlackWin = 3,
-  MutualWin = 4,
-  Draw = 5
-}
-
 export interface QChessMove {
   square1: number;
   square2: number;

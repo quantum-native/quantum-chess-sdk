@@ -8,9 +8,10 @@
 // are absolute, always from White's side of the board; the side to move is
 // a plane of its own.
 
-import type { QChessGameData } from "../core";
+import { isSuperposed, type QChessGameData } from "../core";
 
 import type { QCLegalMoveSet, QCMoveChoice } from "../types";
+import { choiceRiders } from "../move-choice";
 
 // ---------------------------------------------------------------------------
 // Observation planes (version 1)
@@ -70,7 +71,7 @@ export function encodeObservation(gameData: Readonly<QChessGameData>, out?: Floa
     const p = board.probabilities[sq] ?? 0;
     const plane = LABEL_PLANE[board.pieces[sq]];
     if (plane !== undefined && p > 0) planes[plane * 64 + sq] = p;
-    if (p > 0 && p < 1) planes[PLANE_SUPERPOSED * 64 + sq] = 1;
+    if (isSuperposed(p)) planes[PLANE_SUPERPOSED * 64 + sq] = 1;
   }
   const fill = (plane: number, value: number) => {
     if (value !== 0) planes.fill(value, plane * 64, plane * 64 + 64);
@@ -124,7 +125,9 @@ function checkSquare(sq: number, what: string): void {
 
 /** The action index of a move. Throws on a choice the index cannot hold. */
 export function encodeAction(choice: QCMoveChoice): number {
-  if (choice.phaseQuarters || choice.type !== "standard" && choice.splitShare !== undefined && choice.splitShare !== 0.5) {
+  // A phase of a whole turn and the standard share of 50 are no rider at all.
+  const riders = choiceRiders(choice);
+  if (!riders || riders.phaseQuarters || riders.splitShare !== undefined && riders.splitShare !== 0.5) {
     throw new Error("encodeAction: the action index has no riders (phase rotation, split share)");
   }
   switch (choice.type) {

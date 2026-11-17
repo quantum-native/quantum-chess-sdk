@@ -32,7 +32,7 @@ async function main() {
 
   const result = await runner.playMatch(firstLegal, reference, { maxPly: 30 });
   console.log(
-    `full match: winner=${result.winner} reason=${result.reason} plies=${result.totalPly}`
+    `full match: result=${result.result} reason=${result.reason} plies=${result.totalPly}`
   );
 
   if (result.reason === "player_exception") {

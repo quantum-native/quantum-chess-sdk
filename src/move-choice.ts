@@ -3,8 +3,45 @@
  * the match runner applies to a player's choice.
  */
 
-import { MoveType, indexToSquareName, parseMoveString, type QChessMove } from "./core";
+import {
+  MoveType,
+  indexToSquareName,
+  parseMoveString,
+  phaseQuartersToDegrees,
+  SPLIT_SHARE_SCALE,
+  type QChessMove,
+  type RulesetMove,
+} from "./core";
 import type { QCLegalMoveSet, QCMergeOption, QCMoveChoice, QCMoveOption, QCSplitOption } from "./types";
+
+/** The pieces a pawn reaching its last rank may become, in the order the legal set offers them. */
+export const PROMOTION_CHOICES: readonly string[] = ["q", "r", "b", "n"];
+
+type PromotionPicker = (choices: readonly string[]) => string;
+
+const firstPiece: PromotionPicker = (choices) => choices[0];
+
+/**
+ * The choice for a standard move. A promoting pawn names the first piece
+ * it is offered (a queen), or what `pickPromotion` picks from its choices.
+ */
+export function standardChoice(
+  move: { from: number; to: number; promotionChoices?: readonly string[] },
+  pickPromotion: PromotionPicker = firstPiece,
+): QCMoveChoice {
+  return move.promotionChoices?.length
+    ? { type: "standard", from: move.from, to: move.to, promotion: pickPromotion(move.promotionChoices) }
+    : { type: "standard", from: move.from, to: move.to };
+}
+
+/** Every move in the legal set as a choice, once each, in the set's order; promotions as standardChoice names them. */
+export function legalChoices(legalMoves: QCLegalMoveSet, pickPromotion: PromotionPicker = firstPiece): QCMoveChoice[] {
+  const out: QCMoveChoice[] = [];
+  for (const m of legalMoves.standard) out.push(standardChoice(m, pickPromotion));
+  for (const m of legalMoves.splits) out.push(toMoveChoice(m));
+  for (const m of legalMoves.merges) out.push(toMoveChoice(m));
+  return out;
+}
 
 /**
  * Convert a legal-move entry from `view.legalMoves` into an apply()-able
@@ -45,6 +82,33 @@ export function toMoveChoice(
   };
 }
 
+/** Degrees in a quarter turn: a choice's phase is in degrees, the engine's in quarter turns. */
+const DEGREES_PER_QUARTER = 90;
+
+/**
+ * A choice's riders in the engine's units, quarter turns and a fraction, or
+ * null when a rider isn't a whole number of degrees or a whole percent. The
+ * choice holds the notation's numbers, so nothing is rounded here: the
+ * conversion is exact for every value the notation can write.
+ */
+export function choiceRiders(choice: QCMoveChoice): { phaseQuarters?: number; splitShare?: number } | null {
+  const degrees = choice.phaseDegrees;
+  const percent = choice.type === "standard" ? undefined : choice.sharePercent;
+  if (degrees !== undefined && !Number.isInteger(degrees)) return null;
+  if (percent !== undefined && !Number.isInteger(percent)) return null;
+  const turn = ((degrees ?? 0) % 360 + 360) % 360;
+  return {
+    ...(turn ? { phaseQuarters: turn / DEGREES_PER_QUARTER } : {}),
+    ...(percent !== undefined ? { splitShare: percent / SPLIT_SHARE_SCALE } : {}),
+  };
+}
+
+/** What the ruleset reads off a choice (qc-core rulesetRefusal), or null when its riders aren't whole numbers. */
+export function choiceRulesetMove(choice: QCMoveChoice): RulesetMove | null {
+  const riders = choiceRiders(choice);
+  return riders && { type: choice.type, ...riders };
+}
+
 /**
  * The choice for a parsed move. Split target and merge source order is kept,
  * since it selects which square takes the partial iSwap; riders ride along.
@@ -52,8 +116,8 @@ export function toMoveChoice(
  */
 export function moveToChoice(move: QChessMove): QCMoveChoice {
   const riders = {
-    ...(move.phaseQuarters ? { phaseQuarters: move.phaseQuarters } : {}),
-    ...(move.splitShare !== undefined ? { splitShare: move.splitShare } : {}),
+    ...(move.phaseQuarters ? { phaseDegrees: phaseQuartersToDegrees(move.phaseQuarters) } : {}),
+    ...(move.splitShare !== undefined ? { sharePercent: Math.round(move.splitShare * SPLIT_SHARE_SCALE) } : {}),
   };
   if (move.type === MoveType.SplitJump || move.type === MoveType.SplitSlide) {
     return { type: "split", from: move.square1, targetA: move.square2, targetB: move.square3, ...riders };
@@ -66,7 +130,7 @@ export function moveToChoice(move: QChessMove): QCMoveChoice {
     from: move.square1,
     to: move.square2,
     ...(move.promotionPiece ? { promotion: String.fromCharCode(move.promotionPiece).toLowerCase() } : {}),
-    ...(move.phaseQuarters ? { phaseQuarters: move.phaseQuarters } : {}),
+    ...(move.phaseQuarters ? { phaseDegrees: phaseQuartersToDegrees(move.phaseQuarters) } : {}),
   };
 }
 

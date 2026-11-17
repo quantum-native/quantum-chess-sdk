@@ -38,7 +38,7 @@ const s = JSON.parse(readFileSync(resolve(run, "strength.json"), "utf8")) as Str
 if (!same(s.build, REFERENCE_BOT_BUILD)) throw new Error(`${run} measured build ${JSON.stringify(s.build)}, not the pinned ${JSON.stringify(REFERENCE_BOT_BUILD)}`);
 // SDK_SPEC has gained fields since the run. The run has to agree on every
 // field it recorded: the rules, the record format and the engine's hash.
-const specNow: Record<string, unknown> = SDK_SPEC;
+const specNow: Record<string, unknown> = { ...SDK_SPEC };
 const specAgrees = Object.keys(s.spec).length > 0 && Object.entries(s.spec).every(([k, v]) => specNow[k] === v);
 if (!specAgrees) throw new Error(`${run} ran on ${JSON.stringify(s.spec)}, not this SDK's ${JSON.stringify(SDK_SPEC)}`);
 if (!same(s.policy, REFERENCE_BOT_POLICY)) throw new Error(`${run} ran the policy ${JSON.stringify(s.policy)}, not this SDK's ${JSON.stringify(REFERENCE_BOT_POLICY)}`);

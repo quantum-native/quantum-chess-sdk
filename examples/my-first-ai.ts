@@ -56,7 +56,7 @@ const materialAI: QCPlayer = {
         // A refused move changed nothing; every applied move, measured or
         // not, is paired with exactly one undo().
         if (!result.success) continue;
-        if (!result.measured) {
+        if (!result.wasMeasurement) {
           // Count material in the resulting position
           let material = 0;
           const board = result.explorer.view.gameData.board;
@@ -107,7 +107,7 @@ async function main() {
     },
   });
 
-  const outcome = result.winner === "draw" ? "draw" : `${result.winner} wins`;
+  const outcome = result.result ?? `no result (${result.reason})`;
   console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
 }
 
