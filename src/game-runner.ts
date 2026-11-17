@@ -52,8 +52,6 @@ export interface PlayMatchOptions {
   forcedOutcome?: QCMatchConfig["forcedOutcome"];
   /** Time control (optional). */
   timeControl?: { initialSeconds: number; incrementSeconds: number };
-  /** Delay between moves in ms (for watching AI vs AI). Default 0. */
-  moveDelayMs?: number;
   /** Called for each game event (moves, clock updates, game over). */
   onEvent?: (event: QCMatchEvent) => void | Promise<void>;
   /** Tags for the match's record (Event, Site, Date, Round) and the QCRelease tag. */
@@ -151,7 +149,6 @@ export async function createGameRunner(): Promise<GameRunner> {
         black,
         rules,
         maxPly: options.maxPly ?? BOT_MATCH_MAX_PLY,
-        moveDelayMs: options.moveDelayMs,
         timeControl: options.timeControl,
         forcedOutcome: options.forcedOutcome,
         // The record says Rules 1.0, so the start is replayed under them: an

@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, parseRulesetTag, rulesFromRulesetSwitches, type RulesConfig } from "./core";
+import { DEFAULT_RULES, parseRulesetTag, rulesetTagValue, rulesFromRulesetSwitches, type RulesConfig } from "./core";
 
 // The standard rules are qc-core's, the one copy every package starts from
 // (the SDK index exports them with the rest of qc-core). Re-exported here
@@ -16,7 +16,10 @@ export { DEFAULT_RULES };
  */
 export function rulesForRuleset(name: string): RulesConfig | null {
   const switches = parseRulesetTag(name);
-  return switches ? { ...DEFAULT_RULES, ...rulesFromRulesetSwitches(switches) } : null;
+  if (!switches) return null;
+  const rules = { ...DEFAULT_RULES, ...rulesFromRulesetSwitches(switches) };
+  // A name is written one way: its words in order, single spaces, no padding.
+  return rulesetTagValue(rules) === name ? rules : null;
 }
 
 /** Classical chess rules: quantum and split/merge disabled. */

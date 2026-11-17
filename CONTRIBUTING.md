@@ -24,7 +24,6 @@ Join the [Quantum Native Discord](https://quantumnative.io/discord) to discuss i
 - New player adapters (hosting options).
 - Improved documentation and examples.
 - Better move ordering, evaluation, or search techniques for the reference AI.
-- Tournament format additions.
 - Performance improvements with benchmarks showing the impact.
 
 ### What to avoid
@@ -47,7 +46,6 @@ src/
   core/           # Board, moves, rules, types (game logic)
   quantum/        # Quantum simulation adapter (QuantumForge wrapper)
   adapters/       # Player implementations (SDK AI, HTTP, WebSocket, etc.)
-  tournament/     # Tournament runner and pairings
   engine.ts       # Game engine (move execution, undo)
   match-runner.ts # Game loop (turn order, time, win detection)
   stack-explorer.ts # Do/undo search tree for AI lookahead

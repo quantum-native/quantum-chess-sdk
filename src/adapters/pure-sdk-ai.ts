@@ -407,18 +407,18 @@ export class PureSDKAdapter implements QCPlayer {
 
     if (move?.outcomeUncertain) {
       // Expectimax: branch on both measurement outcomes (sequential for do/undo)
-      const pass = explorer.apply(choice, { forceMeasurement: "m1" });
+      const pass = explorer.apply(choice, { outcome: "m1" });
       const p = pass.measurementPassProbability ?? 0.5;
       const passScore = pass.success
-        ? this.negamax(pass.explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
-        : this.staticEval(pass.explorer);
-      if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
+        ? this.negamax(explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
+        : this.staticEval(explorer);
+      if (hasUndo && pass.success) explorer.undo();
 
-      const fail = explorer.apply(choice, { forceMeasurement: "m0" });
+      const fail = explorer.apply(choice, { outcome: "m0" });
       const failScore = fail.success
-        ? this.negamax(fail.explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
-        : this.staticEval(fail.explorer);
-      if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
+        ? this.negamax(explorer, remainingDepth, -Infinity, Infinity, !isWhiteRoot)
+        : this.staticEval(explorer);
+      if (hasUndo && fail.success) explorer.undo();
 
       const expected = p * passScore + (1 - p) * failScore;
       return isWhiteRoot ? expected : -expected;
@@ -427,8 +427,8 @@ export class PureSDKAdapter implements QCPlayer {
     const result = explorer.apply(choice);
     if (!result.success) return -99999;
 
-    const score = this.negamax(result.explorer, remainingDepth, alpha, beta, !isWhiteRoot);
-    if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
+    const score = this.negamax(explorer, remainingDepth, alpha, beta, !isWhiteRoot);
+    if (hasUndo && result.success) explorer.undo();
     return isWhiteRoot ? score : -score;
   }
 
@@ -548,30 +548,30 @@ export class PureSDKAdapter implements QCPlayer {
         let score: number;
 
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
+          const pass = explorer.apply(choice, { outcome: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
-          const ps = pass.success ? this.negamax(pass.explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(pass.explorer);
-          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
+          const ps = pass.success ? this.negamax(explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(explorer);
+          if (hasUndo && pass.success) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
-          const fs = fail.success ? this.negamax(fail.explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(fail.explorer);
-          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
+          const fail = explorer.apply(choice, { outcome: "m0" });
+          const fs = fail.success ? this.negamax(explorer, searchDepth, alpha, beta, true, ply + 1) : this.staticEval(explorer);
+          if (hasUndo && fail.success) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
           const result = explorer.apply(choice);
           score = result.success
-            ? this.negamax(result.explorer, searchDepth, alpha, beta, false, ply + 1)
+            ? this.negamax(explorer, searchDepth, alpha, beta, false, ply + 1)
             : -99999;
-          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
+          if (hasUndo && result.success) explorer.undo();
 
           // LMR re-search: if reduced search found something promising, search at full depth
           if (useReduction && score > alpha && result.success) {
             const result2 = explorer.apply(choice);
             score = result2.success
-              ? this.negamax(result2.explorer, depth - 1, alpha, beta, false, ply + 1)
+              ? this.negamax(explorer, depth - 1, alpha, beta, false, ply + 1)
               : -99999;
-            if (hasUndo && result2.success && result2.explorer === explorer) explorer.undo();
+            if (hasUndo && result2.success) explorer.undo();
           }
         }
 
@@ -611,29 +611,29 @@ export class PureSDKAdapter implements QCPlayer {
         let score: number;
 
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
+          const pass = explorer.apply(choice, { outcome: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
-          const ps = pass.success ? this.negamax(pass.explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(pass.explorer);
-          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
+          const ps = pass.success ? this.negamax(explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(explorer);
+          if (hasUndo && pass.success) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
-          const fs = fail.success ? this.negamax(fail.explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(fail.explorer);
-          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
+          const fail = explorer.apply(choice, { outcome: "m0" });
+          const fs = fail.success ? this.negamax(explorer, searchDepth, alpha, beta, false, ply + 1) : this.staticEval(explorer);
+          if (hasUndo && fail.success) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
           const result = explorer.apply(choice);
           score = result.success
-            ? this.negamax(result.explorer, searchDepth, alpha, beta, true, ply + 1)
+            ? this.negamax(explorer, searchDepth, alpha, beta, true, ply + 1)
             : 99999;
-          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
+          if (hasUndo && result.success) explorer.undo();
 
           if (useReduction && score < beta && result.success) {
             const result2 = explorer.apply(choice);
             score = result2.success
-              ? this.negamax(result2.explorer, depth - 1, alpha, beta, true, ply + 1)
+              ? this.negamax(explorer, depth - 1, alpha, beta, true, ply + 1)
               : 99999;
-            if (hasUndo && result2.success && result2.explorer === explorer) explorer.undo();
+            if (hasUndo && result2.success) explorer.undo();
           }
         }
 
@@ -713,20 +713,20 @@ export class PureSDKAdapter implements QCPlayer {
         if (this.isTimeUp()) break;
         let score: number;
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
+          const pass = explorer.apply(choice, { outcome: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
-          const ps = pass.success ? this.quiesce(pass.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
-          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
+          const ps = pass.success ? this.quiesce(explorer, alpha, beta, true, maxQDepth - 1) : standPat;
+          if (hasUndo && pass.success) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
-          const fs = fail.success ? this.quiesce(fail.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
-          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
+          const fail = explorer.apply(choice, { outcome: "m0" });
+          const fs = fail.success ? this.quiesce(explorer, alpha, beta, true, maxQDepth - 1) : standPat;
+          if (hasUndo && fail.success) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
           const result = explorer.apply(choice);
-          score = result.success ? this.quiesce(result.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
-          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
+          score = result.success ? this.quiesce(explorer, alpha, beta, false, maxQDepth - 1) : standPat;
+          if (hasUndo && result.success) explorer.undo();
         }
         if (score > alpha) alpha = score;
         if (alpha >= beta) break;
@@ -737,20 +737,20 @@ export class PureSDKAdapter implements QCPlayer {
         if (this.isTimeUp()) break;
         let score: number;
         if (outcomeUncertain) {
-          const pass = explorer.apply(choice, { forceMeasurement: "m1" });
+          const pass = explorer.apply(choice, { outcome: "m1" });
           const p = pass.measurementPassProbability ?? 0.5;
-          const ps = pass.success ? this.quiesce(pass.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
-          if (hasUndo && pass.success && pass.explorer === explorer) explorer.undo();
+          const ps = pass.success ? this.quiesce(explorer, alpha, beta, false, maxQDepth - 1) : standPat;
+          if (hasUndo && pass.success) explorer.undo();
 
-          const fail = explorer.apply(choice, { forceMeasurement: "m0" });
-          const fs = fail.success ? this.quiesce(fail.explorer, alpha, beta, false, maxQDepth - 1) : standPat;
-          if (hasUndo && fail.success && fail.explorer === explorer) explorer.undo();
+          const fail = explorer.apply(choice, { outcome: "m0" });
+          const fs = fail.success ? this.quiesce(explorer, alpha, beta, false, maxQDepth - 1) : standPat;
+          if (hasUndo && fail.success) explorer.undo();
 
           score = p * ps + (1 - p) * fs;
         } else {
           const result = explorer.apply(choice);
-          score = result.success ? this.quiesce(result.explorer, alpha, beta, true, maxQDepth - 1) : standPat;
-          if (hasUndo && result.success && result.explorer === explorer) explorer.undo();
+          score = result.success ? this.quiesce(explorer, alpha, beta, true, maxQDepth - 1) : standPat;
+          if (hasUndo && result.success) explorer.undo();
         }
         if (score < beta) beta = score;
         if (alpha >= beta) break;
@@ -769,13 +769,17 @@ export class PureSDKAdapter implements QCPlayer {
    */
   private staticEval(explorer: QCExplorer): number {
     const { gameData } = explorer.view;
-    const eval_ = explorer.evaluate();
+    const ending = explorer.ending;
 
-    // Check for terminal positions (score 0 = mutual-annihilation draw)
-    if (eval_.isCheckmate) {
-      return eval_.score > 0 ? 99999 : eval_.score < 0 ? -99999 : 0;
+    // Terminal positions: a lost king is decisive for whoever the ending's
+    // odds favour (0 = mutual-annihilation draw); no legal move is a draw.
+    if (ending) {
+      if (ending.reason === "king_capture" || ending.reason === "measurement" || ending.reason === "annihilation") {
+        const edge = ending.odds.white_win - ending.odds.black_win;
+        return edge > 0 ? 99999 : edge < 0 ? -99999 : 0;
+      }
+      if (ending.reason === "no_legal_move") return 0;
     }
-    if (eval_.isStalemate) return 0;
 
     let score = 0;
     let whiteBishops = 0;

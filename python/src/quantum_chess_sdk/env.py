@@ -66,7 +66,7 @@ class Env:
         return self._bridge.call(op, env=self._id, **args)
 
     def reset(self, start: Optional[str] = None) -> State:
-        """Start over, from the env's start or from ``start`` (a position string or FEN)."""
+        """Start over, from the env's start or from ``start`` (a position string; a FEN alone is one)."""
         return self._state(self._call("env.reset", **({} if start is None else {"start": start})))
 
     def state(self) -> State:
@@ -109,6 +109,10 @@ class Env:
 
     def step(self, move: Move, outcome: Optional[str] = None) -> StepResult:
         """Play a move. ``outcome`` fixes its measurement ("m1" passes, "m0" fails).
+
+        A move string that ends in an outcome mark (``.m1``, ``.m0``) is a
+        ``bad_move``, here and in every call that takes a move: the outcome
+        is this argument alone.
 
         A refused step raises :class:`BridgeError` and changes nothing. Its
         ``code`` is ``game_over``, ``illegal_move``, ``no_measurement`` (an

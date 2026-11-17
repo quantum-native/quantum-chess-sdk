@@ -48,7 +48,6 @@ export { checkGameRecord, RecordRefusedError } from "./record-check";
 export {
   checkReferenceGame,
   checkReferenceGames,
-  comparePositions,
   referenceGameRules,
   referencePosition,
   REFERENCE_PROBABILITY_TOLERANCE,
@@ -59,7 +58,7 @@ export {
   type ReferenceResult,
   type ReferenceSquare,
 } from "./conformance";
-export { BRIDGE_PROTOCOL, SDK_RELEASE, SDK_SPEC, type SdkSpec } from "./spec";
+export { SDK_SPEC, type SdkSpec } from "./spec";
 export { gameRecordPgn, matchRecordPgn, pgnResultOf, type MatchRecordOptions, type RecordedGame } from "./record";
 
 // Research: a step-at-a-time environment, fixed-size encodings of positions
@@ -126,10 +125,11 @@ export {
 } from "./measurement";
 export { exactPassProbability } from "./outcome-odds";
 
-// Rule presets — spread and override instead of hand-writing the object:
-//   new QCEngine(adapter, { ...DEFAULT_RULES, allowMerge: false })
-// DEFAULT_RULES is qc-core's, exported above with the rest of it.
-export { CLASSICAL_RULES, rulesForRuleset } from "./rules-presets";
+// Rules by ruleset name: rulesForRuleset("split merge") is the standard rules,
+// and every record names its ruleset the same way. A hand-built settings
+// object can match no ruleset, so start from a name. DEFAULT_RULES is
+// qc-core's, exported above with the rest of it.
+export { rulesForRuleset } from "./rules-presets";
 
 // One-call standalone helpers (position explorer / analysis engine).
 export { createAnalysisEngine, createPositionExplorer } from "./standalone";
@@ -152,11 +152,8 @@ export { budgetMs } from "./time-budget";
 export {
   kingCaptureChance,
   findCertainKingCapture,
-  guardKingSafety,
-  KING_SAFE,
-  KING_LOST,
+  KING_MARGIN,
   type KingRisk,
-  type KingGuardResult
 } from "./king-risk";
 
 // Game runner (high-level API for community AI development)
@@ -167,10 +164,6 @@ export type { GameRunner, PlayMatchOptions, PlayedMatch } from "./game-runner";
 export { PureSDKAdapter } from "./adapters/pure-sdk-ai";
 export type { PureSDKAIOptions } from "./adapters/pure-sdk-ai";
 export { RandomPlayer } from "./adapters/random-player";
-export { HttpPlayerAdapter } from "./adapters/http-player";
-export { ModuleWorkerPlayer } from "./adapters/module-worker-player";
-export { WorkerPlayerAdapter } from "./adapters/worker-player";
-export { WebSocketPlayerAdapter } from "./adapters/websocket-player";
 export { LocalHumanPlayer } from "./adapters/local-human";
 export { groupSearchLine, isQuantumSan, pairedEvalFromLines, pvMoveTokens, type SearchLine } from "./adapters/search-lines";
 export type { LocalHumanBoardUI } from "./adapters/local-human";
@@ -181,12 +174,10 @@ export type { GameConnection } from "./adapters/remote-human";
 export { MatchBridge } from "./adapters/match-bridge";
 export type { MatchBridgeCallbacks } from "./adapters/match-bridge";
 
-// One-at-a-time access to a single engine process
-export { SerialQueue } from "./serial-queue";
 export { engineReplayOf, UnreplayablePositionError, type EngineReplay } from "./engine-replay";
-export { announcesEndSetup, casePromotion, END_SETUP_COMMAND, EngineCrashError, EngineDesyncError, EngineEndedGameError, enginePositionOf, engineSanToSdkMove, expectedSide, findUntranslatableMoves, formatSt, HISTORY_SYNC_MS, historySyncLines, isEngineTelemetry, isEngineTranslatableMove, isNoMove, isRejectionLine, isResultLine, loadedPositionOf, MAX_HISTORY_UNDO, moveFromEngine, moveToEngine, planHistorySync, UntranslatableHistoryError, type EngineHistory, type EnginePosition, type HistorySync, type LoadedPosition } from "./adapters/xboard-protocol";
-export { candidateMovesOf, MoveTimeoutError, XBoardDriver, type EffectiveOptions, type EngineOptionSet, type HostClock, type MoveAnswer, type MoveLine, type MoveSearch, type PairedEvalAnswer, type PairedEvalSearch, type ThinkingLine, type XBoardDriverHooks, type XBoardDriverOptions, type XBoardTransport } from "./adapters/xboard-driver";
-export { XBoardEngineAdapter, type EnginePlies, type XBoardSearchSettings } from "./adapters/xboard-engine-adapter";
+export { END_SETUP_COMMAND, EngineCrashError, EngineDesyncError, EngineEndedGameError, enginePositionOf, expectedSide, findUntranslatableMoves, moveToEngine, UntranslatableHistoryError, type EnginePosition, type LoadedPosition } from "./adapters/xboard-protocol";
+export { candidateMovesOf, XBoardDriver } from "./adapters/xboard-driver";
+export { XBoardEngineAdapter, type EnginePlies } from "./adapters/xboard-engine-adapter";
 
 // Aqaqaq adapters
 export { AqaqaqAdapter, NEUTRAL_AQAQAQ_TASTE, tasteEngineOptions } from "./adapters/aqaqaq-adapter";
@@ -203,17 +194,3 @@ export { loadCustomAI } from "./ai-loader";
 export { validatePlayerShape } from "./ai-validation";
 export type { AISource } from "./ai-loader";
 
-// Tournament
-export { QCTournamentRunner } from "./tournament/tournament-runner";
-export type {
-  QCTournamentConfig,
-  QCTournamentResult,
-  QCTournamentMatchResult,
-  QCTournamentEvent,
-  QCStanding
-} from "./tournament/types";
-export { computeStandings } from "./tournament/standings";
-export { roundRobinPairings, swissPairing, swissRoundCount } from "./tournament/pairings";
-
-// Joint occupancy and relative phase of superposed squares (view.pairs)
-export { readSquarePairs } from "./pairs";

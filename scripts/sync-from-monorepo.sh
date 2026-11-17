@@ -59,8 +59,16 @@ for f in "$PKGS/qc-sdk/src/"*.ts; do
 done
 sed -i '' 's#@quantum-native/quantum-chess-core#./core#g; s#@quantum-native/quantum-chess-quantum#./quantum#g' "$DST/"*.ts
 
-# --- sdk subfolders: adapters, tournament, research ---
-for d in adapters tournament research; do
+# --- sdk subfolders: each one the monorepo has (adapters, research) ---
+# The list comes from the monorepo, so a folder it deletes (tournament did,
+# before 1.0.0) is dropped here and doesn't stop the sync.
+for dir in "$DST/"*/; do
+  d="$(basename "$dir")"
+  case "$d" in core|quantum) continue ;; esac
+  [ -d "$PKGS/qc-sdk/src/$d" ] || rm -rf "$DST/$d"
+done
+for dir in "$PKGS/qc-sdk/src/"*/; do
+  d="$(basename "$dir")"
   rm -rf "$DST/$d"; mkdir -p "$DST/$d"
   cp "$PKGS/qc-sdk/src/$d/"*.ts "$DST/$d/"
   sed -i '' 's#@quantum-native/quantum-chess-core#../core#g; s#@quantum-native/quantum-chess-quantum#../quantum#g' "$DST/$d/"*.ts

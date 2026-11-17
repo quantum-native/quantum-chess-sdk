@@ -215,8 +215,6 @@ export class StackExplorer implements QCExplorer {
       return {
         score: 10000 * (ending.odds.white_win - ending.odds.black_win),
         materialBalance,
-        isCheckmate: ending.reason === "king_capture" || ending.reason === "measurement" || ending.reason === "annihilation",
-        isStalemate: ending.reason === "no_legal_move",
         ending
       };
     }
@@ -227,8 +225,6 @@ export class StackExplorer implements QCExplorer {
            : kingCapture === "draw" ? 0
            : materialBalance,
       materialBalance,
-      isCheckmate: kingCapture !== null,
-      isStalemate: kingCapture === null && this.legalMoves().count === 0,
       ending: null
     };
   }
@@ -290,7 +286,7 @@ export class StackExplorer implements QCExplorer {
    * from a simulation that never saw the move.
    *
    * Moves that measure are applied like any other. The outcome is random
-   * unless `options.forceMeasurement` picks a branch; either way the result
+   * unless `options.outcome` picks a branch; either way the result
    * carries `measurementPassProbability`, the probability the move would
    * have gone through, so a search can weight both branches.
    *
@@ -301,17 +297,16 @@ export class StackExplorer implements QCExplorer {
    */
   apply(
     choice: QCMoveChoice,
-    options?: { forceMeasurement?: QCForcedOutcome }
+    options?: { outcome?: QCForcedOutcome }
   ): QCExplorerResult {
     const refused = (refusal: NonNullable<QCExplorerResult["refusal"]>, passProbability?: number): QCExplorerResult => ({
       success: false,
-      explorer: this,
       refusal,
       wasMeasurement: false,
       ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
     });
     if (this._ending) return refused("game_over");
-    const forced = options?.forceMeasurement;
+    const forced = options?.outcome;
     // The refusals come in QCEnv.step's order: an illegal move is refused as
     // illegal before its outcome is looked at. Without a fixed outcome the
     // engine's own legality check below is the only one needed, and a search
@@ -351,7 +346,6 @@ export class StackExplorer implements QCExplorer {
     this._ending = this.endingNow(result.moveRecord.capturedPiece ?? ".");
     return {
       success: true,
-      explorer: this,
       wasMeasurement: result.moveRecord.wasMeasurement,
       measurementPassed: result.moveRecord.measurementPassed,
       ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
@@ -386,7 +380,6 @@ export class StackExplorer implements QCExplorer {
  */
 export function createStackExplorer(
   engine: QCEngine,
-  _startingData: QChessGameData,
   adapterFactory: QuantumAdapterFactory
 ): QCExplorer {
   return buildStackExplorer(engine.getGameData().position, engine.getView().rules, adapterFactory, engine.getMoveHistory());
@@ -435,8 +428,6 @@ function replayEngine(quantum: QuantumChessAdapter, rules: RulesConfig, position
  *
  * The position is copied when the wrapper is made, so it is the position
  * the player was asked about even if the game moves on before first use.
- * Results that name the inner explorer name this wrapper instead, so a
- * search's `result.explorer === explorer` check still pairs its undos.
  */
 export class LazyStackExplorer implements QCExplorer {
   private inner: StackExplorer | null = null;
@@ -473,10 +464,8 @@ export class LazyStackExplorer implements QCExplorer {
     return this.real().ending;
   }
 
-  apply(choice: QCMoveChoice, options?: { forceMeasurement?: QCForcedOutcome }): QCExplorerResult {
-    const inner = this.real();
-    const result = inner.apply(choice, options);
-    return result.explorer === inner ? { ...result, explorer: this } : result;
+  apply(choice: QCMoveChoice, options?: { outcome?: QCForcedOutcome }): QCExplorerResult {
+    return this.real().apply(choice, options);
   }
 
   undo(): boolean {

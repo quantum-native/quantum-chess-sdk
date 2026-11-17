@@ -36,11 +36,9 @@ import { moveStringToChoice } from "./move-choice";
 import { checkGameRecord } from "./record-check";
 import {
   ACTION_COUNT,
-  ACTION_VERSION,
   OBSERVATION_LABELS,
   OBSERVATION_PLANES,
   OBSERVATION_SIZE,
-  OBSERVATION_VERSION,
   decodeAction,
   encodeAction,
 } from "./research/encoding";
@@ -60,9 +58,9 @@ export { BRIDGE_PROTOCOL };
  *   unknown_env   no open environment has that handle
  *   bad_ruleset   the ruleset is not one the record format names
  *   bad_start     the start position doesn't read, or its moves don't replay
- *   bad_move      a move string that doesn't read as a move, an outcome given
- *                 twice with two values or to an op that takes none, a move
- *                 the action index can't spell, or an index that is no move
+ *   bad_move      a move string that doesn't read as a move or that ends in an
+ *                 outcome mark, a move the action index can't spell, or an
+ *                 index that is no move
  *   game_over, illegal_move, no_measurement, impossible_outcome, size_limit
  *                 the environment refused the move (QCRefusal)
  *   internal      the bridge itself failed; the environment may be unusable
@@ -134,9 +132,8 @@ export class BridgeSession {
         return {
           protocol: BRIDGE_PROTOCOL,
           spec: SDK_SPEC,
-          observation: { version: OBSERVATION_VERSION, planes: OBSERVATION_PLANES, size: OBSERVATION_SIZE, labels: OBSERVATION_LABELS },
-          action: { version: ACTION_VERSION, count: ACTION_COUNT },
-          defaultRuleset: rulesetTagValue(DEFAULT_RULES),
+          observation: { planes: OBSERVATION_PLANES, size: OBSERVATION_SIZE, labels: OBSERVATION_LABELS },
+          action: { count: ACTION_COUNT },
         };
       case "env.new": {
         const maxPly = args.maxPly === undefined || args.maxPly === null ? undefined : int(args.maxPly, "maxPly");
@@ -168,14 +165,8 @@ export class BridgeSession {
       }
       case "env.step": {
         const env = this.env(args);
-        // A move string's own outcome suffix fixes the outcome, as the outcome argument does.
-        const suffix = outcomeSuffixOf(args.move);
-        const named = args.outcome === undefined || args.outcome === null ? undefined : outcomeOf(args.outcome);
-        if (suffix && named && suffix !== named) {
-          throw new BridgeRequestError("bad_move", `move "${String(args.move)}" ends in .${suffix} and the outcome argument says ${named}`);
-        }
-        const outcome = named ?? suffix;
-        const move = moveOf(args.move, true);
+        const outcome = args.outcome === undefined || args.outcome === null ? undefined : outcomeOf(args.outcome);
+        const move = moveOf(args.move);
         spellsTheBoardsMove(env, args.move);
         return stepResult(env.step(move, outcome ? { outcome } : {}));
       }
@@ -306,13 +297,13 @@ function rulesetOf(v: unknown): string {
   return name;
 }
 
-/** A move from an action index or a move string. Only env.step reads an outcome suffix, so only it takes one. */
-function moveOf(v: unknown, takesOutcome = false): QCMoveChoice | number {
+/** A move from an action index or a move string. A string that ends in an outcome mark is no move here: the outcome is step's argument. */
+function moveOf(v: unknown): QCMoveChoice | number {
   if (typeof v === "number") return int(v, "move");
   const choice = moveStringToChoice(str(v, "move"));
   if (!choice) throw new BridgeRequestError("bad_move", `move "${String(v)}" does not read as a move`);
-  if (!takesOutcome && outcomeSuffixOf(v)) {
-    throw new BridgeRequestError("bad_move", `move "${String(v)}" names an outcome, which only env.step takes`);
+  if (parseMoveString(String(v))?.doesMeasurement) {
+    throw new BridgeRequestError("bad_move", `move "${String(v)}" ends in an outcome; the outcome is the outcome argument of env.step`);
   }
   return choice;
 }
@@ -330,14 +321,6 @@ function spellsTheBoardsMove(env: QCEnv, v: unknown): void {
   if (!parseMoveString(promotionInMoversCase(gameData, v), gameData)) {
     throw new QCRefusalError("illegal_move", `move "${v}" is not a legal move: its piece letter, x, w, ep or promotion disagrees with the position`);
   }
-}
-
-/** The outcome a move string ends in (".m1" or ".m0", before any riders), if it has one. */
-function outcomeSuffixOf(v: unknown): QCForcedOutcome | undefined {
-  if (typeof v !== "string") return undefined;
-  const move = parseMoveString(v);
-  if (!move?.doesMeasurement) return undefined;
-  return move.measurementOutcome === 1 ? "m1" : "m0";
 }
 
 function outcomeOf(v: unknown): QCForcedOutcome {

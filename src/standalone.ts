@@ -14,20 +14,30 @@
 import {
   parsePositionString,
   type QChessPosition,
-  type RulesConfig,
 } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { QCEngine } from "./engine";
 import { createStackExplorer } from "./stack-explorer";
-import { DEFAULT_RULES } from "./rules-presets";
+import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
 import type { QCExplorer } from "./types";
 
 /** A position as a QChessPosition, or a position/FEN string to parse. */
 export type PositionInput = string | QChessPosition;
 
 export interface StandaloneOptions {
-  /** Override individual rule fields; defaults to DEFAULT_RULES. */
-  rules?: Partial<RulesConfig>;
+  /**
+   * The rules, as the name of a ruleset such as "split merge" (the switches
+   * that are on, as a record's ruleset tag writes them). Omitted, the
+   * standard rules. A name that isn't a ruleset throws.
+   */
+  ruleset?: string;
+}
+
+function rulesOf(options: StandaloneOptions) {
+  if (options.ruleset === undefined) return DEFAULT_RULES;
+  const rules = rulesForRuleset(options.ruleset);
+  if (!rules) throw new Error(`"${options.ruleset}" is not a ruleset`);
+  return rules;
 }
 
 /**
@@ -57,7 +67,7 @@ export async function createAnalysisEngine(
   options: StandaloneOptions = {},
 ): Promise<QCEngine> {
   const mod = await loadQCGameModule();
-  const rules: RulesConfig = { ...DEFAULT_RULES, ...options.rules };
+  const rules = rulesOf(options);
   const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod), rules);
   engine.initializeFromPosition(toPosition(position));
   return engine;
@@ -73,9 +83,9 @@ export async function createPositionExplorer(
   options: StandaloneOptions = {},
 ): Promise<QCExplorer> {
   const mod = await loadQCGameModule();
-  const rules: RulesConfig = { ...DEFAULT_RULES, ...options.rules };
+  const rules = rulesOf(options);
   const adapterFactory = () => new QuantumChessQuantumAdapterWasm(mod);
   const engine = new QCEngine(adapterFactory(), rules);
   engine.initializeFromPosition(toPosition(position));
-  return createStackExplorer(engine, engine.getGameData(), adapterFactory);
+  return createStackExplorer(engine, adapterFactory);
 }

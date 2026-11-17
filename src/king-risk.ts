@@ -35,9 +35,9 @@ import type { QCEngineView, QCExplorer, QCForcedOutcome, QCMoveChoice } from "./
  */
 export const KING_MARGIN = 0.01;
 /** A move whose king risk is below this is safe. */
-export const KING_SAFE = KING_MARGIN;
+const KING_SAFE = KING_MARGIN;
 /** A move whose king risk is above this loses the king for certain: 0.99, exactly as a double. */
-export const KING_LOST = 1 - KING_MARGIN;
+const KING_LOST = 1 - KING_MARGIN;
 
 /**
  * Chance the king is lost, 0..1. `lo === hi` unless a measurement on the
@@ -123,7 +123,7 @@ function branches<T>(explorer: QCExplorer, choice: QCMoveChoice, visit: () => T)
   const p = choice.type === "standard" ? measurementPassProbability(gameData, choice) : undefined;
 
   const forced = (mode: QCForcedOutcome): T | null => {
-    const r = explorer.apply(choice, { forceMeasurement: mode });
+    const r = explorer.apply(choice, { outcome: mode });
     if (!r.success) return null; // that outcome is impossible
     try {
       return visit();

@@ -235,12 +235,11 @@ export class QCMatchRunner {
         if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
         const isOOM = msg.includes("OutOfMemory") || msg.includes("out of memory") || msg.includes("memory access out of bounds") || err instanceof RangeError;
-        const reason = isOOM ? "oom" as const : "player_exception" as const;
         const failureClass = isOOM ? "search_oom" as const : "player_exception" as const;
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" threw during chooseMove (${failureClass}):`, msg);
         onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
         const winner = isWhiteTurn ? "black_win" : "white_win";
-        return this.endGame(winner, reason, onEvent, {
+        return this.endGame(winner, "player_exception", onEvent, {
           faultPlayer: faultColor,
           failureClass,
           errorMessage: msg,
@@ -378,7 +377,6 @@ export class QCMatchRunner {
           this.restoreForcing();
         }
         // The engine failed, not the player: the match stops with no result.
-        // ("oom" is the player's own failure while choosing, which it loses.)
         if (isOOM || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
           return this.endGame(null, "abort", onEvent, {
             faultPlayer: faultColor,

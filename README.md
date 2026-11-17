@@ -105,17 +105,17 @@ async chooseMove(view, explorer, clock) {
 
 ### Handling Measurements
 
-Some moves measure, and the outcome is random. `measurementPassProbability` is read before the move runs, so a search can play each branch with `forceMeasurement` and weight them:
+Some moves measure, and the outcome is random. `measurementPassProbability` is read before the move runs, so a search can play each branch with `outcome` and weight them:
 
 ```typescript
-const pass = explorer.apply(choice, { forceMeasurement: "m1" });
+const pass = explorer.apply(choice, { outcome: "m1" });
 if (pass.success) {
   const passScore = explorer.evaluate().score;
   explorer.undo();
 
   const p = pass.measurementPassProbability ?? 1;
   if (pass.wasMeasurement && p < 1) {  // a certain pass has no fail branch
-    explorer.apply(choice, { forceMeasurement: "m0" });
+    explorer.apply(choice, { outcome: "m0" });
     const failScore = explorer.evaluate().score;
     explorer.undo();
     const expected = p * passScore + (1 - p) * failScore;
@@ -123,7 +123,7 @@ if (pass.success) {
 }
 ```
 
-`forceMeasurement` exists only inside the explorer. In a real game the engine draws every outcome with its Born probability, and nothing a player returns can change that.
+Fixing an outcome this way exists only inside the explorer and the research environment. In a real game the engine draws every outcome with its Born probability, and nothing a player returns can change that.
 
 ## Standalone Engine (analysis / tools)
 
@@ -162,18 +162,18 @@ string or a `QChessPosition` object, and an optional `{ rules }` override
 ```typescript
 import {
   QCEngine, QuantumChessQuantumAdapterWasm, loadQCGameModule,
-  createStackExplorer, DEFAULT_RULES, parsePositionString,
+  createStackExplorer, rulesForRuleset, parsePositionString,
 } from "@quantum-native/quantum-chess-sdk";
 
 const mod = await loadQCGameModule();               // load the engine once
-const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod), {
-  ...DEFAULT_RULES, allowMerge: false,              // override any rule field
-});
+const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod),
+  rulesForRuleset("split")!,                         // a ruleset by name
+);
 engine.initializeFromPosition(
   parsePositionString("position fen 2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1")!,
 );
 const explorer = createStackExplorer(
-  engine, engine.getGameData(), () => new QuantumChessQuantumAdapterWasm(mod),
+  engine, () => new QuantumChessQuantumAdapterWasm(mod),
 );
 ```
 </details>

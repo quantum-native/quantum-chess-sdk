@@ -30,7 +30,7 @@ export interface RecordedGame {
   rules: RulesConfig;
   /** Where the game started. Absent means the classical start with no setup. */
   start?: Pick<QChessPosition, "startingFen" | "setupMoves">;
-  moves: readonly Pick<QCMoveRecord, "moveString" | "notation" | "ply">[];
+  moves: readonly Pick<QCMoveRecord, "moveString" | "ply">[];
   /** "*" for a game the harness stopped or that is still going. */
   result: PgnResult;
   endingMeasurement?: readonly EndingMeasurement[];
@@ -53,7 +53,7 @@ export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = 
         : { fen };
   return exportPgn({
     headers: { White: game.white, Black: game.black, ...options.headers },
-    moves: game.moves.map((m) => ({ moveString: m.moveString, notation: m.notation, ply: m.ply })),
+    moves: game.moves.map((m) => ({ moveString: m.moveString, notation: m.moveString, ply: m.ply })),
     result: game.result,
     versions: { rulesVersion: QC_RULES_VERSION, ruleset: game.rules, ...(options.release ? { release: options.release } : {}) },
     ...(game.endingMeasurement ? { endingMeasurement: [...game.endingMeasurement] } : {}),

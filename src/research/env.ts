@@ -369,11 +369,6 @@ export class QCEnv {
     );
   }
 
-  /** The action index of a move (see encoding.ts). */
-  static encodeAction(choice: QCMoveChoice): number {
-    return encodeAction(choice);
-  }
-
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

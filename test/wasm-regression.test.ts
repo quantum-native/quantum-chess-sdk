@@ -45,7 +45,7 @@ async function main() {
   {
     const engine = new QCEngine(af(), RULES);
     engine.initializeFromPosition({ startingFen: "2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1", history: [] });
-    const ex = createStackExplorer(engine, engine.getGameData(), af);
+    const ex = createStackExplorer(engine, af);
     assert(ex.view.gameData.board.pieces[sq("d8")] === "R", "rook on d8 initially");
     assert(ex.view.gameData.board.pieces[sq("d4")] === "q", "queen on d4 initially");
     const res = ex.apply({ type: "standard", from: sq("d8"), to: sq("d4") });
@@ -75,7 +75,7 @@ async function main() {
   {
     const engine = new QCEngine(af(), RULES);
     engine.initializeFromPosition({ startingFen: "2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1", history: [] });
-    const ex = createStackExplorer(engine, engine.getGameData(), af);
+    const ex = createStackExplorer(engine, af);
     const samples = ex.sample(50);
     assert(samples.length === 50, "50 samples returned");
     const ref = engine.getGameData().board.pieces;

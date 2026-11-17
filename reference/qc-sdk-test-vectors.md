@@ -60,7 +60,7 @@ Each entry starts an environment and reads it.
 
 ```
 {
-  "start": "<position string or FEN>",   // left out for the usual start
+  "start": "<position string>",          // left out for the usual start
   "ruleset": "split merge",              // left out for the default
   "state": {...},                        // optional, the whole result of env.state
   "planes": {"1": {"6": 1, "16": 0.5, "18": 0.5}, "13": 0, "14": 1, ...},

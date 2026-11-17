@@ -94,7 +94,7 @@ export function encodeObservation(gameData: Readonly<QChessGameData>, out?: Floa
 export const ACTION_VERSION = 1;
 
 /**
- * One integer per move, over five blocks:
+ * One integer per move, over four blocks:
  *
  *   standard   [0, 4096)          from * 64 + to. Every jump, slide, capture,
  *                                 en passant and castle (the king's squares)

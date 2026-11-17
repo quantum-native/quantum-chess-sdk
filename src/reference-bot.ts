@@ -103,20 +103,8 @@ export interface ReferenceBotOptions {
    * game's measurements, which the match draws.
    */
   seed?: number;
-  /** Own splits and merges. Default true; false gives a bot that never plays one. */
-  quantum?: boolean;
   /** Display name. Default "aqaqaq-<build> d<depth>". */
   name?: string;
-  /**
-   * Safety cap on one move's thinking, in ms. Default
-   * REFERENCE_BOT_POLICY.safetyCapMs (thirty minutes), so the depth ends
-   * every search; a bot given another cap is not the policy's bot. A search the cap cuts short throws
-   * AqaqaqFallbackError("search_timed_out"), and the match scores it as an
-   * error of the bot's, never as a move.
-   */
-  maxTimeMs?: number;
-  /** Folder holding the engine build. Default the package's own ai/ folder. */
-  wasmDir?: string;
 }
 
 const DEFAULT_WASM_DIR = fileURLToPath(new URL("../ai/", import.meta.url));
@@ -142,7 +130,6 @@ class ReferenceBot implements QCPlayer {
   readonly control = "ai" as const;
   readonly author = "Quantum Chess";
   readonly description: string;
-  readonly quantumEnabled: boolean;
   private readonly inner: AqaqaqAdapter;
 
   constructor(options: ReferenceBotOptions) {
@@ -150,12 +137,10 @@ class ReferenceBot implements QCPlayer {
     if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new RangeError(`reference bot: depth ${depth} is not an integer 1..20`);
     const seed = options.seed ?? 1;
     if (!Number.isInteger(seed) || seed < 1) throw new RangeError(`reference bot: seed ${seed} is not an integer 1 or more`);
-    const wasmDir = options.wasmDir ?? DEFAULT_WASM_DIR;
-    verifyReferenceBotBuild(wasmDir);
-    this.quantumEnabled = options.quantum ?? true;
+    verifyReferenceBotBuild(DEFAULT_WASM_DIR);
     this.name = options.name ?? `aqaqaq-${REFERENCE_BOT_BUILD.build} d${depth}`;
-    this.description = `Reference bot: aqaqaq ${REFERENCE_BOT_BUILD.build}, depth ${depth}, seed ${seed}${this.quantumEnabled ? "" : ", no own quantum moves"}`;
-    const port = new NodeXBoardAdapter(wasmDir, {
+    this.description = `Reference bot: aqaqaq ${REFERENCE_BOT_BUILD.build}, depth ${depth}, seed ${seed}`;
+    const port = new NodeXBoardAdapter(DEFAULT_WASM_DIR, {
       useWorker: true,
       qcePly: REFERENCE_BOT_BUILD.qcePly,
       movegenPly: REFERENCE_BOT_BUILD.movegenPly,
@@ -168,9 +153,9 @@ class ReferenceBot implements QCPlayer {
     this.inner = new AqaqaqAdapter(port, {
       difficulty: REFERENCE_BOT_BUILD.strength,
       maxDepthPly: depth,
-      maxTimeMs: options.maxTimeMs ?? REFERENCE_BOT_POLICY.safetyCapMs,
-      quantumEnabled: this.quantumEnabled,
-      taste: this.quantumEnabled ? NEUTRAL_AQAQAQ_TASTE : { ...NEUTRAL_AQAQAQ_TASTE, ownQuantum: false },
+      maxTimeMs: REFERENCE_BOT_POLICY.safetyCapMs,
+      quantumEnabled: true,
+      taste: NEUTRAL_AQAQAQ_TASTE,
       // A refused or cut-short search throws, and the match ends with the
       // bot's player_exception, which a measurement counts as a failed game.
       strict: REFERENCE_BOT_POLICY.strict,

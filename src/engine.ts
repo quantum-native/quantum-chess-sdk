@@ -388,14 +388,14 @@ export class QCEngine {
     nextData.position.history = [...gameData.position.history, played];
     this.moveHistory.push(quantumResult.applied
       ? {
-          moveString: played, notation: played,
+          moveString: played,
           ply: gameData.board.ply,
                     wasMeasurement: quantumResult.measured,
           measurementPassed: quantumResult.measured ? true : undefined,
           ...(captured ? { capturedPiece: captured } : {})
         }
       : {
-          moveString: played, notation: played,
+          moveString: played,
           ply: gameData.board.ply,
           wasMeasurement: true, measurementPassed: false
         });
@@ -568,7 +568,7 @@ export class QCEngine {
       return {
         success: false,
         gameData: this.gameData,
-        moveRecord: { moveString: "", notation: "", ply: this.gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString: "", ply: this.gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: ruleError,
         refusal: "ruleset"
@@ -746,7 +746,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -764,7 +764,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: sizeRefusal,
         refusal: "size_limit"
@@ -776,7 +776,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
         refusal: "impossible_outcome"
@@ -801,7 +801,6 @@ export class QCEngine {
 
         const record: QCMoveRecord = {
           moveString: failedNotation,
-          notation: failedNotation,
           ply: gameData.board.ply,
                     wasMeasurement: true,
           measurementPassed: false,
@@ -815,7 +814,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText
       };
     }
@@ -826,7 +825,6 @@ export class QCEngine {
     nextData.position.history = [...gameData.position.history, appliedNotation];
     const record: QCMoveRecord = {
       moveString: appliedNotation,
-      notation: appliedNotation,
       ply: gameData.board.ply,
             wasMeasurement: quantumResult.measured,
       measurementPassed: quantumResult.measured ? true : undefined,
@@ -854,7 +852,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString: "", notation: "", ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString: "", ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -865,7 +863,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -875,7 +873,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: sizeRefusal,
         refusal: "size_limit"
@@ -887,7 +885,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
         refusal: "impossible_outcome"
@@ -902,7 +900,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText
       };
     }
@@ -916,7 +914,6 @@ export class QCEngine {
     nextData.position.history = [...gameData.position.history, splitNotation];
     const record: QCMoveRecord = {
       moveString: splitNotation,
-      notation: splitNotation,
       ply: gameData.board.ply,
             wasMeasurement: quantumResult.measured,
       measurementPassed: quantumResult.measured ? true : undefined,
@@ -941,7 +938,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: ""
       };
     }
@@ -951,7 +948,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: sizeRefusal,
         refusal: "size_limit"
@@ -963,7 +960,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText: "",
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
         refusal: "impossible_outcome"
@@ -978,7 +975,7 @@ export class QCEngine {
       return {
         success: false,
         gameData,
-        moveRecord: { moveString, notation: moveString, ply: gameData.board.ply, wasMeasurement: false },
+        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
         measurementText
       };
     }
@@ -992,7 +989,6 @@ export class QCEngine {
     nextData.position.history = [...gameData.position.history, mergeNotation];
     const record: QCMoveRecord = {
       moveString: mergeNotation,
-      notation: mergeNotation,
       ply: gameData.board.ply,
             wasMeasurement: quantumResult.measured,
       measurementPassed: quantumResult.measured ? true : undefined,

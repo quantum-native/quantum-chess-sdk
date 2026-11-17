@@ -105,7 +105,7 @@ interface GuardRow {
 }
 
 // Endings that mean the match failed, not that a player lost or drew.
-const FAILED = new Set(["illegal_move", "player_exception", "oom", "abort", "disconnect", "timeout"]);
+const FAILED = new Set(["illegal_move", "player_exception", "abort", "disconnect", "timeout"]);
 
 /** Why a job's game is not a result, or null when it is one. */
 function failure(r: MatchJobResult): string | null {

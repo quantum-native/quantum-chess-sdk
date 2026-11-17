@@ -17,7 +17,7 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BRIDGE_PROTOCOL, RandomPlayer, createGameRunner, checkGameRecord, parsePgn, QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../dist/index.js";
+import { SDK_SPEC, RandomPlayer, createGameRunner, checkGameRecord, parsePgn, QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../dist/index.js";
 import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel, verifyReferenceBotBuild } from "../dist/node.js";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -90,7 +90,7 @@ async function main() {
     child.stdin.write(JSON.stringify({ id: 1, op: "hello", args: {} }) + "\n");
   });
   child.stdin.end();
-  assert(reply.ok && reply.result.protocol === BRIDGE_PROTOCOL, `hello answers protocol ${BRIDGE_PROTOCOL}`);
+  assert(reply.ok && reply.result.protocol === SDK_SPEC.bridgeProtocol, `hello answers protocol ${SDK_SPEC.bridgeProtocol}`);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

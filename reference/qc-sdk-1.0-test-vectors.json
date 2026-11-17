@@ -1007,19 +1007,19 @@
    "move": "b1^a3c3.s50.p45"
   },
   {
-   "name": "an outcome, which action.encode doesn't take",
+   "name": "an outcome mark, which no move string takes",
    "move": "a3-b5.m0"
   },
   {
-   "name": "an outcome, which action.encode doesn't take",
+   "name": "an outcome mark, which no move string takes",
    "move": "a3-b5.m1"
   },
   {
-   "name": "an outcome, which action.encode doesn't take",
+   "name": "an outcome mark, which no move string takes",
    "move": "e2-e4.m1"
   },
   {
-   "name": "an outcome, which action.encode doesn't take",
+   "name": "an outcome mark, which no move string takes",
    "move": "a7-a8Q.m1"
   },
   {
@@ -4532,7 +4532,6 @@
         "bridgeProtocol": 1
        },
        "observation": {
-        "version": 1,
         "planes": 21,
         "size": 1344,
         "labels": [
@@ -4551,10 +4550,8 @@
         ]
        },
        "action": {
-        "version": 1,
         "count": 528576
-       },
-       "defaultRuleset": "split merge"
+       }
       }
      }
     },
@@ -4579,7 +4576,6 @@
         "bridgeProtocol": 1
        },
        "observation": {
-        "version": 1,
         "planes": 21,
         "size": 1344,
         "labels": [
@@ -4598,10 +4594,8 @@
         ]
        },
        "action": {
-        "version": 1,
         "count": 528576
-       },
-       "defaultRuleset": "split merge"
+       }
       }
      }
     },
@@ -5272,7 +5266,7 @@
   },
   {
    "name": "a capture by a half knight passes",
-   "note": "The same capture with the outcome fixed to a pass, the outcome written in the move string, by the argument and by both, and the undo of a measurement.",
+   "note": "The same capture with the outcome fixed to a pass by the argument, a move string that ends in an outcome mark refused with or without the argument, and the undo of a measurement.",
    "lines": [
     {
      "send": {
@@ -5438,7 +5432,7 @@
       "op": "env.step",
       "args": {
        "env": 1,
-       "move": "Na3xb5.m1",
+       "move": "Na3xb5",
        "outcome": "m1"
       }
      },
@@ -5585,7 +5579,8 @@
       "op": "env.step",
       "args": {
        "env": 1,
-       "move": "a3-b5.m1"
+       "move": "a3-b5",
+       "outcome": "m1"
       }
      },
      "expect": {
@@ -7671,7 +7666,7 @@
       "id": 6,
       "ok": false,
       "error": {
-       "code": "no_measurement",
+       "code": "bad_move",
        "message": "<any>"
       }
      }
@@ -8361,7 +8356,7 @@
       "id": 44,
       "ok": false,
       "error": {
-       "code": "impossible_outcome",
+       "code": "bad_move",
        "message": "<any>"
       }
      }
@@ -8380,7 +8375,7 @@
       "id": 45,
       "ok": false,
       "error": {
-       "code": "impossible_outcome",
+       "code": "bad_move",
        "message": "<any>"
       }
      }
@@ -8606,7 +8601,7 @@
       "id": 6,
       "ok": false,
       "error": {
-       "code": "impossible_outcome",
+       "code": "bad_move",
        "message": "<any>"
       }
      }
@@ -10067,7 +10062,8 @@
       "op": "env.step",
       "args": {
        "env": 1,
-       "move": "qh4xe1.m1"
+       "move": "qh4xe1",
+       "outcome": "m1"
       }
      },
      "expect": {
@@ -10336,7 +10332,8 @@
       "op": "env.step",
       "args": {
        "env": 2,
-       "move": "Kf3xg4.m1"
+       "move": "Kf3xg4",
+       "outcome": "m1"
       }
      },
      "expect": {
@@ -13261,7 +13258,7 @@
       "op": "env.step",
       "args": {
        "env": 1,
-       "move": "b1xc3.m1"
+       "move": "b1xc3"
       }
      },
      "expect": {
@@ -13672,7 +13669,8 @@
       "op": "env.step",
       "args": {
        "env": 1,
-       "move": "qd8xd5.m1"
+       "move": "qd8xd5",
+       "outcome": "m1"
       }
      },
      "expect": {
@@ -13841,7 +13839,8 @@
       "op": "env.step",
       "args": {
        "env": 2,
-       "move": "Pa2wa3.m1"
+       "move": "Pa2wa3",
+       "outcome": "m1"
       }
      },
      "expect": {
@@ -17332,7 +17331,6 @@
         "bridgeProtocol": 1
        },
        "observation": {
-        "version": 1,
         "planes": 21,
         "size": 1344,
         "labels": [
@@ -17351,10 +17349,8 @@
         ]
        },
        "action": {
-        "version": 1,
         "count": 528576
-       },
-       "defaultRuleset": "split merge"
+       }
       }
      }
     },

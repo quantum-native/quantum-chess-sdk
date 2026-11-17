@@ -59,7 +59,7 @@ const materialAI: QCPlayer = {
         if (!result.wasMeasurement) {
           // Count material in the resulting position
           let material = 0;
-          const board = result.explorer.view.gameData.board;
+          const board = explorer.view.gameData.board;
           for (let sq = 0; sq < 64; sq++) {
             const piece = board.pieces[sq];
             const prob = board.probabilities[sq];

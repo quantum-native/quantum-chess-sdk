@@ -326,7 +326,8 @@ export function wrapMovetext(tokens: readonly string[]): string[] {
 
 export interface MoveRecordLike {
   moveString: string;
-  notation: string;
+  /** Absent in the SDK's records, whose moveString is the notation. */
+  notation?: string;
   ply: number;
   wasMeasurement?: boolean;
   /** False for a failed move: its measurement found the path blocked. */
@@ -338,7 +339,7 @@ export function moveRecordsToPgnEntries(records: MoveRecordLike[]): PgnMoveEntry
     const comment = r.measurementPassed === false ? "blocked" : undefined;
     return {
       moveString: r.moveString,
-      notation: r.notation,
+      notation: r.notation ?? r.moveString,
       ply: r.ply,
       comment
     };

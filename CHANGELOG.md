@@ -126,9 +126,9 @@ undone move no longer leaves the quantum state wider.
   `"white"`/`"black"`/`"draw"`). A match stopped with the reason `abort` or
   `max_ply` has `result: null`. An aborted match is a failed game; a
   ply-limit stop is one you count as you choose, and say how.
-- One measurement outcome: the explorer's `forceMeasurement` takes `"m1"` or
-  `"m0"` (was `"pass"`/`"fail"`), and its result's `measured` is
-  `wasMeasurement`, as on the move record. `QCMoveRecord.wasBlocked` is gone;
+- One measurement outcome: the explorer fixes one with `outcome: "m1"` or
+  `"m0"`, as a step does (was `forceMeasurement: "pass"`/`"fail"`), and its
+  result's `measured` is `wasMeasurement`, as on the move record. `QCMoveRecord.wasBlocked` is gone;
   a failed move has `measurementPassed: false`. The explorer's ending odds
   are `{ white_win, black_win, draw }`.
 - A step's result holds the move's record and no longer repeats it:
@@ -147,6 +147,36 @@ undone move no longer leaves the quantum state wider.
   A start's recorded ending measurement is kept, not drawn again. `QCEnv`
   takes `ruleset` by name too, and the view has `ruleset`.
 - A FEN alone is a position string. `parsePositionStringOrFen` is gone.
+- A ruleset name is written one way, its words in order with single spaces.
+  `" split  merge"` is refused, by `rulesForRuleset`, `playMatch`, `QCEnv`
+  and the bridge's `bad_ruleset`. `createPositionExplorer` and
+  `createAnalysisEngine` take `ruleset`, a name, in place of `rules`, and
+  `CLASSICAL_RULES` is no longer exported.
+- The tournament runner is gone: `QCTournamentRunner`, its types,
+  `computeStandings` and the pairing functions. Two of its four formats never
+  ran. Play the games with `playMatchesInParallel` and rate them with
+  `bradleyTerry`.
+- A player that throws while choosing ends the match `player_exception`,
+  whatever the error. The reason `oom` is gone; the match diagnostics still
+  say `search_oom` when the search ran out of memory.
+- `createReferenceBot` takes only `depth`, `seed` and `name`. `quantum`,
+  `maxTimeMs` and `wasmDir` made a bot that wasn't the reference bot.
+- An explorer's `apply` result no longer has `explorer`: it was always the
+  explorer you called. `evaluate()` no longer has `isCheckmate` and
+  `isStalemate`; read the explorer's `ending`. `createStackExplorer` takes
+  the engine and the adapter factory, without the starting data.
+- `QCMoveRecord.notation` is gone. It always equalled `moveString`.
+- The king guard exports its one margin, `KING_MARGIN` (0.01), in place of
+  `KING_SAFE` and `KING_LOST`. `QCEnv.encodeAction` is gone; call
+  `encodeAction`. `playMatch` no longer takes `moveDelayMs`.
+- The main entry no longer exports `SDK_RELEASE` and `BRIDGE_PROTOCOL` (read
+  `SDK_SPEC`), `comparePositions`, `guardKingSafety`, `readSquarePairs`,
+  `SerialQueue`, the HTTP, WebSocket and worker player classes (build them
+  with `loadCustomAI`), and the xboard helpers nothing outside the SDK used.
+- The bridge refuses a move string that carries an outcome mark, `.m1` or
+  `.m0`, with `bad_move`: give a step's outcome as `outcome`. A step's reply
+  still writes the mark on `move`. `hello` no longer repeats the versions in
+  `spec`, and has no `defaultRuleset`.
 - The coherence a square pair reports is null below the rules' ε (was 1e-6).
 - The clock starts with the game's first move, so nobody is charged for the
   think before it, and the increment is added in full after each move, with

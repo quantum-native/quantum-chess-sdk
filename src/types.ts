@@ -119,7 +119,7 @@ export interface QCMoveOption {
   /**
    * Whether that measurement can go either way from this position: some
    * square it reads is neither empty nor full. A search that weighs both
-   * outcomes (forceMeasurement "pass" and "fail") branches on this; a move
+   * outcomes (outcome "m1" and "m0") branches on this; a move
    * with `measures` but not `outcomeUncertain` has one outcome.
    */
   outcomeUncertain: boolean;
@@ -172,9 +172,6 @@ export interface QCMergeOption {
 export interface QCMoveRecord {
   /** Move string in internal notation (e.g. "e2-e4", "e2^e3e4"). */
   moveString: string;
-
-  /** Human-readable notation. */
-  notation: string;
 
   /** Ply at which this move was played. */
   ply: number;
@@ -308,14 +305,14 @@ export type QCRefusal = "game_over" | "illegal_move" | "no_measurement" | "impos
  */
 export interface QCExplorer {
   /**
-   * Play a move. `forceMeasurement` fixes its measurement's outcome, "m1" to
+   * Play a move. `outcome` fixes its measurement's outcome, "m1" to
    * pass and "m0" to fail, as QCEnv.step's `outcome` does. A refused move
    * changes nothing and pushes nothing to undo: the result has `success:
    * false` and says why in `refusal`.
    */
   apply(
     choice: QCMoveChoice,
-    options?: { forceMeasurement?: QCForcedOutcome }
+    options?: { outcome?: QCForcedOutcome }
   ): QCExplorerResult;
   /**
    * Take back the last applied move. False, and nothing changes, at the
@@ -342,7 +339,6 @@ export interface QCExplorer {
 }
 
 export interface QCExplorerResult {
-  explorer: QCExplorer;
   success: boolean;
   /** Set when `success` is false. */
   refusal?: Exclude<QCRefusal, "bad_start">;
@@ -380,10 +376,6 @@ export interface QCPositionEval {
    */
   score: number;
   materialBalance: number;
-  /** The game is over and the result is a king's loss (king_capture, measurement or annihilation). */
-  isCheckmate: boolean;
-  /** The game is over because the side to move has no legal move. */
-  isStalemate: boolean;
   /** The ending, as QCExplorer.ending gives it; null while the game goes on. */
   ending: QCExplorerEnding | null;
 }
@@ -512,7 +504,6 @@ export interface QCGameResult {
     | "disconnect"
     | "illegal_move"
     | "player_exception"
-    | "oom"
     | "abort";
   totalPly: number;
   moveHistory: QCMoveRecord[];
