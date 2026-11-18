@@ -1,11 +1,11 @@
 // Simulate the error rates of the SDK's sequential test, `sprt` in
-// src/research/stats.ts, so the rates its doc comment and the SDK paper
+// src/research/stats.ts, so the rates its doc comment and the rating paper
 // quote come from a script anyone can run:
 //
 //   npx tsx research/sprt-simulation.ts
 //
 // Writes research/sprt-simulation/results.json and the paper's
-// docs/papers/qc-sdk/sprt-table.tex. It takes under a minute.
+// docs/papers/qc-rating/sprt-table.tex. It takes under a minute.
 //
 // The test is H0: the Elo difference is 0, against H1: it is d1, with
 // alpha = beta = 0.05, on single games with three outcomes, looked at after
@@ -178,7 +178,7 @@ ${ELO1S.map((d) => `${d} & ${DRAW_RATES.map((r) => cell(d, r)).join(" & ")} \\\\
 `;
 // The paper's folder is beside this script in the monorepo only. The SDK's
 // public repository carries the script without it, and there the table is skipped.
-const texPath = resolve(here, "../../../../docs/papers/qc-sdk/sprt-table.tex");
+const texPath = resolve(here, "../../../../docs/papers/qc-rating/sprt-table.tex");
 if (existsSync(dirname(texPath))) {
   writeFileSync(texPath, tex);
   console.log(`wrote ${texPath}`);

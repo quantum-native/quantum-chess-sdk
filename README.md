@@ -2,7 +2,7 @@
 
 Build bots and run experiments for [Quantum Chess](https://chess.quantumnative.io). The SDK carries the game's own engine: legal moves, the board's quantum state, and measurements. A bot implements one method, which picks a move.
 
-This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
+This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. Its statistics and reference bot are specified apart, in *Rating Quantum Chess players, version 1.0*, the rating paper, so a new bot build or strength run doesn't change the specification. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
 
 - [Install](#install)
 - [The game in brief](#the-game-in-brief)
@@ -271,7 +271,7 @@ bot.dispose();   // it runs its engine in a worker thread; the process stays up 
 
 The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20) and a search seed (default 1). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error. Given the same game, it plays the same moves on any machine, so a result against it can be reproduced from the game's record. The seed breaks the engine's ties and has no say in the measurements.
 
-`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. `REFERENCE_BOT_POLICY` states the settings, and the specification defines the guard. `REFERENCE_BOT_STRENGTH` holds the measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): Elo 0, -5, 43 and 73 from 600 games, with intervals wide enough that depths 1 to 3 overlap. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
+`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. `REFERENCE_BOT_POLICY` states the settings, and the rating paper defines the guard. `REFERENCE_BOT_STRENGTH` holds the measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): Elo 0, -5, 43 and 73 from 600 games, with intervals wide enough that depths 1 to 3 overlap. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
 
 ### Many matches at once
 
@@ -305,7 +305,7 @@ Node loads that module in the worker without your TypeScript loader, so give it 
 
 ## Rating a bot against the reference bot
 
-This section takes a bot to a rating against the reference bot that another researcher can reproduce. The specification's sections "The reference bot" and "Reporting a result" set the method:
+This section takes a bot to a rating against the reference bot that another researcher can reproduce. The rating paper's sections "The reference bot" and "Reporting a result" set the method:
 
 1. **Openings.** Play from the 50 openings of the reference bot's strength run, `research/reference-bot/openings.json` in this repository. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
 2. **Seats.** Play each opening twice, once from each side. The two games are a **seat-swapped pair**, the unit `eloFromMatches` rates.
@@ -474,7 +474,7 @@ Measurement luck doesn't bias a comparison of players, since the engine draws ev
 - **`bradleyTerry(games, { anchor?, priorDraws? })`** fits ratings to games among several players. It refuses games no finite rating fits unless you give it `priorDraws`.
 - **Luck.** `measurementLuck(moves)` sums each measuring move's outcome less its pass probability, from White's side. Its mean is zero whoever plays, so it is a control variate. `luckAdjustedElo(samples, weight)` takes the luck out of the scores with a weight fixed beforehand, from `fitLuckWeight` on other games. A weight fitted on the same games makes the interval too narrow. The adjusted interval is narrower only when the weight lies between 0 and twice the best weight.
 
-`scoreFromElo`, `eloFromScore` and `normalQuantile` are the conversions they use. Each function throws for input it can't use. The specification's section "Comparing players" gives every formula and refusal.
+`scoreFromElo`, `eloFromScore` and `normalQuantile` are the conversions they use. Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.
 
 ## Records, randomness and conformance
 
@@ -517,7 +517,7 @@ console.log(SDK_SPEC, games.length === 0 && vectors.length === 0 ? "conforms" : 
 
 The reference games are published with the rules. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within `REFERENCE_PROBABILITY_TOLERANCE`, 1e-9), counters, castling, every legal move, and measured endings. It returns the first difference in each game, or an empty list.
 
-The test vectors check what the specification adds to the rules: the action index, the observation planes, the legal moves and square pairs of a set of positions, whole bridge sessions line by line, and the statistics. Their expected values were written from the specification, the rules and the PGN paper, without reference to the SDK's code, except some bridge lines. Those were copied from the SDK's own bridge and then checked by hand against the same texts. `reference/qc-sdk-test-vectors.md` describes the file's layout and lists those lines. `checkTestVectors` resolves to every case that differs, or an empty list. Another implementation can check itself against both files.
+The test vectors check what the specification adds to the rules: the action index, the observation planes, the legal moves and square pairs of a set of positions, whole bridge sessions line by line, and the rating paper's statistics. Their expected values were written from the specification, the rating paper, the rules and the PGN paper, without reference to the SDK's code, except some bridge lines. Those were copied from the SDK's own bridge and then checked by hand against the same texts. `reference/qc-sdk-test-vectors.md` describes the file's layout and lists those lines. `checkTestVectors` resolves to every case that differs, or an empty list. Another implementation can check itself against both files.
 
 ### What a result cites
 
@@ -621,7 +621,7 @@ self.onmessage = (e) => {
 
 ## Reference
 
-The specification's Appendix A lists every name the two entries export, with their signatures, and only those names are covered by the semver promise. This section gives the fields a bot reads most.
+Appendix A of the specification and of the rating paper list every name the two entries export, with their signatures, and only those names are covered by the semver promise. This section gives the fields a bot reads most.
 
 **`QCPlayer`**: `name`, `control` (`"ai"` for a bot), `chooseMove(view, explorer, clock)`, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`.
 

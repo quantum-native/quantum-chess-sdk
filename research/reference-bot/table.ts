@@ -1,11 +1,11 @@
-// Write the SDK paper's strength tables from a measured run, so no number in
+// Write the rating paper's strength tables from a measured run, so no number in
 // them is typed by hand: the rating by depth, and the match between each
 // pair of depths that the ratings summarize.
 //
 //   npx tsx research/reference-bot/table.ts [runs/<build>]
 //
 // Reads <run>/strength.json (from measure.ts) and writes
-// docs/papers/qc-sdk/strength-table.tex, which the paper inputs, and
+// docs/papers/qc-rating/strength-table.tex, which the paper inputs, and
 // src/reference-bot-strength.ts, which the SDK exports.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -120,7 +120,7 @@ ${pairRows.join("\n")}
 `;
 // The paper's folder is beside this script in the monorepo only. The SDK's
 // public repository carries the script without it, and there the table is skipped.
-const outPath = resolve(here, "../../../../../docs/papers/qc-sdk/strength-table.tex");
+const outPath = resolve(here, "../../../../../docs/papers/qc-rating/strength-table.tex");
 if (existsSync(dirname(outPath))) {
   writeFileSync(outPath, tex);
   console.log(`wrote ${outPath}`);

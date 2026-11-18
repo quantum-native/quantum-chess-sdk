@@ -9,7 +9,7 @@
 //
 // Its strength table (Elo by depth, measured by this SDK's own runner and
 // statistics) is REFERENCE_BOT_STRENGTH in reference-bot-strength.ts, which
-// research/reference-bot/table.ts writes from the run; the SDK paper gives
+// research/reference-bot/table.ts writes from the run; the rating paper gives
 // the method.
 
 import { createHash } from "node:crypto";

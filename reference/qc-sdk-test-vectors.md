@@ -1,12 +1,13 @@
 # Quantum Chess SDK test vectors
 
 `qc-sdk-1.0-test-vectors.json` checks a build against version 1.0 of the SDK
-specification (Sec. "Reporting a result"). The expected values were written from the
-specification, the rules and the PGN paper, without reference to the SDK's
-code, apart from the bridge lines listed under "Values taken from the bridge"
-below. The file is archived with the specification, the npm package
-ships it in its `reference` folder, and `checkTestVectors` in the package's
-Node entry runs it.
+specification (Sec. "The spec export and the conformance files"). Its
+`statistics` section checks the statistics of the rating paper, *Rating Quantum
+Chess players*. The expected values were written from the specification, the
+rating paper, the rules and the PGN paper, without reference to the SDK's code,
+apart from the bridge lines listed under "Values taken from the bridge" below.
+The file is archived with the specification, the npm package ships it in its
+`reference` folder, and `checkTestVectors` in the package's Node entry runs it.
 
 The file is licensed CC BY 4.0.
 
@@ -101,7 +102,7 @@ An object matches when it has the same keys and every value matches.
 ### `statistics`
 
 Each entry is `{"fn", "args", "expect"}` or `{"fn", "args", "refuses": true}`.
-`fn` is the function's name in the specification's appendix, and `args` the
+`fn` is the function's name in the rating paper's appendix, and `args` the
 list of its arguments in order. `expect` is the value the call returns, with
 a `Map` written as an object. A number that is infinite is written as the
 string `"inf"` or `"-inf"`. An entry with `refuses` expects the call to throw.

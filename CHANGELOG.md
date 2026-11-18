@@ -57,11 +57,11 @@ undone move no longer leaves the quantum state wider.
   at a fixed depth and engine seed with a one-ply king guard, reading no
   clock (`REFERENCE_BOT_POLICY`), so a result against it can be reproduced
   on any machine, with measured strength at depths 1 to 4
-  (`REFERENCE_BOT_STRENGTH`, the SDK paper's table); `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
+  (`REFERENCE_BOT_STRENGTH`, the rating paper's table); `NodeXBoardAdapter` runs any aqaqaq build; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
 - `research/` in this repository holds the scripts and the 600-game strength
-  run behind the measurements the SDK paper reports. The npm package doesn't
+  run behind the measurements the SDK and rating papers report. The npm package doesn't
   ship it.
 - A Python package, `quantum-chess-sdk` on PyPI, drives the bridge. It
   carries no engine and is under the MIT License. Its `install` command
