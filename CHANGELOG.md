@@ -155,6 +155,9 @@ undone move no longer leaves the quantum state wider.
   `QCMoveRefusal`, `QCEnvRefusal` and `QCEnvError`. `playMatch` rejects an
   unreadable start, or one that doesn't replay, with `QCRefusalError` of
   code `bad_start`.
+- A record's `Site` is `chess.quantumnative.io`, and its `Event` is the
+  event the caller names, or PGN's `"?"` when none is given. The bridge's
+  `env.record` and Python's `Env.record` take an optional `event`.
 - A start's FEN is checked in every field, not only the board: six fields,
   side to move `w` or `b`, castling `-` or `KQkq` in that order, en passant
   `-` or a square on rank 3 or 6, and whole-number counters with the move

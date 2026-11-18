@@ -83,6 +83,8 @@ class BridgeTest(unittest.TestCase):
                 else:
                     self.assertEqual(r.measurement_pass_probability, odds)
             self.assertIsNone(self.sdk.check_record(env.record(white="a", black="b")))
+            self.assertIn('[Event "?"]', env.record())
+            self.assertIn('[Event "Spring ladder"]', env.record(event="Spring ladder"))
             for _ in range(plies):
                 self.assertTrue(env.undo())
             self.assertFalse(env.undo())

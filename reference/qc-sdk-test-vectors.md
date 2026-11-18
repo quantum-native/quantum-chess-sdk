@@ -122,7 +122,7 @@ session's lines from 0.
 - Session 13, "an ending by measurement that measures two squares", line 3:
   the `ending` argument and the reply's `endingMeasurement`. The rest of the
   line was written by hand.
-- The record lines (`{"record", "tags", "read"}`): session 10 lines 19 to 21,
+- The record lines (`{"record", "tags", "read"}`): session 10 lines 19 to 22,
   session 22 line 5, session 23 lines 10, 31 and 38, and session 25 line 10.
 
 ## Tolerances

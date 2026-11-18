@@ -146,7 +146,7 @@ function defaultHeaders(): PgnHeaders {
   const mm = String(now.getMonth() + 1).padStart(2, "0");
   const dd = String(now.getDate()).padStart(2, "0");
   return {
-    Event: "Quantum Chess Game",
+    Event: "?",
     Site: "chess.quantumnative.io",
     Date: `${yyyy}.${mm}.${dd}`,
     Round: "-",

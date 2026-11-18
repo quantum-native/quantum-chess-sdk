@@ -9626,7 +9626,7 @@
   },
   {
    "name": "a game that ends by king capture",
-   "note": "The PGN paper's example game. The capture of the king is certain and still measures. Black moved and won, so the reward is 1. After the end the lists are empty and every step and chance is refused as game_over, also one that is illegal. Its record has the players' names, White and Black when none is given, passes record.check and reads back as the game played. Undo takes the ending back.",
+   "note": "The PGN paper's example game. The capture of the king is certain and still measures. Black moved and won, so the reward is 1. After the end the lists are empty and every step and chance is refused as game_over, also one that is illegal. Its record has the players' names, White and Black when none is given, passes record.check and reads back as the game played. Undo takes the ending back. The second record names its event.",
    "lines": [
     {
      "send": {
@@ -10026,7 +10026,98 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
+      ],
+      [
+       "Site",
+       "chess.quantumnative.io"
+      ],
+      [
+       "Date",
+       "<any>"
+      ],
+      [
+       "Round",
+       "-"
+      ],
+      [
+       "White",
+       "Alice"
+      ],
+      [
+       "Black",
+       "Bob"
+      ],
+      [
+       "Result",
+       "0-1"
+      ],
+      [
+       "Variant",
+       "Quantum"
+      ],
+      [
+       "QCFormat",
+       "1.0"
+      ],
+      [
+       "QCRules",
+       "1.0"
+      ],
+      [
+       "QCRuleset",
+       "split merge"
+      ]
+     ],
+     "read": {
+      "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ruleset": "split merge",
+      "moves": [
+       {
+        "move": "b1^a3c3",
+        "action": 9426,
+        "outcome": null
+       },
+       {
+        "move": "e7-e5",
+        "action": 3364,
+        "outcome": null
+       },
+       {
+        "move": "f2-f3",
+        "action": 853,
+        "outcome": null
+       },
+       {
+        "move": "d8-h4",
+        "action": 3807,
+        "outcome": null
+       },
+       {
+        "move": "g2-g4",
+        "action": 926,
+        "outcome": null
+       },
+       {
+        "move": "h4-e1",
+        "action": 1988,
+        "outcome": "m1"
+       }
+      ],
+      "ending": null
+     }
+    },
+    {
+     "record": {
+      "env": 1,
+      "white": "Alice",
+      "black": "Bob",
+      "event": "Spring ladder"
+     },
+     "tags": [
+      [
+       "Event",
+       "Spring ladder"
       ],
       [
        "Site",
@@ -10114,7 +10205,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -10204,7 +10295,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -15262,7 +15353,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -16133,7 +16224,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -16596,7 +16687,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -16778,7 +16869,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -18083,7 +18174,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",
@@ -18997,7 +19088,7 @@
      "tags": [
       [
        "Event",
-       "Quantum Chess Game"
+       "?"
       ],
       [
        "Site",

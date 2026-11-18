@@ -177,10 +177,13 @@ export class BridgeSession {
       case "env.record": {
         const env = this.env(args);
         return {
-          pgn: env.record({
-            ...(args.white !== undefined && args.white !== null ? { white: str(args.white, "white") } : {}),
-            ...(args.black !== undefined && args.black !== null ? { black: str(args.black, "black") } : {}),
-          }),
+          pgn: env.record(
+            {
+              ...(args.white !== undefined && args.white !== null ? { white: str(args.white, "white") } : {}),
+              ...(args.black !== undefined && args.black !== null ? { black: str(args.black, "black") } : {}),
+            },
+            args.event !== undefined && args.event !== null ? { headers: { Event: str(args.event, "event") } } : {},
+          ),
         };
       }
       case "env.close": {

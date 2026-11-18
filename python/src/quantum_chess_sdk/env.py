@@ -188,9 +188,9 @@ class Env:
         """Joint occupancy and relative phase of every pair of superposed squares (keys a, b, p00, p01, p10, p11, phase)."""
         return list(self._call("env.pairs")["pairs"])
 
-    def record(self, white: Optional[str] = None, black: Optional[str] = None) -> str:
-        """The game so far as a Quantum Chess PGN 1.0 record."""
-        args = {k: v for k, v in (("white", white), ("black", black)) if v is not None}
+    def record(self, white: Optional[str] = None, black: Optional[str] = None, event: Optional[str] = None) -> str:
+        """The game so far as a Quantum Chess PGN 1.0 record. ``event`` names its Event tag, "?" when not given."""
+        args = {k: v for k, v in (("white", white), ("black", black), ("event", event)) if v is not None}
         return str(self._call("env.record", **args)["pgn"])
 
     def close(self) -> None:
