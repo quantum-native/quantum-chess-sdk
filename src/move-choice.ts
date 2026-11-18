@@ -135,7 +135,7 @@ export function moveToChoice(move: QChessMove): QCMoveChoice {
 }
 
 /**
- * Read a move string by qc-core's grammar: "e2-e4", "e2e4", "e5xd6ep",
+ * Read a move string: "e2-e4", "e2e4", "e5xd6ep",
  * "e7-e8q", "b1^a3c3", "a3c3^b1", with ".m0"/".m1" then riders (".s<n>",
  * ".p<k>") after. Null for anything the grammar rejects.
  */

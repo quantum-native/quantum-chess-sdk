@@ -39,10 +39,16 @@ undone move no longer leaves the quantum state wider.
 - Every measured move in a match's history carries
   `measurementPassProbability`, the exact odds it had.
 - Statistics for comparing players: `eloFromGames` and `eloFromPairs` with
-  adjusted Wald intervals that keep their width at a perfect score, and
-  `sprt`, the generalized SPRT over the outcomes' distribution, whose
-  error rates stay near the ones asked for even when it stops after a few
-  games.
+  adjusted Wald intervals that keep their width at a perfect score.
+- The confidence level is an options object, `{ confidence? }`, in
+  `eloFromGames`, `eloFromPairs` and `eloFromMatches`; the type is
+  `EloOptions`.
+- `eloFromGames` and `eloFromPairs` refuse a count that isn't a whole number
+  0 or more, and `eloFromPairs` refuses anything but five counts.
+- The reference bot's 50 openings ship in the package as
+  `reference/reference-bot-openings.json`.
+- `QCEnv` no longer runs the engine out of memory on long games; it used to
+  fail around ply 159.
 - `view.pairs` gives a player the joint occupancy and relative phase of
   every pair of superposed squares.
 - `playMatch` returns the game's PGN 1.0 record and can start from setup
@@ -119,8 +125,7 @@ undone move no longer leaves the quantum state wider.
   counts, and the Elo over the seat-swapped pairs its matches make.
 - A match no longer writes the board to the console when a king is captured.
 - The statistics refuse inputs that give no answer: `eloFromGames` and
-  `eloFromPairs` for counts that sum to 0, and `sprt` for an Elo so large
-  its expected score is 0 or 1.
+  `eloFromPairs` for counts that sum to 0.
 
 **Breaking:**
 

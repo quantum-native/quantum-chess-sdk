@@ -20370,7 +20370,9 @@
      "draws": 25,
      "losses": 29
     },
-    0.99
+    {
+     "confidence": 0.99
+    }
    ],
    "expect": {
     "games": 100,
@@ -20391,7 +20393,9 @@
      "draws": 25,
      "losses": 29
     },
-    0.5
+    {
+     "confidence": 0.5
+    }
    ],
    "expect": {
     "games": 100,
@@ -20424,7 +20428,9 @@
      "draws": 5,
      "losses": 5
     },
-    1
+    {
+     "confidence": 1
+    }
    ],
    "refuses": true
   },
@@ -20437,7 +20443,9 @@
      "draws": 5,
      "losses": 5
     },
-    0
+    {
+     "confidence": 0
+    }
    ],
    "refuses": true
   },
@@ -20540,7 +20548,9 @@
      4,
      5
     ],
-    0.9
+    {
+     "confidence": 0.9
+    }
    ],
    "expect": {
     "games": 30,
@@ -20588,569 +20598,410 @@
    "refuses": true
   },
   {
-   "name": "no units",
-   "note": "The ratio is 0 and the test asks for more games.",
-   "fn": "sprt",
+   "name": "a negative count",
+   "fn": "eloFromGames",
    "args": [
     {
-     "wins": 0,
+     "wins": 5,
+     "draws": -1,
+     "losses": 5
+    }
+   ],
+   "refuses": true
+  },
+  {
+   "name": "a count that isn't whole",
+   "fn": "eloFromGames",
+   "args": [
+    {
+     "wins": 5.5,
      "draws": 0,
-     "losses": 0
-    },
-    {
-     "elo0": 0,
-     "elo1": 10
+     "losses": 5
     }
    ],
-   "expect": {
-    "llr": 0,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
+   "refuses": true
   },
   {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 0,
-     "elo1": 10
-    }
-   ],
-   "expect": {
-    "llr": -0.01863498504634633,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
-  },
-  {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 41,
-     "draws": 31,
-     "losses": 28
-    },
-    {
-     "elo0": 0,
-     "elo1": 40
-    }
-   ],
-   "expect": {
-    "llr": 1.214411352753927,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
-  },
-  {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 60,
-     "draws": 20,
-     "losses": 20
-    },
-    {
-     "elo0": 0,
-     "elo1": 40
-    }
-   ],
-   "expect": {
-    "llr": 4.96367291283858,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H1"
-   }
-  },
-  {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 200,
-     "draws": 100,
-     "losses": 100
-    },
-    {
-     "elo0": 0,
-     "elo1": 40
-    }
-   ],
-   "expect": {
-    "llr": 11.88898414104962,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H1"
-   }
-  },
-  {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 100,
-     "draws": 100,
-     "losses": 100
-    },
-    {
-     "elo0": 0,
-     "elo1": 100
-    }
-   ],
-   "expect": {
-    "llr": -18.21788142784978,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H0"
-   }
-  },
-  {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 380,
-     "draws": 300,
-     "losses": 320
-    },
-    {
-     "elo0": 0,
-     "elo1": 40
-    }
-   ],
-   "expect": {
-    "llr": 0.4190755783087298,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
-  },
-  {
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 350,
-     "draws": 300,
-     "losses": 350
-    },
-    {
-     "elo0": 0,
-     "elo1": 40
-    }
-   ],
-   "expect": {
-    "llr": -9.435532093483172,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H0"
-   }
-  },
-  {
-   "name": "a run of wins",
-   "note": "The 0.001 added to each count lets a run of identical results reach a decision.",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 30,
-     "draws": 0,
-     "losses": 0
-    },
-    {
-     "elo0": 0,
-     "elo1": 100
-    }
-   ],
-   "expect": {
-    "llr": 7.408273434340604,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H1"
-   }
-  },
-  {
-   "name": "a run of losses",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 0,
-     "draws": 0,
-     "losses": 30
-    },
-    {
-     "elo0": 0,
-     "elo1": 100
-    }
-   ],
-   "expect": {
-    "llr": -9.85996354516147,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H0"
-   }
-  },
-  {
-   "name": "a run of draws",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 0,
-     "draws": 200,
-     "losses": 0
-    },
-    {
-     "elo0": 0,
-     "elo1": 100
-    }
-   ],
-   "expect": {
-    "llr": -65.72535870241961,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H0"
-   }
-  },
-  {
-   "name": "one game",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 1,
-     "draws": 0,
-     "losses": 0
-    },
-    {
-     "elo0": 0,
-     "elo1": 100
-    }
-   ],
-   "expect": {
-    "llr": 0.24638693606440024,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
-  },
-  {
-   "name": "a negative elo0",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 55,
-     "draws": 40,
-     "losses": 45
-    },
-    {
-     "elo0": -10,
-     "elo1": 15
-    }
-   ],
-   "expect": {
-    "llr": 0.9058882574699407,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
-  },
-  {
-   "name": "a positive elo0",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 700,
-     "draws": 400,
-     "losses": 500
-    },
-    {
-     "elo0": 20,
-     "elo1": 60
-    }
-   ],
-   "expect": {
-    "llr": 2.583602103848836,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
-  },
-  {
-   "name": "alpha 0.001 and beta 0.2",
-   "note": "The same counts decide H1 at the default error rates.",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 60,
-     "draws": 20,
-     "losses": 20
-    },
-    {
-     "elo0": 0,
-     "elo1": 40,
-     "alpha": 0.001,
-     "beta": 0.2
-    }
-   ],
-   "expect": {
-    "llr": 4.96367291283858,
-    "lower": -1.6084374121005167,
-    "upper": 6.684611727667927,
-    "decision": "continue"
-   }
-  },
-  {
-   "name": "alpha and beta 0.2",
-   "fn": "sprt",
-   "args": [
-    {
-     "wins": 60,
-     "draws": 20,
-     "losses": 20
-    },
-    {
-     "elo0": 0,
-     "elo1": 40,
-     "alpha": 0.2,
-     "beta": 0.2
-    }
-   ],
-   "expect": {
-    "llr": 4.96367291283858,
-    "lower": -1.3862943611198906,
-    "upper": 1.3862943611198906,
-    "decision": "H1"
-   }
-  },
-  {
-   "name": "pair counts",
-   "fn": "sprt",
+   "name": "a negative pair count",
+   "fn": "eloFromPairs",
    "args": [
     [
+     1,
+     2,
+     -3,
+     4,
+     5
+    ]
+   ],
+   "refuses": true
+  },
+  {
+   "name": "a pair count that isn't whole",
+   "fn": "eloFromPairs",
+   "args": [
+    [
+     1,
+     2,
+     0.5,
+     4,
+     5
+    ]
+   ],
+   "refuses": true
+  },
+  {
+   "name": "a confidence level of 1 for pairs",
+   "fn": "eloFromPairs",
+   "args": [
+    [
+     1,
+     2,
      3,
-     5,
-     20,
-     15,
-     7
+     4,
+     5
     ],
     {
-     "elo0": 0,
-     "elo1": 40
+     "confidence": 1
     }
    ],
-   "expect": {
-    "llr": 2.323466034075897,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
-   }
+   "refuses": true
   },
   {
-   "name": "pair counts",
-   "fn": "sprt",
+   "name": "a confidence level of 0 for pairs",
+   "fn": "eloFromPairs",
    "args": [
     [
-     5,
-     10,
-     40,
-     60,
-     35
+     1,
+     2,
+     3,
+     4,
+     5
     ],
     {
-     "elo0": 0,
-     "elo1": 40
+     "confidence": 0
     }
    ],
-   "expect": {
-    "llr": 13.058791922264644,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H1"
-   }
+   "refuses": true
   },
   {
-   "name": "pair counts",
-   "fn": "sprt",
+   "name": "pairs: one from the usual start, one from a FEN with a game the ply limit stopped; an opponent met once, a player White twice, and another pair's game left out",
+   "fn": "eloFromMatches",
    "args": [
     [
-     30,
-     60,
-     80,
-     40,
-     20
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "draw",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"c\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. d2-d4 d7-d5 *\n",
+      "result": "black_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. d2-d4 d7-d5 *\n",
+      "result": "draw",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/4K3 w - - 0 1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n*\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 0
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/4K3 w - - 0 1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n*\n",
+      "result": null,
+      "reason": "max_ply",
+      "openingPlies": 0
+     },
+     {
+      "pgn": "[White \"c\"]\n[Black \"d\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
     ],
-    {
-     "elo0": 0,
-     "elo1": 40
-    }
+    "a"
    ],
    "expect": {
-    "llr": -11.196945393314492,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H0"
+    "counts": {
+     "wins": 2,
+     "draws": 3,
+     "losses": 2
+    },
+    "paired": {
+     "games": 4,
+     "score": 0.5,
+     "scoreError": 0.1767766952966369,
+     "elo": -0.0,
+     "eloLow": -300.72451236463587,
+     "eloHigh": 300.7245123646359,
+     "confidence": 0.95
+    }
    }
   },
   {
-   "name": "pairs all won 2 to 0",
-   "fn": "sprt",
+   "name": "the same matches at 90% confidence",
+   "fn": "eloFromMatches",
    "args": [
     [
-     0,
-     0,
-     0,
-     0,
-     20
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "draw",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"c\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. d2-d4 d7-d5 *\n",
+      "result": "black_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. d2-d4 d7-d5 *\n",
+      "result": "draw",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/4K3 w - - 0 1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n*\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 0
+     },
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/4K3 w - - 0 1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n*\n",
+      "result": null,
+      "reason": "max_ply",
+      "openingPlies": 0
+     },
+     {
+      "pgn": "[White \"c\"]\n[Black \"d\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
     ],
+    "a",
     {
-     "elo0": 0,
-     "elo1": 100
+     "confidence": 0.9
     }
    ],
    "expect": {
-    "llr": 4.938657028356464,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "H1"
+    "counts": {
+     "wins": 2,
+     "draws": 3,
+     "losses": 2
+    },
+    "paired": {
+     "games": 4,
+     "score": 0.5,
+     "scoreError": 0.1767766952966369,
+     "elo": -0.0,
+     "eloLow": -255.21228217877874,
+     "eloHigh": 255.21228217877882,
+     "confidence": 0.9
+    }
    }
   },
   {
-   "name": "no pairs",
-   "fn": "sprt",
+   "name": "two records that share their first two moves pair when those two are the opening",
+   "fn": "eloFromMatches",
    "args": [
     [
-     0,
-     0,
-     0,
-     0,
-     0
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 2. g1-f3 b8-c6 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 2. d2-d4 d7-d6 *\n",
+      "result": "black_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
     ],
-    {
-     "elo0": 0,
-     "elo1": 100
-    }
+    "a"
    ],
    "expect": {
-    "llr": 0,
-    "lower": -2.9444389791664403,
-    "upper": 2.9444389791664403,
-    "decision": "continue"
+    "counts": {
+     "wins": 2,
+     "draws": 0,
+     "losses": 0
+    },
+    "paired": {
+     "games": 2,
+     "score": 1.0,
+     "scoreError": 0.0,
+     "elo": "inf",
+     "eloLow": -278.5484133081888,
+     "eloHigh": "inf",
+     "confidence": 0.95
+    }
    }
   },
   {
-   "name": "elo1 equal to elo0",
-   "fn": "sprt",
+   "name": "the same records don't pair when the opening is four moves, which differ",
+   "fn": "eloFromMatches",
    "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 2. g1-f3 b8-c6 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 4
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 2. d2-d4 d7-d6 *\n",
+      "result": "black_win",
+      "reason": "king_capture",
+      "openingPlies": 4
+     }
+    ],
+    "a"
+   ],
+   "expect": {
+    "counts": {
+     "wins": 2,
+     "draws": 0,
+     "losses": 0
     },
-    {
-     "elo0": 10,
-     "elo1": 10
-    }
+    "paired": null
+   }
+  },
+  {
+   "name": "a player in none of the matches",
+   "fn": "eloFromMatches",
+   "args": [
+    [
+     {
+      "pgn": "[White \"c\"]\n[Black \"d\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
+    ],
+    "a"
    ],
    "refuses": true
   },
   {
-   "name": "elo1 below elo0",
-   "fn": "sprt",
+   "name": "no matches",
+   "fn": "eloFromMatches",
    "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 10,
-     "elo1": 0
-    }
+    [],
+    "a"
    ],
    "refuses": true
   },
   {
-   "name": "alpha 0",
-   "fn": "sprt",
+   "name": "a match that ended with the reason abort",
+   "fn": "eloFromMatches",
    "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 0,
-     "elo1": 10,
-     "alpha": 0
-    }
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": null,
+      "reason": "abort",
+      "openingPlies": 2
+     }
+    ],
+    "a"
    ],
    "refuses": true
   },
   {
-   "name": "alpha 1",
-   "fn": "sprt",
+   "name": "a record that names the player on both sides",
+   "fn": "eloFromMatches",
    "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 0,
-     "elo1": 10,
-     "alpha": 1
-    }
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
+    ],
+    "a"
    ],
    "refuses": true
   },
   {
-   "name": "beta 0",
-   "fn": "sprt",
+   "name": "a record that isn't PGN",
+   "fn": "eloFromMatches",
    "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 0,
-     "elo1": 10,
-     "beta": 0
-    }
+    [
+     {
+      "pgn": "not a record",
+      "result": "draw",
+      "reason": "agreement",
+      "openingPlies": 0
+     }
+    ],
+    "a"
    ],
    "refuses": true
   },
   {
-   "name": "beta 1.5",
-   "fn": "sprt",
+   "name": "an opening longer than its record",
+   "fn": "eloFromMatches",
    "args": [
-    {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 0,
-     "elo1": 10,
-     "beta": 1.5
-    }
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 3
+     }
+    ],
+    "a"
    ],
    "refuses": true
   },
   {
-   "name": "alpha below 0",
-   "fn": "sprt",
+   "name": "a confidence level of 1",
+   "fn": "eloFromMatches",
    "args": [
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
+    ],
+    "a",
     {
-     "wins": 10,
-     "draws": 10,
-     "losses": 10
-    },
-    {
-     "elo0": 0,
-     "elo1": 10,
-     "alpha": -0.1
+     "confidence": 1
     }
    ],
    "refuses": true

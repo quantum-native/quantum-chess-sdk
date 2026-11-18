@@ -270,20 +270,19 @@ export type QCMoveChoice =
 // The riders are in the notation's own units, so a choice and its move string
 // hold the same numbers and nothing is rounded between them.
 // phaseDegrees: optional phase rotation of the moving piece, in whole degrees,
-// taken modulo 360 (notation `.p<degrees>`). Alchemy League allows multiples
-// of 90, Universal QC any whole degree; the engine rejects what the active
-// rules forbid, and a phase that isn't a whole number of degrees.
-// sharePercent (Universal QC): the share of the piece a split sends to
+// taken modulo 360 (notation `.p<degrees>`). Some rulesets allow only
+// multiples of 90 and others any whole degree; the engine rejects what the
+// active ruleset forbids, and a phase that isn't a whole number of degrees.
+// sharePercent (in rulesets that allow it): the share of the piece a split sends to
 // targetA, the first square picked, when the piece starts on one square and
 // both targets are empty (notation `.s<percent>`), as a whole percent from 1
 // to 99. A merge at a share undoes the split at that share. Absent means the
 // standard 50. The engine refuses any other value.
 
 // A choice carries no measurement outcome. In play the engine draws it with
-// its Born probability; only the code that builds the match may fix it
-// (QCMatchConfig.forcedOutcome, QCMatchRunner.forceOutcomeAt, or the server
-// through QCMatchConfig.serverAuthority). Anything else a player puts on the
-// object it returns is ignored.
+// its Born probability; only the code that builds the match may fix it, with
+// the forcedOutcome option. Anything else a player puts on the object it
+// returns is ignored.
 
 /** A measurement outcome the match's owner fixes: "m1" passes, "m0" fails. */
 export type QCForcedOutcome = "m0" | "m1";
@@ -299,7 +298,7 @@ export type QCForcedOutcome = "m0" | "m1";
  * - illegal_move: the move isn't a legal move of the position under its ruleset;
  * - no_measurement: an outcome was fixed for a move that doesn't measure;
  * - impossible_outcome: the outcome fixed has probability at most epsilon;
- * - size_limit: the move size limit refuses the move (qc-core moveSizeLimit.ts);
+ * - size_limit: the move is larger than the move size limit allows;
  * - bad_start: a start position doesn't read, or its moves don't replay.
  * The explorer never gives bad_start.
  */
@@ -480,8 +479,8 @@ export interface QCGameDiagnostics {
   failureClass?:
     | "player_exception"   // chooseMove threw (unknown cause)
     | "search_oom"         // chooseMove threw with OOM
-    | "quantum_divergence" // player returned a move not in legal set
-    | "execution_failure"  // engine.executeMove returned success=false
+    | "quantum_divergence" // the engine's and the player's view of the position disagreed
+    | "execution_failure"  // the move could not be played: the player returned no move or an illegal one, or the engine refused it
     | "execution_oom"      // engine.executeMove threw with OOM
     | "timeout";           // game timed out
   /** Error message from the thrown error. */

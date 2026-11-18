@@ -11,7 +11,7 @@ import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
 import { BridgeSession } from "./bridge";
 import { OBSERVATION_PLANES, OBSERVATION_SIZE } from "./research/encoding";
-import { eloFromGames, eloFromPairs, sprt } from "./research/stats";
+import { eloFromGames, eloFromPairs, eloFromRecordedMatches } from "./research/stats";
 import { SDK_RELEASE } from "./spec";
 
 /** The format name a test vector file carries. */
@@ -215,7 +215,7 @@ function checkRecordLine(session: BridgeSession, line: BridgeRecordLine, field: 
 const STATISTICS: Record<string, (...args: never[]) => unknown> = {
   eloFromGames,
   eloFromPairs,
-  sprt,
+  eloFromMatches: eloFromRecordedMatches,
 };
 
 /**

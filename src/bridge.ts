@@ -123,7 +123,7 @@ export class BridgeSession {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const code: BridgeErrorCode = e instanceof BridgeRequestError || e instanceof QCRefusalError ? e.code : "internal";
-      return { id, ok: false, error: { code, message } };
+      return { id, ok: false, error: { code, message: protocolMessage(message) } };
     }
   }
 
@@ -181,6 +181,10 @@ export class BridgeSession {
         return { pairs: this.env(args).view.pairs };
       case "env.record": {
         const env = this.env(args);
+        for (const what of ["white", "black", "event"]) {
+          const v = args[what];
+          if (typeof v === "string" && /[\r\n]/.test(v)) throw new BridgeRequestError("bad_request", `${what} must not hold a line break`);
+        }
         return {
           pgn: env.record(
             {
@@ -273,6 +277,18 @@ export class BridgeSession {
       position: gameDataToPositionString(env.gameData as Parameters<typeof gameDataToPositionString>[0]),
     };
   }
+}
+
+/**
+ * A failure's message as the protocol states it: the environment and the
+ * record reader write theirs for a TypeScript caller, with the name of the
+ * function that failed in front and calls like reset() in the text. A bridge
+ * client has ops, not functions, so those come off.
+ */
+function protocolMessage(message: string): string {
+  return message
+    .replace(/\b(?:QCEnv|QCEngine|readRecord|encodeAction|decodeAction|encodeObservation)(?:\.\w+)?: /g, "")
+    .replace("reset() or undo() first", "env.reset or env.undo first");
 }
 
 function str(v: unknown, what: string): string {

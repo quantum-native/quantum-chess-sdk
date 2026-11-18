@@ -25,7 +25,8 @@ const PIECE_VALUE: Record<string, number> = {
 
 /**
  * A simple AI that picks the move leading to the best material balance.
- * Looks one move ahead: it takes valuable pieces and avoids losing its own.
+ * Looks one move ahead: it takes valuable pieces and avoids losing its own,
+ * weighing a measuring move by the odds of each of its outcomes.
  */
 const materialAI: QCPlayer = {
   name: "Material Counter",
@@ -47,28 +48,25 @@ const materialAI: QCPlayer = {
 
     for (const choice of legalMoves.choices) {
       if (explorer) {
-        // Use the explorer to look ahead
-        const result = explorer.apply(choice);
-        // A refused move changed nothing; every applied move, measured or
-        // not, is paired with exactly one undo().
-        if (!result.success) continue;
-        if (!result.wasMeasurement) {
-          // Count material in the resulting position
-          let material = 0;
-          const board = explorer.view.gameData.board;
-          for (let sq = 0; sq < 64; sq++) {
-            const piece = board.pieces[sq];
-            const prob = board.probabilities[sq];
-            if (piece !== ".") material += (PIECE_VALUE[piece] ?? 0) * prob;
-          }
-
-          const score = material * sign;
-          if (score > bestScore) {
-            bestScore = score;
-            bestChoice = choice;
-          }
+        // Score the position after the move. A measuring move (every capture)
+        // has two outcomes, so weight each by the move's pass probability.
+        const pass = explorer.chance(choice)?.pass;
+        const outcomes = pass === undefined
+          ? [{ outcome: undefined, weight: 1 }]
+          : [{ outcome: "m1" as const, weight: pass }, { outcome: "m0" as const, weight: 1 - pass }];
+        let score = 0;
+        let refused = false;
+        for (const { outcome, weight } of outcomes) {
+          if (weight === 0) continue;
+          // A refused move changed nothing; every applied move is paired with one undo().
+          if (!explorer.apply(choice, outcome ? { outcome } : undefined).success) { refused = true; break; }
+          score += weight * sign * explorer.evaluate().score; // score is from White's side
+          explorer.undo();
         }
-        explorer.undo();
+        if (!refused && score > bestScore) {
+          bestScore = score;
+          bestChoice = choice;
+        }
       } else if (choice.type === "standard") {
         // No explorer: prefer the capture of the most valuable piece
         const victim = gameData.board.pieces[choice.to];

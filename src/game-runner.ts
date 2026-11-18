@@ -18,11 +18,14 @@ import { matchRecordPgn, type MatchRecordOptions } from "./record";
 import { ReplayRefusedError } from "./engine";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
 import { rulesForRuleset } from "./rules-presets";
+import { checkMaxPly } from "./max-ply";
 import type {
   QCPlayer,
   QCGameResult,
+  QCForcedOutcome,
   QCMatchConfig,
   QCMatchEvent,
+  QCMoveChoice,
   QCMoveMeta
 } from "./types";
 
@@ -43,14 +46,16 @@ export interface PlayMatchOptions {
    * refused with the QCRefusalError "bad_start".
    */
   start?: string | QChessPosition;
-  /** Plies the match plays before it stops with the reason "max_ply" and no result. Default 500. */
+  /** Plies the match plays before it stops with the reason "max_ply" and no result. A whole number of 1 or more; any other value throws a RangeError. Default 500. */
   maxPly?: number;
   /**
    * Measurement outcomes the caller fixes, for a run that replays outcomes
-   * it already knows, such as a seeded self-play run (QCMatchConfig.forcedOutcome).
+   * it already knows, such as a seeded self-play run. It is called once per move, after the
+   * move passes the legality check, with the move about to be played and its ply
+   * (counted as a history's); null lets the engine draw.
    * The players cannot set this; without it every outcome is drawn.
    */
-  forcedOutcome?: QCMatchConfig["forcedOutcome"];
+  forcedOutcome?: (choice: QCMoveChoice, ply: number) => QCForcedOutcome | null;
   /** Time control (optional). */
   timeControl?: { initialSeconds: number; incrementSeconds: number };
   /** Called for each game event (moves, clock updates, game over). */
@@ -148,6 +153,7 @@ export async function createGameRunner(): Promise<GameRunner> {
         throw new QCRefusalError("bad_start", `playMatch: could not read the start position's FEN "${start.startingFen}"`);
       }
 
+      checkMaxPly(options.maxPly, "playMatch");
       const config: QCMatchConfig = {
         white,
         black,

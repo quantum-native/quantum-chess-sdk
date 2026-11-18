@@ -24,6 +24,15 @@ This release implements **Quantum Chess Rules 1.0** and writes and reads **Quant
 npm install @quantum-native/quantum-chess-sdk
 ```
 
+The package is ESM only, and the programs below use top-level `await`. In a fresh `npm init -y` project, set that up first:
+
+```bash
+npm pkg set type=module
+npm install -D tsx
+```
+
+Save a program as `play.ts` and run it with `npx tsx play.ts`.
+
 The SDK needs Node.js 22 or later. The package and its engine are on the public npm registry. If install fails with a **404 / "not found" from `npm.pkg.github.com`**, your `.npmrc` routes the `@quantum-native` scope to GitHub Packages. Remove that line so the scope resolves to public npm:
 
 ```
@@ -35,9 +44,11 @@ The package has three entries:
 
 | Entry | What it holds |
 |---|---|
-| `@quantum-native/quantum-chess-sdk` | players, the explorer, matches, the environment, encodings, records, statistics. Safe for browser bundles. |
+| `@quantum-native/quantum-chess-sdk` | players, the explorer, matches, the environment, encodings, records, statistics. Written for browser bundles, see below. |
 | `@quantum-native/quantum-chess-sdk/node` | Node only: the reference bot, matches across worker threads, the bridge, the test-vector check. |
 | `@quantum-native/quantum-chess-sdk/reference/*` | the rules' reference games and the specification's test vectors, as JSON. |
+
+The main entry hasn't been tested in a browser. Its engine loader, `dist/wasm/qc-game.js`, imports `node:module` and finds `qc-game.wasm` through `import.meta.url`, so a default esbuild browser bundle fails. A bundle needs the `node:` built-ins marked external and `qc-game.wasm` copied next to the loader.
 
 For Python, see [Python and the bridge](#python-and-the-bridge).
 
@@ -170,8 +181,8 @@ for (const move of moves) {
 - **`evaluate()`** returns `{ score, materialBalance, ending }`. `score` is material weighted by probability, from White's side. At an ending it is 10000 times White's chance of winning less Black's.
 - **`ending`** is `null` while the game goes on. Once a move has ended it, `ending` gives the reason and `odds: { white_win, black_win, draw }`, and `apply` refuses every move. For a fifty-move or repetition ending the odds cover every result its measurement can give.
 - **`view`** is the position at this node, and **`depth`** counts the moves applied and not undone.
-- **`fork(count = 2)`** returns that many independent explorers at this node, for a parallel search. Call `dispose()` on each one you fork. The match disposes the explorer it hands you.
-- **`sample(count)`** measures every square in superposition on `count` copies, following the joint distribution, and returns the boards, each with `weight` 1/count. The explorer doesn't change.
+- **`fork(count = 2)`** (outside the semver promise) returns that many independent explorers at this node, for a parallel search. Call `dispose()` on each one you fork. The match disposes the explorer it hands you.
+- **`sample(count)`** (outside the semver promise) measures every square in superposition on `count` copies, following the joint distribution, and returns the boards, each with `weight` 1/count. The explorer doesn't change.
 
 ### Measurements in a search
 
@@ -306,19 +317,16 @@ Node loads that module in the worker without your TypeScript loader, so give it 
 
 This section takes a bot to a rating against the reference bot that another researcher can reproduce. The rating paper's sections "The reference bot" and "Reporting a result" set the method:
 
-1. **Openings.** Play from the 50 openings of the reference bot's strength run, `research/reference-bot/openings.json` in this repository. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
+1. **Openings.** Play from the 50 openings of the reference bot's strength run, `reference/reference-bot-openings.json` in the package, `{ "openings": [{ "id", "moves": [...] }, ...] }`. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
 2. **Seats.** Play each opening twice, once from each side. The two games are a **seat-swapped pair**, the unit `eloFromMatches` rates.
 3. **Seeds and limit.** Give the reference bot a new search seed in each game. Stop each game 300 plies after its opening. `eloFromMatches` counts a game the limit stopped as a draw.
 4. **Report** the SDK's versions (`SDK_SPEC`), the reference bot's build, depth and seeds, the openings, the ply limit and how a stopped game counts, and the paired Elo with its interval. Publish the games' records, so anyone can replay them.
 
-The program below does this at depth 1 from 10 openings, 20 games. [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`. From an npm install, fetch the openings first:
-
-```bash
-curl -O https://raw.githubusercontent.com/quantum-native/quantum-chess-sdk/v1.0.0/research/reference-bot/openings.json
-```
+The program below does this at depth 1 from 10 openings, 20 games. [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`. The program reads the openings from the installed package.
 
 ```typescript
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { SDK_SPEC, createGameRunner, eloFromMatches, type PlayedMatch } from "@quantum-native/quantum-chess-sdk";
 import { REFERENCE_BOT_BUILD, createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
 import myBot from "./my-bot.js";
@@ -327,7 +335,9 @@ const DEPTH = 1;
 const OPENINGS = 10;   // the strength run used all 50
 const PLY_LIMIT = 300;
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-const { openings } = JSON.parse(readFileSync("openings.json", "utf8")) as { openings: { moves: string[] }[] };
+const { openings } = JSON.parse(
+  readFileSync(createRequire(import.meta.url).resolve("@quantum-native/quantum-chess-sdk/reference/reference-bot-openings.json"), "utf8"),
+) as { openings: { moves: string[] }[] };
 
 const runner = await createGameRunner();
 const matches: PlayedMatch[] = [];
@@ -482,8 +492,8 @@ Matches, the reference bot as a player, and the statistics are in the npm packag
 Measurement luck doesn't bias a comparison of players, since the engine draws every outcome with its probability whoever moved. It does widen the intervals. These functions turn results into Elo differences with intervals. A game scores 1 for a win, 0.5 for a draw and 0 for a loss, and the confidence level is 0.95 unless you give another.
 
 - **`eloFromMatches(matches, player, { confidence? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses) and `paired`, the Elo over the seat-swapped pairs. Two matches are a pair when they start from the same position against the same opponent with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
-- **`eloFromGames({ wins, draws, losses })`** rates independent games, and **`eloFromPairs(counts)`** rates seat-swapped pairs from their five counts, of the pairs that scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs.
-- **`sprt(counts, { elo0, elo1, alpha?, beta? })`** is Wald's sequential test on game or pair counts. Its `decision` is `"H0"`, `"H1"` or `"continue"`, so a comparison can stop once the games decide it.
+- **`eloFromGames({ wins, draws, losses }, { confidence? })`** rates independent games, and **`eloFromPairs(counts, { confidence? })`** rates seat-swapped pairs from their five counts, of the pairs that scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs. The options type for all three is `EloOptions`, as in `eloFromGames(counts, { confidence: 0.99 })`.
+
 Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.
 
 ## Records, randomness and conformance
@@ -596,9 +606,9 @@ app.run(port=8080)
 
 ## Reference
 
-Appendix A of the specification and of the rating paper list every name the two entries export, with their signatures, and only those names are covered by the semver promise. This section gives the fields a bot reads most.
+Appendix A of the specification and of the rating paper list every name the two entries export, with their signatures, and only those names are covered by the semver promise. The explorer's `fork()` and `sample()` and `QCPlayer`'s `quantumEnabled`, `author`, `description`, `initialize`, `onOpponentMove`, `onGameOver` and `dispose` are outside it and may change in a minor release. This section gives the fields a bot reads most.
 
-**`QCPlayer`**: `name`, `control` (`"ai"` for a bot), `chooseMove(view, explorer, clock)`, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`.
+**`QCPlayer`**: `name`, `control` (`"ai"` for a bot), `chooseMove(view, explorer, clock)`, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true, and `false` narrows the player's own view to standard moves only), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`.
 
 **`view.legalMoves`** entries:
 

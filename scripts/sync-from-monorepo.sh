@@ -92,6 +92,9 @@ VEC="$(cd "$MONO/.." && pwd)/docs/papers/qc-sdk/reference"
 cp "$VEC/"qc-sdk-*-test-vectors.json "$SDK/reference/"
 cp "$VEC/README.md" "$SDK/reference/qc-sdk-test-vectors.md"
 
+# --- the reference bot's openings, shipped so a rating can read them from the installed package ---
+cp "$PKGS/qc-sdk/research/reference-bot/openings.json" "$SDK/reference/reference-bot-openings.json"
+
 # --- the reference bot's engine build ---
 rm -rf "$SDK/ai"; mkdir -p "$SDK/ai"
 cp "$PKGS/qc-sdk/ai/"aqaqaq-*.js "$PKGS/qc-sdk/ai/"aqaqaq-*.wasm "$SDK/ai/"
@@ -120,11 +123,10 @@ botHave="$(shasum -a 256 "$SDK/ai/aqaqaq-$build.wasm" | cut -d' ' -f1)"
 # folder holds much more; only what the specification points to comes here.
 RS="$PKGS/qc-sdk/research"
 RD="$SDK/research"
-rm -rf "$RD/state-size" "$RD/sprt-simulation" "$RD/reference-bot"; rm -f "$RD/"*.ts
-mkdir -p "$RD/state-size" "$RD/sprt-simulation" "$RD/reference-bot/runs/$build"
-cp "$RS/state-size.ts" "$RS/sprt-simulation.ts" "$RD/"
+rm -rf "$RD/state-size" "$RD/reference-bot"; rm -f "$RD/"*.ts
+mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build"
+cp "$RS/state-size.ts" "$RD/"
 cp "$RS/state-size/results.json" "$RD/state-size/"
-cp "$RS/sprt-simulation/results.json" "$RD/sprt-simulation/"
 cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
 for f in games.json games.pgn guard.json strength.json; do
   cp "$RS/reference-bot/runs/$build/$f" "$RD/reference-bot/runs/$build/"

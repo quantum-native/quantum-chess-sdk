@@ -1,6 +1,5 @@
 // Match statistics: Elo with confidence intervals from game results or from
-// seat-swapped pairs, and a sequential probability ratio test. Written from
-// the published methods:
+// seat-swapped pairs. Written from the published methods:
 //
 //   Elo and the logistic score curve: A. Elo, The Rating of Chessplayers,
 //     Past and Present (1978).
@@ -8,12 +7,6 @@
 //     Coull, "Approximate is better than 'exact' for interval estimation of
 //     binomial proportions", Am. Stat. 52 (1998) 119-126, applied to the
 //     multinomial mean score.
-//   Sequential probability ratio test: A. Wald, "Sequential tests of
-//     statistical hypotheses", Ann. Math. Stat. 16 (1945) 117-186, in the
-//     generalized form over the outcomes' multinomial distribution that
-//     Fishtest runs, each hypothesis's distribution the empirical-likelihood
-//     maximum under its mean (A. B. Owen, "Empirical Likelihood", Chapman &
-//     Hall/CRC, 2001).
 //
 // Luck from measurements doesn't bias these estimates: each draw is fair for
 // whoever makes it, so it averages out over games. It widens the intervals.
@@ -81,6 +74,11 @@ export interface EloEstimate {
   confidence: number;
 }
 
+/** The confidence level of an estimate's interval, 0.95 unless given. */
+export interface EloOptions {
+  confidence?: number;
+}
+
 /**
  * The estimate, with an adjusted Wald interval (Agresti and Coull, 1998):
  * z^2/2 units at the lowest score and z^2/2 at the highest are added before
@@ -132,10 +130,10 @@ export interface GameCounts {
  * games were played in seat-swapped pairs: pairs are not independent games,
  * and treating them as such gets the interval wrong.
  */
-export function eloFromGames(counts: GameCounts, confidence = 0.95): EloEstimate {
-  const n = counts.wins + counts.draws + counts.losses;
+export function eloFromGames(counts: GameCounts, options: EloOptions = {}): EloEstimate {
+  const n = checkCounts("eloFromGames", [counts.losses, counts.draws, counts.wins]);
   if (n === 0) throw new Error("eloFromGames: no games");
-  return estimate(n, [0, 0.5, 1], [counts.losses, counts.draws, counts.wins], confidence);
+  return estimate(n, [0, 0.5, 1], [counts.losses, counts.draws, counts.wins], options.confidence ?? 0.95);
 }
 
 /**
@@ -162,108 +160,20 @@ export function pairCounts(pairScores: readonly number[]): PairCounts {
  * variance is the variance of the pair's mean score, which seat swapping and
  * shared openings make smaller than two independent games' would be.
  */
-export function eloFromPairs(counts: PairCounts, confidence = 0.95): EloEstimate {
-  const n = counts.reduce((a, b) => a + b, 0);
+export function eloFromPairs(counts: PairCounts, options: EloOptions = {}): EloEstimate {
+  if (!Array.isArray(counts) || counts.length !== 5) throw new Error("eloFromPairs: a pair count is five numbers");
+  const n = checkCounts("eloFromPairs", counts);
   if (n === 0) throw new Error("eloFromPairs: no pairs");
   // Each pair scored as its mean per game: 0, 1/4, 1/2, 3/4 or 1.
-  return estimate(2 * n, [0, 0.25, 0.5, 0.75, 1], counts, confidence);
+  return estimate(2 * n, [0, 0.25, 0.5, 0.75, 1], counts, options.confidence ?? 0.95);
 }
 
-// ---------------------------------------------------------------------------
-// Sequential probability ratio test
-// ---------------------------------------------------------------------------
-
-export interface SprtOptions {
-  /** Elo under the null hypothesis H0. */
-  elo0: number;
-  /** Elo under the alternative H1 (greater than elo0). */
-  elo1: number;
-  /** Chance of accepting H1 when H0 holds. Default 0.05. */
-  alpha?: number;
-  /** Chance of accepting H0 when H1 holds. Default 0.05. */
-  beta?: number;
-}
-
-export interface SprtResult {
-  /** Log-likelihood ratio of H1 against H0. */
-  llr: number;
-  /** Wald's bounds: accept H0 at or below `lower`, H1 at or above `upper`. */
-  lower: number;
-  upper: number;
-  decision: "H0" | "H1" | "continue";
-}
-
-/** Count added to every outcome before the fit, so an outcome not yet seen keeps a little weight. */
-const SPRT_PRIOR_COUNT = 1e-3;
-
-/**
- * Wald's test of elo0 against elo1, as a generalized SPRT on the outcomes'
- * multinomial distribution (the test Fishtest runs), each hypothesis's
- * distribution the empirical-likelihood maximum under its mean (Owen 2001). Each unit's outcome is one of
- * a few scores x_k: a game's 0, 1/2 or 1 for GameCounts, a seat-swapped
- * pair's mean 0, 1/4, 1/2, 3/4 or 1 for PairCounts. With observed shares
- * p_k over N units, each hypothesis takes the distribution closest to p (by
- * likelihood) whose mean score is that hypothesis's, s0 = E(elo0) or
- * s1 = E(elo1), which is p_k / (1 + lambda (x_k - s)) for the one lambda that
- * gives mean s. Then LLR = N sum_k p_k log(q1_k / q0_k).
- *
- * Every count gets SPRT_PRIOR_COUNT added first, so a run of identical
- * results (all wins) still has a finite ratio and can decide. Alpha and beta
- * are Wald's approximate error rates for a test that looks after every
- * unit, and the GSPRT reaches them asymptotically. In simulation with
- * alpha = beta = 0.05, looking after every game, with elo1 from 40 to 200
- * and draw rates from 0 to 80 percent, the error rates measured 3.1 to 5.9
- * percent (research/sprt-simulation.ts). A normal approximation with the
- * running variance plugged in, the usual shortcut, measured up to 14 percent
- * on the same runs.
- */
-export function sprt(counts: GameCounts | PairCounts, options: SprtOptions): SprtResult {
-  const alpha = options.alpha ?? 0.05;
-  const beta = options.beta ?? 0.05;
-  if (!(options.elo1 > options.elo0)) throw new Error("sprt: elo1 must be greater than elo0");
-  if (!(alpha > 0 && alpha < 1 && beta > 0 && beta < 1)) throw new Error("sprt: alpha and beta must be in (0, 1)");
-  // An Elo so far out that its expected score is 0 or 1 as a double has no
-  // outcome distribution with that mean. Refused here, before the counts are
-  // looked at, so the answer doesn't depend on whether any game was played.
-  for (const elo of [options.elo0, options.elo1]) {
-    const s = scoreFromElo(elo);
-    if (!(s > 0 && s < 1)) throw new Error(`sprt: an Elo of ${elo} has the expected score ${s}, and no outcome distribution has that mean`);
+/** The counts' sum, after checking each is a whole number, 0 or more. */
+function checkCounts(fn: string, counts: readonly number[]): number {
+  for (const c of counts) {
+    if (!(Number.isSafeInteger(c) && c >= 0)) throw new Error(`${fn}: a count of ${c} isn't a whole number, 0 or more`);
   }
-  const lower = Math.log(beta / (1 - alpha));
-  const upper = Math.log((1 - beta) / alpha);
-  const [xs, cs] = Array.isArray(counts)
-    ? [[0, 0.25, 0.5, 0.75, 1], [...(counts as PairCounts)]]
-    : [[0, 0.5, 1], [(counts as GameCounts).losses, (counts as GameCounts).draws, (counts as GameCounts).wins]];
-  const n = cs.reduce((a, b) => a + b, 0);
-  if (n === 0) return { llr: 0, lower, upper, decision: "continue" };
-  const reg = cs.map((c) => c + SPRT_PRIOR_COUNT);
-  const total = reg.reduce((a, b) => a + b, 0);
-  const p = reg.map((c) => c / total);
-  const llr = n * (logLikelihoodAtMean(xs, p, scoreFromElo(options.elo1)) - logLikelihoodAtMean(xs, p, scoreFromElo(options.elo0)));
-  return { llr, lower, upper, decision: llr >= upper ? "H1" : llr <= lower ? "H0" : "continue" };
-}
-
-/**
- * sum_k p_k log q_k for the q nearest p (in likelihood) with mean `s`:
- * q_k = p_k / (1 + lambda (x_k - s)), lambda the root of
- * sum_k p_k (x_k - s) / (1 + lambda (x_k - s)) = 0 inside the interval that
- * keeps every q_k positive. Found by bisection; the sum falls as lambda rises.
- */
-function logLikelihoodAtMean(xs: readonly number[], p: readonly number[], s: number): number {
-  const d = xs.map((x) => x - s);
-  const f = (lambda: number) => p.reduce((a, pk, k) => a + (pk * d[k]) / (1 + lambda * d[k]), 0);
-  const dMax = Math.max(...d);
-  const dMin = Math.min(...d);
-  if (!(dMax > 0 && dMin < 0)) throw new Error(`sprt: no outcome distribution has mean score ${s}`);
-  let lo = -1 / dMax + 1e-12;
-  let hi = -1 / dMin - 1e-12;
-  for (let i = 0; i < 200; i++) {
-    const mid = (lo + hi) / 2;
-    if (f(mid) > 0) lo = mid;
-    else hi = mid;
-  }
-  const lambda = (lo + hi) / 2;
-  return p.reduce((a, pk, k) => a + pk * Math.log(pk / (1 + lambda * d[k])), 0);
+  return counts.reduce((a, b) => a + b, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +183,19 @@ function logLikelihoodAtMean(xs: readonly number[], p: readonly number[], s: num
 /** A match as eloFromMatches reads it: PlayedMatch has these fields. */
 export type RatedMatch = Pick<PlayedMatch, "pgn" | "result" | "reason" | "moveHistory" | "moveMeta">;
 
+/**
+ * A match as the rating paper defines it, in any language: its record, its
+ * result (null when the ply limit stopped it), the reason it ended, and how
+ * many of the record's first moves were its opening, given rather than
+ * played. The test vectors give matches this way.
+ */
+export interface RecordedMatch {
+  pgn: string;
+  result: "white_win" | "black_win" | "draw" | null;
+  reason: string;
+  openingPlies: number;
+}
+
 export interface MatchElo {
   /** The player's wins, draws and losses. */
   counts: GameCounts;
@@ -280,9 +203,6 @@ export interface MatchElo {
   paired: EloEstimate | null;
 }
 
-export interface MatchEloOptions {
-  confidence?: number;
-}
 
 /**
  * A player's Elo over the matches it played, against whoever it met. The
@@ -294,7 +214,18 @@ export interface MatchEloOptions {
  * opponent, the player White in one and Black in the other, and no other
  * match of the player's starts there against that opponent.
  */
-export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: MatchEloOptions = {}): MatchElo {
+export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: EloOptions = {}): MatchElo {
+  // A match's opening is the moves its history has before the ones it played,
+  // which moveMeta covers one by one.
+  return eloFromRecordedMatches(
+    matches.map((m) => ({ pgn: m.pgn, result: m.result, reason: m.reason, openingPlies: m.moveHistory.length - m.moveMeta.length })),
+    player,
+    options,
+  );
+}
+
+/** eloFromMatches over matches given as the rating paper defines them. */
+export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player: string, options: EloOptions = {}): MatchElo {
   const confidence = options.confidence ?? 0.95;
   // The refusals come before any estimate, so they hold whichever estimates it returns.
   if (!(confidence > 0 && confidence < 1)) throw new Error("eloFromMatches: confidence must be in (0, 1)");
@@ -315,7 +246,10 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
     if (score === 1) counts.wins++;
     else if (score === 0) counts.losses++;
     else counts.draws++;
-    const opening = m.moveHistory.length - m.moveMeta.length;
+    const opening = m.openingPlies;
+    if (!(Number.isInteger(opening) && opening >= 0 && opening <= position.history.length)) {
+      throw new Error(`eloFromMatches: an opening of ${opening} plies doesn't fit a record of ${position.history.length}`);
+    }
     const key = JSON.stringify([asWhite ? black : white, position.startingFen, position.setupMoves ?? [], position.history.slice(0, opening)]);
     const games = byStart.get(key) ?? [];
     games.push({ white: asWhite, score });
@@ -327,6 +261,6 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
     .map((g) => g[0]!.score + g[1]!.score);
   return {
     counts,
-    paired: pairScores.length > 0 ? eloFromPairs(pairCounts(pairScores), confidence) : null,
+    paired: pairScores.length > 0 ? eloFromPairs(pairCounts(pairScores), { confidence }) : null,
   };
 }

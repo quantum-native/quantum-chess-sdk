@@ -108,6 +108,10 @@ string `"inf"` or `"-inf"`. An entry with `refuses` expects the call to throw.
 `expect` may hold fewer fields than the function returns. The check compares
 the fields it holds.
 
+`eloFromMatches` takes its matches as the rating paper defines a match, each an
+object with `pgn`, `result`, `reason` and `openingPlies`, rather than as the npm
+package's `PlayedMatch`. An `expect` of `"paired": null` means no matches made a pair.
+
 ## Values taken from the bridge
 
 These expected values were copied from the replies of the SDK's own bridge

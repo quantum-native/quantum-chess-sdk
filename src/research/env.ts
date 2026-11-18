@@ -41,6 +41,7 @@ import type { QCChance, QCEngineView, QCForcedOutcome, QCGameResult, QCMoveChoic
 import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./encoding";
 import { legalMoveSet } from "../legal-moves";
 import { startFenReads } from "../start-fen";
+import { checkMaxPly } from "../max-ply";
 
 /** A finished game's result, in the words QCGameResult uses. */
 export type QCEnvResult = NonNullable<QCGameResult["result"]>;
@@ -58,7 +59,8 @@ export interface QCEnvOptions {
   start?: string | QChessPosition;
   /**
    * Plies played after which a game is cut off (truncated, result "*"). Not
-   * a rule: the rules have no ply limit. Default none.
+   * a rule: the rules have no ply limit. A whole number of 1 or more; any
+   * other value throws a RangeError. Default none.
    */
   maxPly?: number;
 }
@@ -130,6 +132,18 @@ function toPosition(start: string | QChessPosition | undefined): QChessPosition 
   return parsed;
 }
 
+// The simulator copies its state into each undo frame and keeps retired
+// properties while any frame is open, and every simulation in a process
+// shares one 256 MB heap. An environment that kept a frame for every move
+// ran out of memory in long games with many splits (one random game in
+// twenty). So it holds at most UNDO_FRAMES: before a step that would pass
+// them it closes them all, which costs nothing. Undo past that point
+// rebuilds the game by replaying its record, re-stepping the last
+// UNDO_FRAMES_AFTER_REBUILD moves with frames; the gap between the two
+// keeps a shallow search at the game's tip from rebuilding again and again.
+const UNDO_FRAMES = 16;
+const UNDO_FRAMES_AFTER_REBUILD = 8;
+
 export class QCEnv {
   private readonly ruleset: string;
   private readonly rules: RulesConfig;
@@ -143,6 +157,8 @@ export class QCEnv {
   private ending: Ending | null = null;
   /** Endings by measurement that undo must take back, by move count. */
   private endings: (Ending | null)[] = [];
+  /** The move of each step above the undo floor, so a rebuild can play it again exactly. */
+  private choices: QCMoveChoice[] = [];
   private disposed = false;
 
   /** An environment on the engine shipped with the SDK. */
@@ -169,6 +185,7 @@ export class QCEnv {
     const rules = rulesForRuleset(this.ruleset);
     if (!rules) throw new Error(`QCEnv: "${this.ruleset}" is not a ruleset`);
     this.rules = rules;
+    checkMaxPly(options.maxPly, "QCEnv");
     this.maxPly = options.maxPly ?? Number.POSITIVE_INFINITY;
     this.quantumFactory = options.quantumFactory;
     this.start = toPosition(options.start);
@@ -303,6 +320,7 @@ export class QCEnv {
       }
       this.engine.setForceMeasurement(options.outcome, { refuseImpossible: true });
     }
+    if (this.engine.undoDepth >= UNDO_FRAMES) this.engine.commitUndoStack();
     let executed;
     try {
       executed = this.engine.executeMove(choice);
@@ -339,6 +357,7 @@ export class QCEnv {
     }
     this.ending = resolved;
     this.endings.push(this.ending);
+    this.choices.push(choice);
 
     const result = this.ending?.result ?? null;
     const reward = result === null || result === "draw" ? 0 : result === `${mover}_win` ? 1 : -1;
@@ -363,13 +382,23 @@ export class QCEnv {
    */
   undo(): boolean {
     this.assertLive();
-    if (this.engine.getMoveHistory().length <= this.undoFloor) return false;
+    const played = this.engine.getMoveHistory().length;
+    if (played <= this.undoFloor) return false;
+    if (this.engine.undoDepth === 0) {
+      // The move's frame was closed: rebuild without it.
+      this.rebuild(played - 1);
+      this.endings.pop();
+      this.choices.pop();
+      this.ending = this.endings.at(-1) ?? null;
+      return true;
+    }
     const last = this.endings.pop() ?? null;
     // The ending's measurement ran after the move, so its frame comes off
     // first. Rolling back the move's own frame would discard it too; this
     // closes the frame it pushed, so none is left unmatched.
     if (last?.measured) this.quantum.rollbackFrame(last.measured.frame);
     if (!this.engine.undoMove()) throw new Error("QCEnv.undo: the engine has no move to take back");
+    this.choices.pop();
     this.ending = this.endings.at(-1) ?? null;
     return true;
   }
@@ -381,7 +410,7 @@ export class QCEnv {
    */
   clone(): QCEnv {
     this.assertLive();
-    const copy = new QCEnv({ ruleset: this.ruleset, maxPly: this.maxPly, quantumFactory: this.quantumFactory, start: this.start });
+    const copy = new QCEnv({ ruleset: this.ruleset, ...(Number.isFinite(this.maxPly) ? { maxPly: this.maxPly } : {}), quantumFactory: this.quantumFactory, start: this.start });
     let built: Built;
     try {
       built = copy.build(this.position());
@@ -407,8 +436,20 @@ export class QCEnv {
     };
   }
 
-  /** The game as a PGN 1.0 record. A game not over is recorded with result "*". */
+  /**
+   * The game as a PGN 1.0 record. A game not over is recorded with result "*".
+   * A player name or a header value (the Event tag included) that holds a line
+   * break throws a RangeError, since the record keeps one tag to a line.
+   * Quotes and backslashes in them are escaped.
+   */
   record(players: { white?: string; black?: string } = {}, options: MatchRecordOptions = {}): string {
+    for (const [what, value] of [
+      ["white", players.white],
+      ["black", players.black],
+      ...Object.entries(options.headers ?? {}),
+    ] as [string, unknown][]) {
+      if (typeof value === "string" && /[\r\n]/.test(value)) throw new RangeError(`QCEnv.record: ${what} must not hold a line break`);
+    }
     return gameRecordPgn(
       {
         white: players.white ?? "White",
@@ -506,7 +547,46 @@ export class QCEnv {
   private adopt(built: Built): void {
     this.undoFloor = built.undoFloor;
     this.endings = [];
+    this.choices = [];
     this.ending = built.ending;
+  }
+
+  /**
+   * Put the game back at its first `length` moves on a fresh simulation: the
+   * record's moves with their outcomes replayed, then the last few stepped
+   * again with frames, so undo can take them back. The moves keep the pass
+   * probabilities their steps read. The game up to `length` didn't end, so
+   * no ending is measured. On a failure the environment is as it was.
+   */
+  private rebuild(length: number): void {
+    const records = this.engine.getMoveHistory().slice(0, length);
+    const framed = Math.min(UNDO_FRAMES_AFTER_REBUILD, length - this.undoFloor);
+    const { endingMeasurement: _ended, history, ...start } = this.position();
+    const built = this.build({ ...start, history: history.slice(0, length - framed) });
+    try {
+      for (let i = length - framed; i < length; i++) {
+        const record = records[i]!;
+        const outcome = record.wasMeasurement ? (record.measurementPassed ? "m1" : "m0") : undefined;
+        if (outcome) built.engine.setForceMeasurement(outcome, { refuseImpossible: true });
+        let replayed;
+        try {
+          replayed = built.engine.executeMove(this.choices[i - this.undoFloor]!);
+        } finally {
+          if (outcome) built.engine.setForceMeasurement("random");
+        }
+        if (!replayed.success) throw new Error(`QCEnv.undo: replaying ${record.moveString} to rebuild the game failed: ${replayed.error ?? "refused"}`);
+      }
+      const rebuilt = built.engine.getMoveHistory();
+      records.forEach((r, i) => {
+        if (r.measurementPassProbability !== undefined) rebuilt[i]!.measurementPassProbability = r.measurementPassProbability;
+      });
+    } catch (e) {
+      built.quantum.dispose();
+      throw e;
+    }
+    this.quantum.dispose();
+    this.quantum = built.quantum;
+    this.engine = built.engine;
   }
 }
 
@@ -522,6 +602,7 @@ interface Built {
  * runs. The check uses one simulation and the environment another.
  */
 export function readRecord(pgn: string, options: Pick<QCEnvOptions, "maxPly"> & { quantumFactory: () => QuantumChessAdapter }): QCRecord {
+  checkMaxPly(options.maxPly, "QCEnv.fromRecord");
   const checking = options.quantumFactory();
   let problem: string | null;
   try {

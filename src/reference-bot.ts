@@ -21,34 +21,16 @@ import { NodeXBoardAdapter } from "./adapters/node-xboard-adapter";
 import type { QCClock, QCEngineView, QCExplorer, QCGameResult, QCMoveChoice, QCPlayer } from "./types";
 
 /**
- * The pinned engine build: its id, the SHA-256 of its binary and glue, and the search settings every level shares.
- *
- * 6482cf39 is built from commit a0fb2895 on branch sdk/reference-bot-1.0
- * against QuantumForge 8e5b8466 with emcc 5.0.3; two builds at different
- * paths give the same bytes. It is the 1.22.0 app engine aeb020ef's source
- * (b3693605) with four fixes, each also on main:
- * - the game library's move size limit fix (main 7b8cd709 and 8e2de86a):
- *   aeb020ef threw part way through a split slide the limit allowed
- *   (strength run of 2026-11-09, game 523);
- * - the QF board samples a position the same way whatever the search tried
- *   on it before (main 1255b9bf): on game 503 a search that took six minutes
- *   on a fresh board had not finished depth 3 in thirty on the board that
- *   had played the game;
- * - a fixed-depth search no longer stops its quantum sacrifice probes on a
- *   clock (main 7fb09f99), so the move does not depend on the machine's
- *   speed or load;
- * - a move the board refuses for its state size reads in the search as lost
- *   for the side that tried it, not won (main 41950c4b, from engine/qf-app
- *   4718a364): 02472c4c
- *   chose such a move and answered no move (strength run of 2026-11-10,
- *   game 432, ply 241).
+ * The pinned engine build the reference bot plays with: its id, the SHA-256
+ * of its binary and of its glue code, and the search settings every depth
+ * shares.
  */
 export const REFERENCE_BOT_BUILD = Object.freeze({
   engine: "aqaqaq",
   build: "6482cf39",
   wasmSha256: "84c689357781a9e04cdc09c690f3a4253cdf2cf7fa8834bd116ee6e785cc534d",
   jsSha256: "0d91e9b0c71f8ab45e63fa870958b16f8ced6239b306b102701adc2a0b1ee014",
-  /** Quantum correction plies and full move generation plies, as the app's bots play. */
+  /** Plies searched with quantum correction and plies searched with full move generation. */
   qcePly: 3,
   movegenPly: 1,
   /** Engine strength setting: full strength, the depth is the only handicap. */

@@ -18,8 +18,6 @@ export {
   parsePositionString,
   pgnPosition,
   type EndingMeasurement,
-  type GameEnding,
-  type MeasuredEndingRule,
   type ObjectiveType,
   type PgnGame,
   type PgnHeaders,
@@ -28,10 +26,8 @@ export {
   type PlayerControl,
   type QChessBoardState,
   type QChessGameData,
-  type QChessMove,
   type QChessPosition,
   type RulesConfig,
-  type TimeControlConfig,
 } from "./core";
 
 // SDK types
@@ -50,16 +46,12 @@ export type {
   QCClock,
   QCGameResult,
   QCGameDiagnostics,
-  QCMatchConfig,
   QCMatchEvent,
   QCMatchMoveEvent,
   QCMatchMeasurementEvent,
   QCMatchGameOverEvent,
   QCMatchErrorEvent,
   QCMatchClockEvent,
-  QCMoveExecutionResult,
-  QCServerAuthority,
-  QCServerVerdict,
   QCForcedOutcome,
   QCExplorer,
   QCExplorerResult,
@@ -115,15 +107,12 @@ export {
   eloFromGames,
   eloFromMatches,
   eloFromPairs,
-  sprt,
   type EloEstimate,
   type GameCounts,
+  type EloOptions,
   type MatchElo,
-  type MatchEloOptions,
   type PairCounts,
   type RatedMatch,
-  type SprtOptions,
-  type SprtResult,
 } from "./research/stats";
 
 // An explorer on a position, and the

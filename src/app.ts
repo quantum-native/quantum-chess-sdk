@@ -22,6 +22,7 @@ export { ReplayRefusedError } from "./engine";
 export { budgetMs } from "./time-budget";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
 export { matchRecordPgn } from "./record";
+export type { QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
 
 // Legal moves and the converters between a move and its option
 export { buildLegalMoveSet } from "./legal-moves";

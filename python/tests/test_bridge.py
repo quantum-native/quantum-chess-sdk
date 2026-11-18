@@ -1,23 +1,32 @@
 """The Python package against the SDK's bridge.
 
-Runs against an installed SDK, or, when QC_SDK_BRIDGE is unset, against the
-monorepo's TypeScript source through tsx:
+Point the tests at a bridge with QC_SDK_BRIDGE (the command line, for example
+``node /path/to/dist/bridge-main.js``) or QC_SDK_DIR (a folder whose
+node_modules holds the SDK), then run from the package folder:
 
-    python3 -m unittest discover -s packages/qc-sdk/python/tests
+    PYTHONPATH=src python3 -m unittest discover -s tests
+
+With neither set, the tests look for the SDK's TypeScript source above this
+folder and run it through tsx; a source checkout has that, an sdist does not.
 """
 
 from __future__ import annotations
 
+import gc
 import os
 import random
 import sys
+import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
 from quantum_chess_sdk import Bridge, BridgeError  # noqa: E402
+from quantum_chess_sdk.bridge import _find_command  # noqa: E402
 
 SDK = HERE.parent.parent  # packages/qc-sdk in the monorepo, the root of the SDK repo
 if "QC_SDK_BRIDGE" not in os.environ and "QC_SDK_DIR" not in os.environ:
@@ -44,6 +53,123 @@ class BridgeStartTest(unittest.TestCase):
         with self.assertRaises(BridgeError) as raised:
             Bridge(command=[sys.executable, "-c", f"import sys; sys.stdin.readline(); print('{reply}', flush=True); sys.stdin.read()"])
         self.assertIn("protocol 99", str(raised.exception))
+
+
+# A stand-in bridge: answers hello, and replies to every other request with its op.
+# The op "slow" waits half a second first; "cut" sends half a line, waits, then the rest.
+FAKE = r"""
+import json, sys, time
+for line in sys.stdin:
+    req = json.loads(line)
+    if req["op"] == "hello":
+        result = {"protocol": 1, "spec": {}, "observation": {"planes": 21, "size": 1344}, "action": {"count": 5}}
+    else:
+        result = {"op": req["op"]}
+    if req["op"] == "slow":
+        time.sleep(0.5)
+    text = json.dumps({"id": req["id"], "ok": True, "result": result}) + "\n"
+    if req["op"] == "cut":
+        sys.stdout.write(text[:9]); sys.stdout.flush(); time.sleep(0.3); text = text[9:]
+    sys.stdout.write(text); sys.stdout.flush()
+"""
+
+
+class InterruptTest(unittest.TestCase):
+    """A call cut short by KeyboardInterrupt must not make later calls read its reply."""
+
+    def setUp(self) -> None:
+        self.sdk = Bridge(command=[sys.executable, "-c", FAKE])
+        self.addCleanup(self.sdk.close)
+
+    def interrupt_during(self, op: str) -> None:
+        timer = threading.Timer(0.1, __import__("_thread").interrupt_main)
+        timer.start()
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.sdk.call(op)
+        finally:
+            timer.cancel()
+
+    def test_the_reply_of_an_interrupted_call_is_skipped(self) -> None:
+        self.interrupt_during("slow")
+        self.assertEqual(self.sdk.call("a"), {"op": "a"})
+        self.assertEqual(self.sdk.call("b"), {"op": "b"})
+
+    def test_a_reply_cut_in_two_by_the_interrupt(self) -> None:
+        self.interrupt_during("cut")
+        self.assertEqual(self.sdk.call("a"), {"op": "a"})
+        self.assertEqual(self.sdk.call("b"), {"op": "b"})
+
+    def test_an_interrupt_while_sending_breaks_the_bridge(self) -> None:
+        stdin = self.sdk._proc.stdin
+        with mock.patch.object(stdin, "write", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.sdk.call("a")
+        with self.assertRaises(BridgeError) as raised:
+            self.sdk.call("b")
+        self.assertIn("broken", str(raised.exception))
+
+
+class FindCommandTest(unittest.TestCase):
+    """How a bridge command is found."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name).resolve()
+        env = mock.patch.dict(os.environ, {}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("QC_SDK_BRIDGE", "QC_SDK_DIR"):
+            os.environ.pop(name, None)
+        os.environ["XDG_CACHE_HOME"] = str(self.dir / "cache")
+
+    def test_a_string_command_is_split(self) -> None:
+        self.assertEqual(_find_command("node /a/b c.js", None), ["node", "/a/b", "c.js"])
+        self.assertEqual(_find_command(["node", "/a b/c.js"], None), ["node", "/a b/c.js"])
+        argv = [sys.executable, "-c", "import sys; sys.stdin.readline(); print('x', flush=True)"]
+        with self.assertRaises(BridgeError) as raised:  # starts, and answers hello with a non-JSON line
+            Bridge(command=" ".join(__import__("shlex").quote(a) for a in argv))
+        self.assertIn("isn't JSON", str(raised.exception))
+
+    def test_environment_command_is_split_by_platform(self) -> None:
+        os.environ["QC_SDK_BRIDGE"] = r"node C:\x\bridge.js"
+        with mock.patch("os.name", "nt"):
+            self.assertEqual(_find_command(None, None), ["node", r"C:\x\bridge.js"])
+        os.environ["QC_SDK_BRIDGE"] = "node '/a b/bridge.js'"
+        self.assertEqual(_find_command(None, None), ["node", "/a b/bridge.js"])
+
+    def test_package_script_then_shim_in_node_modules(self) -> None:
+        shim = self.dir / "node_modules" / ".bin" / "quantum-chess-sdk-bridge"
+        shim.parent.mkdir(parents=True)
+        shim.write_text("")
+        self.assertEqual(_find_command(None, str(self.dir)), [str(shim)])
+        script = self.dir / "node_modules" / "@quantum-native" / "quantum-chess-sdk" / "dist" / "bridge-main.js"
+        script.parent.mkdir(parents=True)
+        script.write_text("")
+        self.assertEqual(_find_command(None, str(self.dir)), ["node", str(script)])
+
+    def test_a_folder_without_the_sdk_is_named(self) -> None:
+        os.environ["QC_SDK_DIR"] = str(self.dir / "empty")
+        with self.assertRaises(BridgeError) as raised:
+            _find_command(None, None)
+        self.assertIn(str(self.dir / "empty"), str(raised.exception))
+
+    def test_the_command_on_path(self) -> None:
+        bindir = self.dir / "bin"
+        bindir.mkdir()
+        exe = bindir / "quantum-chess-sdk-bridge"
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+        cwd = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, cwd)
+        with mock.patch.dict(os.environ, {"PATH": str(bindir)}):
+            self.assertEqual(_find_command(None, None), [str(exe)])
+        with mock.patch.dict(os.environ, {"PATH": ""}):
+            with self.assertRaises(BridgeError) as raised:
+                _find_command(None, None)
+        self.assertIn("npm install @quantum-native/quantum-chess-sdk@^1", str(raised.exception))
 
 
 class BridgeTest(unittest.TestCase):
@@ -161,6 +287,59 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.code(lambda: self.sdk.call("env.state")), "bad_request")
         self.assertIsNotNone(self.sdk.check_record("garbage"))
 
+    def test_env_with_and_garbage_collection(self) -> None:
+        with self.sdk.env() as env:
+            handle = env._id
+            self.assertEqual(env.state().plies_played, 0)
+            with env.clone() as copy:
+                self.assertNotEqual(copy._id, handle)
+            self.assertEqual(self.code(lambda: copy.state()), "unknown_env")
+        self.assertEqual(self.code(lambda: env.state()), "unknown_env")
+        # An Env (a clone too) dropped without close() is closed by the next call.
+        lost = self.sdk.env()
+        lost_clone = lost.clone()
+        ids = (lost._id, lost_clone._id)
+        del lost, lost_clone
+        gc.collect()
+        for i in ids:
+            self.assertEqual(self.code(lambda: self.sdk.call("env.state", env=i)), "unknown_env")
+
+    def test_actions_with_index(self) -> None:
+        class Index:
+            def __init__(self, n: int) -> None:
+                self.n = n
+
+            def __index__(self) -> int:
+                return self.n
+
+        env = self.sdk.env(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1")
+        action = env.legal_actions()[0]
+        self.assertEqual(env.chance(Index(action)), env.chance(action))
+        by_index = env.step(Index(action))
+        env.undo()
+        self.assertEqual(env.step(action), by_index)
+        self.assertEqual(env.decode(Index(3314)), env.decode(3314))
+        with self.assertRaises(TypeError):
+            env.step(1.5)  # type: ignore[arg-type]
+        env.close()
+
+    def test_decode_and_labels(self) -> None:
+        env = self.sdk.env()
+        self.assertEqual(env.decode(3314), {"type": "standard", "from": 51, "to": 50})
+        self.assertEqual(self.code(lambda: env.decode(self.sdk.hello["action"]["count"])), "bad_move")
+        self.assertEqual("".join(env.observation_labels), "PNBRQKpnbrqk")
+        from quantum_chess_sdk.env import OBSERVATION_LABELS
+
+        self.assertEqual(tuple(env.observation_labels), OBSERVATION_LABELS)
+        env.close()
+
+    def test_step_numbers_are_floats(self) -> None:
+        env = self.sdk.env(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1")
+        r = env.step("a1-a2")
+        self.assertIs(type(r.measurement_pass_probability), float)
+        self.assertIs(type(r.reward), float)
+        env.close()
+
     def code(self, call) -> str:  # type: ignore[no-untyped-def]
         with self.assertRaises(BridgeError) as raised:
             call()
@@ -183,6 +362,10 @@ class PackagingTest(unittest.TestCase):
         self.assertEqual(int(quantum_chess_sdk.__version__.split(".")[0]), SDK_MAJOR)
         self.assertEqual(INSTALL_SPEC, f"@quantum-native/quantum-chess-sdk@^{SDK_MAJOR}.0.0")
         self.assertTrue((HERE.parent / "LICENSE").read_text().startswith("MIT License"))
+
+    def test_typing_marker_is_shipped(self) -> None:
+        self.assertTrue((HERE.parent / "src" / "quantum_chess_sdk" / "py.typed").is_file())
+        self.assertIn("py.typed", (HERE.parent / "pyproject.toml").read_text())
 
 
 if __name__ == "__main__":

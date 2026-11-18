@@ -312,7 +312,7 @@ export class QCMatchRunner {
         const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, "illegal_move", onEvent, {
           faultPlayer: faultColor,
-          failureClass: "quantum_divergence",
+          failureClass: "execution_failure",
           attemptedMove: JSON.stringify(choice),
         });
       }

@@ -3,12 +3,16 @@
   "version": "1.0.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
+  "author": "Quantum Realm Games LLC",
   "description": "Quantum Chess SDK for AI research: the Rules 1.0 engine, match runner, explorer, research environment, PGN 1.0 records, a conformance check, a pinned reference bot and a bridge for other languages",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/quantum-native/quantum-chess-sdk.git"
   },
   "homepage": "https://chess.quantumnative.io",
+  "bugs": {
+    "url": "https://github.com/quantum-native/quantum-chess-sdk/issues"
+  },
   "keywords": [
     "quantum-chess",
     "chess",
@@ -20,14 +24,15 @@
   ],
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./node": {
-      "import": "./dist/node.js",
-      "types": "./dist/node.d.ts"
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
     },
-    "./reference/*": "./reference/*"
+    "./reference/*": "./reference/*",
+    "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,6 +44,7 @@
     "ai",
     "reference",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE.md",
     "THIRD-PARTY-NOTICES.md"
   ],

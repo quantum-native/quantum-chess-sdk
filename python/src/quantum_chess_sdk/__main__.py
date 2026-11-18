@@ -10,11 +10,12 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import List
 
 from .bridge import INSTALL_SPEC, PACKAGE, Bridge, default_install_dir
 
 
-def main(argv: list) -> int:
+def main(argv: List[str]) -> int:
     if not argv or argv[0] not in ("install", "spec"):
         print(__doc__.strip())
         return 2

@@ -13,7 +13,9 @@ Where the bridge is looked for, first match wins:
 2. ``sdk_dir=``, or ``QC_SDK_DIR``: a folder that holds
    ``node_modules/@quantum-native/quantum-chess-sdk``.
 3. The current folder and its parents, then the install folder
-   ``python -m quantum_chess_sdk install`` uses.
+   ``python -m quantum_chess_sdk install`` uses. In each, the package's
+   bridge script, else its ``node_modules/.bin/quantum-chess-sdk-bridge``.
+4. ``quantum-chess-sdk-bridge`` on ``PATH`` (a global npm install).
 """
 
 from __future__ import annotations
@@ -21,10 +23,15 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import threading
+from collections import deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional, Sequence, Union
+
+if TYPE_CHECKING:
+    from .env import Env, Record
 
 PROTOCOL = 1
 PACKAGE = "@quantum-native/quantum-chess-sdk"
@@ -33,6 +40,7 @@ PACKAGE = "@quantum-native/quantum-chess-sdk"
 SDK_MAJOR = 1
 INSTALL_SPEC = f"{PACKAGE}@^{SDK_MAJOR}.0.0"
 BRIDGE_SCRIPT = Path("dist") / "bridge-main.js"
+BRIDGE_COMMAND = "quantum-chess-sdk-bridge"
 
 
 def default_install_dir() -> Path:
@@ -57,12 +65,17 @@ class BridgeError(RuntimeError):
         self.code = code
 
 
-def _find_command(command: Optional[Sequence[str]], sdk_dir: Optional[str]) -> List[str]:
+def _split(command: str) -> List[str]:
+    # POSIX splitting reads a backslash as an escape, which eats Windows paths.
+    return shlex.split(command, posix=(os.name != "nt"))
+
+
+def _find_command(command: Optional[Union[str, Sequence[str]]], sdk_dir: Optional[str]) -> List[str]:
     if command:
-        return list(command)
+        return _split(command) if isinstance(command, str) else list(command)
     env_command = os.environ.get("QC_SDK_BRIDGE")
     if env_command:
-        return shlex.split(env_command)
+        return _split(env_command)
     dirs: List[Path] = []
     chosen = sdk_dir or os.environ.get("QC_SDK_DIR")
     if chosen:
@@ -70,12 +83,25 @@ def _find_command(command: Optional[Sequence[str]], sdk_dir: Optional[str]) -> L
     else:
         here = Path.cwd().resolve()
         dirs.extend([here, *here.parents, default_install_dir()])
+    shim_name = BRIDGE_COMMAND + (".cmd" if os.name == "nt" else "")
     for d in dirs:
         script = d / "node_modules" / PACKAGE / BRIDGE_SCRIPT
         if script.is_file():
             return ["node", str(script)]
+        shim = d / "node_modules" / ".bin" / shim_name
+        if shim.is_file():
+            return [str(shim)]
+    install = f"npm install {PACKAGE}@^{SDK_MAJOR}"
+    if chosen:
+        raise BridgeError(
+            f"no {PACKAGE} in {Path(chosen)} (QC_SDK_DIR or sdk_dir): "
+            f"expected {Path(chosen) / 'node_modules' / PACKAGE}; run `{install}` there"
+        )
+    on_path = shutil.which(BRIDGE_COMMAND)
+    if on_path:
+        return [on_path]
     raise BridgeError(
-        f"could not find {PACKAGE}: run `npm install {PACKAGE}` in your project, "
+        f"could not find {PACKAGE}: run `{install}` in your project, "
         "or `python -m quantum_chess_sdk install`, or set QC_SDK_DIR or QC_SDK_BRIDGE"
     )
 
@@ -86,9 +112,12 @@ class Bridge:
     Requests are answered in order; one Bridge may be shared by threads, but
     each request waits for the one before it. For parallel self-play, give
     each worker process its own Bridge.
+
+    ``command`` is the command line to run: a list, or a string that is split
+    as a shell would.
     """
 
-    def __init__(self, command: Optional[Sequence[str]] = None, sdk_dir: Optional[str] = None):
+    def __init__(self, command: Optional[Union[str, Sequence[str]]] = None, sdk_dir: Optional[str] = None):
         argv = _find_command(command, sdk_dir)
         try:
             self._proc = subprocess.Popen(
@@ -104,6 +133,13 @@ class Bridge:
             raise BridgeError(f"could not start {argv[0]}: is Node installed?") from e
         self._lock = threading.Lock()
         self._next_id = 1
+        # The id of a request whose reply was not read (the call was
+        # interrupted): the reply is still in the pipe, and the next call skips it.
+        self._unread: Optional[int] = None
+        # Set when a request may have been sent in part: the bridge's input is no longer a clean sequence of lines.
+        self._broken: Optional[str] = None
+        # Handles of Envs that were garbage-collected; closed by the next call.
+        self._abandoned: Deque[int] = deque()
         # A failed start leaves no Bridge for the caller to close, so the
         # process is ended here whatever went wrong.
         try:
@@ -127,24 +163,61 @@ class Bridge:
     def call(self, op: str, **args: Any) -> Any:
         """Send one request and return its result; raise BridgeError if the SDK refused it."""
         with self._lock:
-            if self._proc.poll() is not None:
-                raise BridgeError(f"the bridge has exited (code {self._proc.returncode})")
-            rid = self._next_id
-            self._next_id += 1
-            assert self._proc.stdin is not None and self._proc.stdout is not None
-            self._proc.stdin.write(json.dumps({"id": rid, "op": op, "args": args}) + "\n")
-            self._proc.stdin.flush()
-            line = self._proc.stdout.readline()
-        if not line:
-            raise BridgeError(f"the bridge closed its output (exit code {self._proc.poll()})")
+            while self._abandoned:
+                try:
+                    self._request("env.close", {"env": self._abandoned.popleft()})
+                except BridgeError:
+                    pass  # already closed, or the bridge is gone: the request below says so
+            return self._request(op, args)
+
+    def _release(self, env_id: int) -> None:
+        """Queue a handle for closing. A garbage collector can run anywhere, even inside a call, so it only queues."""
+        self._abandoned.append(env_id)
+
+    def _request(self, op: str, args: Dict[str, Any]) -> Any:
+        if self._broken is not None:
+            raise BridgeError(f"this Bridge is broken ({self._broken}): close it and start a new one")
+        if self._proc.poll() is not None:
+            raise BridgeError(f"the bridge has exited (code {self._proc.returncode})")
+        rid = self._next_id
+        self._next_id += 1
+        assert self._proc.stdin is not None and self._proc.stdout is not None
+        message = json.dumps({"id": rid, "op": op, "args": args}) + "\n"
         try:
-            reply = json.loads(line)
-        except ValueError as e:
-            raise BridgeError(f"the bridge sent a line that isn't JSON: {line.strip()[:200]!r}") from e
-        if not isinstance(reply, dict):
-            raise BridgeError(f"the bridge sent a reply that isn't an object: {line.strip()[:200]!r}")
-        if reply.get("id") != rid:
-            raise BridgeError(f"reply {reply.get('id')} answers no request in flight (expected {rid})")
+            self._proc.stdin.write(message)
+            self._proc.stdin.flush()
+        except OSError as e:
+            self._broken = "a request could not be sent"
+            raise BridgeError(f"could not send to the bridge (exit code {self._proc.poll()})") from e
+        except BaseException:
+            # Interrupted while writing: the line may have gone out in part.
+            self._broken = "a request was interrupted while it was being sent"
+            raise
+        # A reply left over from an interrupted call is skipped, and so is the
+        # tail of a line the interrupt cut short.
+        skipping = self._unread is not None
+        self._unread = rid
+        while True:
+            line = self._proc.stdout.readline()  # an interrupt here leaves self._unread set
+            if not line:
+                raise BridgeError(f"the bridge closed its output (exit code {self._proc.poll()})")
+            try:
+                reply = json.loads(line)
+            except ValueError as e:
+                if skipping:
+                    continue
+                raise BridgeError(f"the bridge sent a line that isn't JSON: {line.strip()[:200]!r}") from e
+            if not isinstance(reply, dict):
+                if skipping:
+                    continue
+                raise BridgeError(f"the bridge sent a reply that isn't an object: {line.strip()[:200]!r}")
+            reply_id = reply.get("id")
+            if skipping and isinstance(reply_id, int) and reply_id < rid:
+                continue
+            if reply_id != rid:
+                raise BridgeError(f"reply {reply_id} answers no request in flight (expected {rid})")
+            self._unread = None
+            break
         if not reply.get("ok"):
             error = reply.get("error") or {}
             raise BridgeError(error.get("message", "unknown error"), error.get("code"))

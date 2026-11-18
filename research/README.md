@@ -5,10 +5,9 @@ The scripts and the data behind the measured numbers in the SDK specification an
 | Paper and part | Script | What it writes |
 |---|---|---|
 | Specification: the move size limit in play | `state-size.ts` | `state-size/results.json` |
-| Rating paper: error rates of the sequential test | `sprt-simulation.ts` | `sprt-simulation/results.json` |
 | Rating paper: strength of the reference bot | `reference-bot/measure.ts` | `reference-bot/runs/<build>/` |
 
-Run a script with `npx tsx`, as in `npx tsx research/sprt-simulation.ts`. Each script's opening comment gives its options and how long it takes.
+Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script's opening comment gives its options and how long it takes.
 
 ## The strength run
 
