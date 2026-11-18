@@ -296,6 +296,8 @@ export interface MatchEloOptions {
  */
 export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: MatchEloOptions = {}): MatchElo {
   const confidence = options.confidence ?? 0.95;
+  // The refusals come before any estimate, so they hold whichever estimates it returns.
+  if (!(confidence > 0 && confidence < 1)) throw new Error("eloFromMatches: confidence must be in (0, 1)");
   const counts: GameCounts = { wins: 0, draws: 0, losses: 0 };
   const byStart = new Map<string, { white: boolean; score: number }[]>();
   for (const m of matches) {
@@ -319,6 +321,7 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
     games.push({ white: asWhite, score });
     byStart.set(key, games);
   }
+  if (counts.wins + counts.draws + counts.losses === 0) throw new Error(`eloFromMatches: ${player} plays none of the matches`);
   const pairScores = [...byStart.values()]
     .filter((g) => g.length === 2 && g[0]!.white !== g[1]!.white)
     .map((g) => g[0]!.score + g[1]!.score);
