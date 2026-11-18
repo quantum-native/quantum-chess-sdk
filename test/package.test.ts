@@ -20,8 +20,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  QCEngine, QuantumChessQuantumAdapterWasm, RandomPlayer, DEFAULT_RULES, SDK_SPEC, createGameRunner,
-  checkGameRecord, checkReferenceGames, loadQCGameModule, parsePgn, pgnPosition,
+  QCEnv, RandomPlayer, SDK_SPEC, createGameRunner, checkReferenceGames, parsePgn,
   type ReferenceGamesFile,
 } from "../dist/index.js";
 import { checkTestVectors, type TestVectorsFile } from "../dist/node.js";
@@ -60,9 +59,6 @@ function assert(cond: boolean, msg: string) {
 }
 
 async function main() {
-  const mod = await loadQCGameModule();
-  const newQuantum = () => new QuantumChessQuantumAdapterWasm(mod);
-
   console.log("SDK_SPEC names the shipped engine");
   const wasmSha = createHash("sha256").update(readFileSync(new URL("../dist/wasm/qc-game.wasm", import.meta.url))).digest("hex");
   assert(SDK_SPEC.engineSha256 === wasmSha, `SDK_SPEC.engineSha256 ${SDK_SPEC.engineSha256.slice(0, 8)} is the dist engine ${wasmSha.slice(0, 8)}`);
@@ -90,7 +86,7 @@ async function main() {
   // changed the engine's hash and none of the file's positions.
   assert(/^[0-9a-f]{64}$/.test(file.engineSha256), "the reference games name the engine build they were exported on");
   if (file.engineSha256 !== wasmSha) console.log(`  exported on ${file.engineSha256.slice(0, 8)}, replayed on ${wasmSha.slice(0, 8)}`);
-  const misses = checkReferenceGames(file, newQuantum);
+  const misses = await checkReferenceGames(file);
   for (const m of misses) console.log(`  ${m.game} @${m.position} ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
   assert(misses.length === 0, "every reference game replays exactly");
 
@@ -102,14 +98,14 @@ async function main() {
   const vectorsName = `qc-sdk-${sdkVersion}-test-vectors.json`;
   assert(readdirSync(refDir).includes(vectorsName), `test vectors for SDK ${sdkVersion} ship`);
   const vectors: TestVectorsFile = JSON.parse(readFileSync(new URL(vectorsName, refDir), "utf8"));
-  const cases = [vectors.actions, vectors.notActions, vectors.notEncodable, vectors.positions, vectors.bridge, vectors.statistics]
-    .reduce((n, section) => n + (section?.length ?? 0), 0);
+  const sections = [vectors.actions, vectors.notActions, vectors.notEncodable, vectors.positions, vectors.bridge, vectors.statistics];
+  const cases = sections.reduce((n, section) => n + (section?.length ?? 0), 0);
   console.log(`SDK ${vectors.sdkVersion} test vectors (${cases})`);
-  const mismatches = checkTestVectors(vectors, newQuantum);
+  const mismatches = await checkTestVectors(vectors);
   for (const m of mismatches.slice(0, 20)) {
     console.log(`  ${m.section}[${m.index}] ${m.field}: expected ${JSON.stringify(m.expected)}, got ${JSON.stringify(m.actual)}`);
   }
-  assert(cases > 300, "the test vector file has its cases");
+  assert(sections.every((section) => (section?.length ?? 0) > 0), "every section of the test vector file has cases");
   assert(mismatches.length === 0, `every test vector passes (${mismatches.length} don't)`);
 
   console.log("Every shipped engine file has its open-source notices");
@@ -147,14 +143,15 @@ async function main() {
     });
     const game = parsePgn(result.pgn);
     assert(game !== null && game.headers.QCRules === SDK_SPEC.rulesVersion, "record reads back with its QCRules tag");
-    let checked = true;
-    try { checkGameRecord(game!, newQuantum()); } catch { checked = false; }
-    assert(checked, "record passes checkGameRecord");
-    const replay = newQuantum();
-    const engine = new QCEngine(replay, DEFAULT_RULES);
-    engine.initializeFromPosition({ ...pgnPosition(game!)!, rulesVersion: SDK_SPEC.rulesVersion });
-    const b = engine.getGameData().board;
-    replay.dispose();
+    // Stepping the record's moves with their outcomes, the last with the
+    // ending, replays the game; fromRecord refuses a record that isn't valid.
+    const read = await QCEnv.fromRecord(result.pgn);
+    read.moves.forEach((m, i) => read.env.step(m.choice, {
+      ...(m.outcome ? { outcome: m.outcome } : {}),
+      ...(i === read.moves.length - 1 && read.ending ? { ending: read.ending } : {}),
+    }));
+    const b = read.env.view.gameData.board;
+    read.env.dispose();
     const same = b.pieces.join("") === seen.board!.pieces.join("")
       && b.probabilities.every((p, i) => Math.abs(p - seen.board!.probabilities[i]) < 1e-9);
     assert(same, `record ${k + 1} replays to the final board`);

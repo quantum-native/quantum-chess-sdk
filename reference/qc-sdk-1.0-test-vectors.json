@@ -9626,7 +9626,7 @@
   },
   {
    "name": "a game that ends by king capture",
-   "note": "The PGN paper's example game. The capture of the king is certain and still measures. Black moved and won, so the reward is 1. After the end the lists are empty and every step and chance is refused as game_over, also one that is illegal. Its record has the players' names, White and Black when none is given, passes record.check and reads back as the game played. Undo takes the ending back. The second record names its event.",
+   "note": "The PGN paper's example game. The capture of the king is certain and still measures. Black moved and won, so the reward is 1. After the end the lists are empty and every step and chance is refused as game_over, also one that is illegal. Its record has the players' names, White and Black when none is given, reads back as the game played. Undo takes the ending back. The second record names its event.",
    "lines": [
     {
      "send": {
@@ -12607,13 +12607,13 @@
    ]
   },
   {
-   "name": "record.check",
+   "name": "record.read of records that pass and fail the check",
    "note": "The PGN paper's example record replays. The same record with the wrong result, without the .m1 its capture needs, with an illegal move, or without its QCRuleset tag doesn't, and neither does text that isn't a record. Each of those is a successful reply with ok false. An unfinished game with the result * replays. So does a game the fifty-move rule ended with a knight on a3 and c3, whose QCEnding tag holds the ending's two outcomes, when the outcomes can happen together and the result is the draw the rules give.",
    "lines": [
     {
      "send": {
       "id": 1,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m1 0-1\n"
       }
@@ -12621,186 +12621,183 @@
      "expect": {
       "id": 1,
       "ok": true,
-      "result": {
-       "ok": true,
-       "error": null
-      }
+      "result": "<any>"
      }
     },
     {
      "send": {
       "id": 2,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m1 1-0\n"
       }
      },
      "expect": {
       "id": 2,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 3,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1 0-1\n"
       }
      },
      "expect": {
       "id": 3,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 4,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m0 0-1\n"
       }
      },
      "expect": {
       "id": 4,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 5,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f5 d8-h4 3. g2-g4 h4-e1.m1 0-1\n"
       }
      },
      "expect": {
       "id": 5,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 6,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3.m1 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m1 0-1\n"
       }
      },
      "expect": {
       "id": 6,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 7,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m1 0-1\n"
       }
      },
      "expect": {
       "id": 7,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 8,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m1 0-1\n"
       }
      },
      "expect": {
       "id": 8,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 9,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"0-1\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[QCRelease \"1.22.0\"]\n\n1. b1^a3c3 e7-e5 2. f2-f3 d8-h4 3. g2-g4 h4-e1.m1 4. a2-a3 0-1\n"
       }
      },
      "expect": {
       "id": 9,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 10,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "this is not a record"
       }
      },
      "expect": {
       "id": 10,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 11,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": ""
       }
      },
      "expect": {
       "id": 11,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 12,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"*\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 d7-d5 2. e4xd5.m1 qd8xd5.m1 *\n"
       }
@@ -12808,50 +12805,47 @@
      "expect": {
       "id": 12,
       "ok": true,
-      "result": {
-       "ok": true,
-       "error": null
-      }
+      "result": "<any>"
      }
     },
     {
      "send": {
       "id": 13,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"*\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 d7-d5 2. e4xd5 qd8xd5.m1 *\n"
       }
      },
      "expect": {
       "id": 13,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 14,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"*\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 d7-d5 2. e4xd5.m0 qd8xd5.m1 *\n"
       }
      },
      "expect": {
       "id": 14,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 15,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1/2-1/2\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1N2K3 w - - 98 80\"]\n[QCEnding \"a3:1 c3:0\"]\n\n80. b1^a3c3 e8-e7 1/2-1/2\n"
       }
@@ -12859,16 +12853,13 @@
      "expect": {
       "id": 15,
       "ok": true,
-      "result": {
-       "ok": true,
-       "error": null
-      }
+      "result": "<any>"
      }
     },
     {
      "send": {
       "id": 16,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1/2-1/2\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1N2K3 w - - 98 80\"]\n[QCEnding \"a3:0 c3:1\"]\n\n80. b1^a3c3 e8-e7 1/2-1/2\n"
       }
@@ -12876,67 +12867,64 @@
      "expect": {
       "id": 16,
       "ok": true,
-      "result": {
-       "ok": true,
-       "error": null
-      }
+      "result": "<any>"
      }
     },
     {
      "send": {
       "id": 17,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1/2-1/2\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1N2K3 w - - 98 80\"]\n[QCEnding \"a3:1 c3:1\"]\n\n80. b1^a3c3 e8-e7 1/2-1/2\n"
       }
      },
      "expect": {
       "id": 17,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 18,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1/2-1/2\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1N2K3 w - - 98 80\"]\n[QCEnding \"a3:0 c3:0\"]\n\n80. b1^a3c3 e8-e7 1/2-1/2\n"
       }
      },
      "expect": {
       "id": 18,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 19,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "[Event \"Casual game\"]\n[Site \"quantumchess.net\"]\n[Date \"2026.11.06\"]\n[Round \"-\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1N2K3 w - - 98 80\"]\n[QCEnding \"a3:1 c3:0\"]\n\n80. b1^a3c3 e8-e7 1-0\n"
       }
      },
      "expect": {
       "id": 19,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
     {
      "send": {
       "id": 20,
-      "op": "record.check",
+      "op": "record.read",
       "args": {}
      },
      "expect": {
@@ -12951,7 +12939,7 @@
     {
      "send": {
       "id": 21,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": 5
       }
@@ -12968,7 +12956,7 @@
     {
      "send": {
       "id": 22,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": null
       }
@@ -18005,7 +17993,7 @@
     {
      "send": {
       "id": 4,
-      "op": "record.check",
+      "op": "record.read",
       "args": {
        "pgn": "this is not a record",
        "env": 99
@@ -18013,10 +18001,10 @@
      },
      "expect": {
       "id": 4,
-      "ok": true,
-      "result": {
-       "ok": false,
-       "error": "<any>"
+      "ok": false,
+      "error": {
+       "code": "bad_start",
+       "message": "<any>"
       }
      }
     },
@@ -20214,205 +20202,6 @@
  ],
  "statistics": [
   {
-   "fn": "scoreFromElo",
-   "args": [
-    0
-   ],
-   "expect": 0.5
-  },
-  {
-   "fn": "scoreFromElo",
-   "args": [
-    400
-   ],
-   "expect": 0.9090909090909091
-  },
-  {
-   "fn": "scoreFromElo",
-   "args": [
-    -400
-   ],
-   "expect": 0.09090909090909091
-  },
-  {
-   "fn": "scoreFromElo",
-   "args": [
-    100
-   ],
-   "expect": 0.6400649998028851
-  },
-  {
-   "note": "The specification says a rating of 73 predicts about 60%.",
-   "fn": "scoreFromElo",
-   "args": [
-    73
-   ],
-   "expect": 0.6035363185261781
-  },
-  {
-   "fn": "scoreFromElo",
-   "args": [
-    -35.5
-   ],
-   "expect": 0.449088445370519
-  },
-  {
-   "fn": "eloFromScore",
-   "args": [
-    0.5
-   ],
-   "expect": 0.0
-  },
-  {
-   "fn": "eloFromScore",
-   "args": [
-    0.75
-   ],
-   "expect": 190.848501887865
-  },
-  {
-   "fn": "eloFromScore",
-   "args": [
-    0.25
-   ],
-   "expect": -190.84850188786498
-  },
-  {
-   "fn": "eloFromScore",
-   "args": [
-    0.565
-   ],
-   "expect": 45.42367634592046
-  },
-  {
-   "fn": "eloFromScore",
-   "args": [
-    0.01
-   ],
-   "expect": -798.2540778390199
-  },
-  {
-   "name": "minus infinity at score 0",
-   "fn": "eloFromScore",
-   "args": [
-    0
-   ],
-   "expect": "-inf"
-  },
-  {
-   "name": "plus infinity at score 1",
-   "fn": "eloFromScore",
-   "args": [
-    1
-   ],
-   "expect": "inf"
-  },
-  {
-   "name": "minus infinity below 0",
-   "fn": "eloFromScore",
-   "args": [
-    -0.25
-   ],
-   "expect": "-inf"
-  },
-  {
-   "name": "plus infinity above 1",
-   "fn": "eloFromScore",
-   "args": [
-    1.25
-   ],
-   "expect": "inf"
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.95
-   ],
-   "expect": 1.959963984540054
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.99
-   ],
-   "expect": 2.5758293035489004
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.9
-   ],
-   "expect": 1.6448536269514724
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.5
-   ],
-   "expect": 0.6744897501960816
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.999
-   ],
-   "expect": 3.2905267314918945
-  },
-  {
-   "note": "One standard deviation.",
-   "fn": "normalQuantile",
-   "args": [
-    0.6826894921370859
-   ],
-   "expect": 1.0
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.01
-   ],
-   "expect": 0.012533469508069207
-  },
-  {
-   "fn": "normalQuantile",
-   "args": [
-    0.999999
-   ],
-   "expect": 4.8916384756929325
-  },
-  {
-   "name": "a confidence level of 0",
-   "fn": "normalQuantile",
-   "args": [
-    0
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a confidence level of 1",
-   "fn": "normalQuantile",
-   "args": [
-    1
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a confidence level of -0.5",
-   "fn": "normalQuantile",
-   "args": [
-    -0.5
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a confidence level of 1.5",
-   "fn": "normalQuantile",
-   "args": [
-    1.5
-   ],
-   "refuses": true
-  },
-  {
    "name": "depth 2 against depth 1 in the specification's table",
    "fn": "eloFromGames",
    "args": [
@@ -20794,102 +20583,6 @@
      0,
      0,
      0
-    ]
-   ],
-   "refuses": true
-  },
-  {
-   "fn": "pairCounts",
-   "args": [
-    [
-     0,
-     0.5,
-     1,
-     1.5,
-     2,
-     1,
-     1
-    ]
-   ],
-   "expect": [
-    1,
-    1,
-    3,
-    1,
-    1
-   ]
-  },
-  {
-   "fn": "pairCounts",
-   "args": [
-    [
-     2,
-     2,
-     1.5,
-     0
-    ]
-   ],
-   "expect": [
-    1,
-    0,
-    0,
-    1,
-    2
-   ]
-  },
-  {
-   "name": "no pairs",
-   "fn": "pairCounts",
-   "args": [
-    []
-   ],
-   "expect": [
-    0,
-    0,
-    0,
-    0,
-    0
-   ]
-  },
-  {
-   "name": "a pair total of 0.25",
-   "fn": "pairCounts",
-   "args": [
-    [
-     1,
-     0.25
-    ]
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a pair total of 3",
-   "fn": "pairCounts",
-   "args": [
-    [
-     3
-    ]
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a pair total of -0.5",
-   "fn": "pairCounts",
-   "args": [
-    [
-     -0.5
-    ]
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a pair total of 2.5",
-   "fn": "pairCounts",
-   "args": [
-    [
-     1,
-     2,
-     2.5
     ]
    ],
    "refuses": true
@@ -21459,944 +21152,6 @@
      "elo1": 10,
      "alpha": -0.1
     }
-   ],
-   "refuses": true
-  },
-  {
-   "name": "an empty history",
-   "fn": "measurementLuck",
-   "args": [
-    []
-   ],
-   "expect": {
-    "luck": 0.0,
-    "measured": 0,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "no measuring move",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "e2-e4",
-      "ply": 0,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "e7-e5",
-      "ply": 1,
-      "wasMeasurement": false
-     }
-    ]
-   ],
-   "expect": {
-    "luck": 0.0,
-    "measured": 0,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "the specification's session",
-   "note": "White's capture failed at a pass probability of 1/2.",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "b1^a3c3",
-      "ply": 0,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "b7-b5",
-      "ply": 1,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "a3-b5.m0",
-      "ply": 2,
-      "wasMeasurement": true,
-      "measurementPassed": false,
-      "measurementPassProbability": 0.5
-     }
-    ]
-   ],
-   "expect": {
-    "luck": -0.5,
-    "measured": 1,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "the same capture passing",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "b1^a3c3",
-      "ply": 0,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "b7-b5",
-      "ply": 1,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "a3-b5.m1",
-      "ply": 2,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 0.5
-     }
-    ]
-   ],
-   "expect": {
-    "luck": 0.5,
-    "measured": 1,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "certain measurements carry no luck",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "e2-e4",
-      "ply": 0,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "d7-d5",
-      "ply": 1,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "e4-d5.m1",
-      "ply": 2,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 1
-     },
-     {
-      "moveString": "d8-d5.m1",
-      "ply": 3,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 1
-     }
-    ]
-   ],
-   "expect": {
-    "luck": 0.0,
-    "measured": 2,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "both sides",
-   "note": "White: (1-0.25) + (0-0.75) = 0. Black: (1-0.5) + (0-0.125) = 0.375, which counts against White.",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "a3-b5.m1",
-      "ply": 0,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 0.25
-     },
-     {
-      "moveString": "c6-b4.m1",
-      "ply": 1,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 0.5
-     },
-     {
-      "moveString": "b5-c7.m0",
-      "ply": 2,
-      "wasMeasurement": true,
-      "measurementPassed": false,
-      "measurementPassProbability": 0.75
-     },
-     {
-      "moveString": "b4-c2.m0",
-      "ply": 3,
-      "wasMeasurement": true,
-      "measurementPassed": false,
-      "measurementPassProbability": 0.125
-     }
-    ]
-   ],
-   "expect": {
-    "luck": -0.375,
-    "measured": 4,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "records without a pass probability",
-   "note": "Two measuring moves have no pass probability and are left out: White's luck is (1-0.25) - (1-0.5).",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "a3-b5.m1",
-      "ply": 4,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 0.25
-     },
-     {
-      "moveString": "c6-b4.m0",
-      "ply": 7,
-      "wasMeasurement": true,
-      "measurementPassed": false
-     },
-     {
-      "moveString": "b5-c7.m1",
-      "ply": 8,
-      "wasMeasurement": true,
-      "measurementPassed": true
-     },
-     {
-      "moveString": "h2-h3",
-      "ply": 9,
-      "wasMeasurement": false
-     },
-     {
-      "moveString": "b4-c2.m1",
-      "ply": 11,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 0.5
-     }
-    ]
-   ],
-   "expect": {
-    "luck": 0.25,
-    "measured": 2,
-    "unknown": 2
-   }
-  },
-  {
-   "name": "a measurement that ended the game",
-   "fn": "measurementLuck",
-   "args": [
-    [
-     {
-      "moveString": "d8-d3.m1",
-      "ply": 1,
-      "wasMeasurement": true,
-      "measurementPassed": true,
-      "measurementPassProbability": 1
-     },
-     {
-      "moveString": "f3-g4.m0",
-      "ply": 2,
-      "wasMeasurement": true,
-      "measurementPassed": false,
-      "measurementPassProbability": 0.5
-     }
-    ]
-   ],
-   "expect": {
-    "luck": -0.5,
-    "measured": 2,
-    "unknown": 0
-   }
-  },
-  {
-   "name": "eight games",
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0
-     },
-     {
-      "score": 0,
-      "luck": 0.25
-     }
-    ]
-   ],
-   "expect": 0.5957446808510638
-  },
-  {
-   "name": "two games on a line",
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 1
-     },
-     {
-      "score": 0,
-      "luck": -1
-     }
-    ]
-   ],
-   "expect": 0.5
-  },
-  {
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": -0.5
-     },
-     {
-      "score": 0,
-      "luck": 0.25
-     }
-    ]
-   ],
-   "expect": -0.3076923076923077
-  },
-  {
-   "name": "equal scores: weight 0",
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 0.5,
-      "luck": 0.5
-     },
-     {
-      "score": 0.5,
-      "luck": -0.5
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     }
-    ]
-   ],
-   "expect": 0.0
-  },
-  {
-   "name": "a negative weight",
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": -0.5
-     },
-     {
-      "score": 0,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": 0
-     }
-    ]
-   ],
-   "expect": -1.142857142857143
-  },
-  {
-   "name": "one game",
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     }
-    ]
-   ],
-   "refuses": true
-  },
-  {
-   "name": "no games",
-   "fn": "fitLuckWeight",
-   "args": [
-    []
-   ],
-   "refuses": true
-  },
-  {
-   "name": "lucks that are all equal",
-   "fn": "fitLuckWeight",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": 0.5
-     },
-     {
-      "score": 0.5,
-      "luck": 0.5
-     }
-    ]
-   ],
-   "refuses": true
-  },
-  {
-   "name": "ten games at weight 0.5",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.75
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     }
-    ],
-    0.5
-   ],
-   "expect": {
-    "games": 10,
-    "score": 0.575,
-    "scoreError": 0.097182531580755,
-    "elo": 52.51156585572754,
-    "eloLow": -81.71379263146018,
-    "eloHigh": 205.49603241907457,
-    "confidence": 0.95,
-    "weight": 0.5,
-    "plain": {
-     "games": 10,
-     "score": 0.6,
-     "scoreError": 0.13784048752090222,
-     "elo": 70.43650362227247,
-     "eloLow": -121.76605116015355,
-     "eloHigh": 255.17388321095845,
-     "confidence": 0.95
-    }
-   }
-  },
-  {
-   "name": "weight 0",
-   "note": "The adjusted scores are the plain scores. The two intervals still differ: this one is a Wald interval with the n-1 divisor.",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.75
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     }
-    ],
-    0
-   ],
-   "expect": {
-    "games": 10,
-    "score": 0.6,
-    "scoreError": 0.14529663145135577,
-    "elo": 70.43650362227247,
-    "eloLow": -134.77183461687724,
-    "eloHigh": 354.1164350736099,
-    "confidence": 0.95,
-    "weight": 0,
-    "plain": {
-     "games": 10,
-     "score": 0.6,
-     "scoreError": 0.13784048752090222,
-     "elo": 70.43650362227247,
-     "eloLow": -121.76605116015355,
-     "eloHigh": 255.17388321095845,
-     "confidence": 0.95
-    }
-   }
-  },
-  {
-   "name": "the weight fitted on the eight calibration games",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.75
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     }
-    ],
-    0.5957446808510638
-   ],
-   "expect": {
-    "games": 10,
-    "score": 0.5702127659574469,
-    "scoreError": 0.09241926670944602,
-    "elo": 49.11336983286606,
-    "eloLow": -78.38231695051452,
-    "eloHigh": 192.10264686680597,
-    "confidence": 0.95,
-    "weight": 0.5957446808510638,
-    "plain": {
-     "games": 10,
-     "score": 0.6,
-     "scoreError": 0.13784048752090222,
-     "elo": 70.43650362227247,
-     "eloLow": -121.76605116015355,
-     "eloHigh": 255.17388321095845,
-     "confidence": 0.95
-    }
-   }
-  },
-  {
-   "name": "a negative weight",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.75
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     }
-    ],
-    -0.25
-   ],
-   "expect": {
-    "games": 10,
-    "score": 0.6125,
-    "scoreError": 0.17697300484662748,
-    "elo": 79.53375447769643,
-    "eloLow": -176.6468540137999,
-    "eloHigh": 549.2143520998412,
-    "confidence": 0.95,
-    "weight": -0.25,
-    "plain": {
-     "games": 10,
-     "score": 0.6,
-     "scoreError": 0.13784048752090222,
-     "elo": 70.43650362227247,
-     "eloLow": -121.76605116015355,
-     "eloHigh": 255.17388321095845,
-     "confidence": 0.95
-    }
-   }
-  },
-  {
-   "name": "confidence 0.9",
-   "note": "plain is the estimate of eloFromGames for the same 5 wins, 2 draws and 3 losses at the same level, 0.9.",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.75
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     }
-    ],
-    0.5,
-    0.9
-   ],
-   "expect": {
-    "games": 10,
-    "score": 0.575,
-    "scoreError": 0.097182531580755,
-    "elo": 52.51156585572754,
-    "eloLow": -59.53652456438814,
-    "eloHigh": 177.08375364984477,
-    "confidence": 0.9,
-    "weight": 0.5,
-    "plain": {
-     "games": 10,
-     "score": 0.6,
-     "scoreError": 0.13784048752090222,
-     "elo": 70.43650362227247,
-     "eloLow": -92.41697039917278,
-     "eloHigh": 227.41121231403264,
-     "confidence": 0.9
-    }
-   }
-  },
-  {
-   "name": "an adjusted mean of 1",
-   "note": "Both games were won and the lucks cancel, so the adjusted mean is 1 and its Elo infinite.",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": -0.5
-     }
-    ],
-    1
-   ],
-   "expect": {
-    "games": 2,
-    "score": 1.0,
-    "scoreError": 0.5,
-    "elo": "inf",
-    "eloLow": -675.9188970955995,
-    "eloHigh": "inf",
-    "confidence": 0.95,
-    "weight": 1,
-    "plain": {
-     "games": 2,
-     "score": 1.0,
-     "scoreError": 0.0,
-     "elo": "inf",
-     "eloLow": -155.35245208408256,
-     "eloHigh": "inf",
-     "confidence": 0.95
-    }
-   }
-  },
-  {
-   "name": "one game",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     }
-    ],
-    0.5
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a score of 0.25",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0.25,
-      "luck": 0
-     }
-    ],
-    0.5
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a score of 2",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 2,
-      "luck": 0
-     }
-    ],
-    0.5
-   ],
-   "refuses": true
-  },
-  {
-   "name": "adjusted scores that are all equal",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0
-     }
-    ],
-    0.5
-   ],
-   "refuses": true
-  },
-  {
-   "name": "adjusted scores made equal by the weight",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 1
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 0,
-      "luck": -1
-     }
-    ],
-    0.5
-   ],
-   "refuses": true
-  },
-  {
-   "name": "a confidence level of 1",
-   "fn": "luckAdjustedElo",
-   "args": [
-    [
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.75
-     },
-     {
-      "score": 0.5,
-      "luck": 0
-     },
-     {
-      "score": 1,
-      "luck": 0.5
-     },
-     {
-      "score": 0,
-      "luck": -0.25
-     },
-     {
-      "score": 0.5,
-      "luck": 0.25
-     },
-     {
-      "score": 1,
-      "luck": -0.25
-     },
-     {
-      "score": 0,
-      "luck": -0.5
-     },
-     {
-      "score": 1,
-      "luck": 0.75
-     }
-    ],
-    0.5,
-    1
    ],
    "refuses": true
   }

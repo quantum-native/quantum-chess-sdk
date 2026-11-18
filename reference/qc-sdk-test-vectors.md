@@ -91,8 +91,7 @@ A line may instead check an environment's record:
 `env.record` request. The check sends that request, then compares the
 record's tag pairs, in order, with `tags`, a list of `[tag, value]`. A record's
 tag pairs are the lines before its movetext that read `[Tag "value"]`. It then
-sends `record.check` with the record and expects `{"ok": true, "error": null}`,
-and sends `record.read` with it and expects `read` as the result. The value of
+sends `record.read` with the record and expects `read` as the result. The value of
 `Date` is written `"<any>"`, since a record carries the day it was written.
 
 The check compares a reply with `expect` value by value. The string `"<any>"`

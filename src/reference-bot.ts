@@ -8,9 +8,8 @@
 // against its SHA-256 before it runs.
 //
 // Its strength table (the match between each pair of depths, measured by
-// this SDK's own runner and statistics) is REFERENCE_BOT_STRENGTH in reference-bot-strength.ts, which
-// research/reference-bot/table.ts writes from the run; the rating paper gives
-// the method.
+// this SDK's own runner and statistics) is in the rating paper, which
+// research/reference-bot/table.ts writes from the run.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

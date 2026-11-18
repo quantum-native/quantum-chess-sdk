@@ -256,7 +256,6 @@ An experiment counts an aborted match as a failed game. The engine can refuse a 
 ### Opponents
 
 - `RandomPlayer(name)` plays a random legal move.
-- `PureSDKAdapter(name, { maxDepth, maxTimeMs })` is a simple search bot written in TypeScript: alpha-beta over the explorer, averaging measuring moves over their outcomes. It stops at a time limit, so its moves depend on the machine.
 - The **reference bot**, below, is the opponent a published result is compared against.
 
 ### The reference bot
@@ -271,7 +270,7 @@ bot.dispose();   // it runs its engine in a worker thread; the process stays up 
 
 The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20) and a search seed (default 1). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error. Given the same game, it plays the same moves on any machine, so a result against it can be reproduced from the game's record. The seed breaks the engine's ties and has no say in the measurements.
 
-`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. `REFERENCE_BOT_POLICY` states the settings, and the rating paper defines the guard. `REFERENCE_BOT_STRENGTH` holds the measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Only depth 4 against depth 2 has an interval that excludes 0. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
+`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The rating paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Only depth 4 against depth 2 has an interval that excludes 0. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
 
 ### Many matches at once
 
@@ -379,16 +378,31 @@ With the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `my
 
 The counts differ from run to run, because a match draws its measurements at random: another run gave 6 draws, 14 losses and −301 (−432 to −58). The greedy bot loses all 20 games. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number. More openings narrow the interval. Against more than one depth, rate each match on its own, as the rating paper's table of the strength run does.
 
-`eloFromMatches` also gives `plain`, the Elo from the games one by one, and, given a `luckWeight` fitted on other games, `luckAdjusted` (see [Statistics](#statistics)). For hundreds of games, use `playMatchesInParallel` with a player spec that carries the seed, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
+For hundreds of games, use `playMatchesInParallel` with a player spec that carries the seed, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
 
 ### A bot in another language
 
-The reference bot runs in the npm package. To rate a bot written in Python or any other language, serve it over HTTP, as [Other hosts](#other-hosts) shows, and use it as `myBot` in the program above:
+The reference bot runs in the npm package. To rate a bot written in Python or any other language, write a player whose `chooseMove` asks your bot for its move, and use it as `myBot` in the program above. This one posts the position string and the legal moves to a server and plays the move at the index the server answers:
 
 ```typescript
-import { loadCustomAI } from "@quantum-native/quantum-chess-sdk";
-const myBot = await loadCustomAI({ type: "http", url: "http://localhost:8080/move", name: "my-bot" });
+import { gameDataToPositionString, type QCPlayer } from "@quantum-native/quantum-chess-sdk";
+
+const myBot: QCPlayer = {
+  name: "my-bot",
+  control: "ai",
+  async chooseMove(view) {
+    const moves = view.legalMoves.choices;
+    const reply = await fetch("http://localhost:8080/move", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ position: gameDataToPositionString(view.gameData), moves }),
+    });
+    return moves[(await reply.json()).index];
+  },
+};
 ```
+
+A Python server can open the position in the bridge's environment to search it ([Python and the bridge](#python-and-the-bridge)).
 
 ## The environment
 
@@ -462,18 +476,16 @@ A move in Python is an action index or a move string such as `"b1^a3c3"`. `legal
 
 `Env` has the environment's operations under Python names: `step(move, outcome=None, ending=None)`, `chance`, `undo`, `clone`, `reset`, `state`, `observe` (and `observe_numpy`, shaped `(21, 8, 8)`), `pairs` and `record`. `sdk.check_record(pgn)` returns `None` for a valid record, or why it isn't one, and `sdk.read_record(pgn)` reads one into its start, ruleset, moves and ending. A refused request raises `BridgeError`, whose `code` is the bridge's error code: one of the environment's refusal codes, or `bad_request`, `unknown_op`, `unknown_env`, `bad_ruleset`, `bad_move` or `internal`.
 
-Matches, the reference bot as a player, and the statistics are in the npm package only. In Node, `serveBridge()` serves the protocol on the process's standard streams, and a `BridgeSession` answers one line (`session.reply(line)`).
+Matches, the reference bot as a player, and the statistics are in the npm package only. In Node, `serveBridge()` serves the protocol on the process's standard streams, and `await BridgeSession.create()` gives a session that answers one line at a time (`session.reply(line)`).
 
 ## Statistics
 
 Measurement luck doesn't bias a comparison of players, since the engine draws every outcome with its probability whoever moved. It does widen the intervals. These functions turn results into Elo differences with intervals. A game scores 1 for a win, 0.5 for a draw and 0 for a loss, and the confidence level is 0.95 unless you give another.
 
-- **`eloFromMatches(matches, player, { confidence?, luckWeight? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses), `plain`, `paired`, and `luckAdjusted`. Two matches are a pair when they start from the same position against the same opponent with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
-- **`eloFromGames({ wins, draws, losses })`** rates independent games, and **`eloFromPairs(counts)`** rates seat-swapped pairs from their five counts (`pairCounts(totals)` makes them from each pair's total of 0, 0.5, 1, 1.5 or 2). Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs.
+- **`eloFromMatches(matches, player, { confidence? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses) and `paired`, the Elo over the seat-swapped pairs. Two matches are a pair when they start from the same position against the same opponent with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
+- **`eloFromGames({ wins, draws, losses })`** rates independent games, and **`eloFromPairs(counts)`** rates seat-swapped pairs from their five counts, of the pairs that scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs.
 - **`sprt(counts, { elo0, elo1, alpha?, beta? })`** is Wald's sequential test on game or pair counts. Its `decision` is `"H0"`, `"H1"` or `"continue"`, so a comparison can stop once the games decide it.
-- **Luck.** `measurementLuck(moves)` sums each measuring move's outcome less its pass probability, from White's side. Its mean is zero whoever plays, so it is a control variate. `luckAdjustedElo(samples, weight)` takes the luck out of the scores with a weight fixed beforehand, from `fitLuckWeight` on other games. A weight fitted on the same games makes the interval too narrow. The adjusted interval is narrower only when the weight lies between 0 and twice the best weight.
-
-`scoreFromElo`, `eloFromScore` and `normalQuantile` are the conversions they use. Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.
+Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.
 
 ## Records, randomness and conformance
 
@@ -486,35 +498,32 @@ The SDK takes no seed. The engine draws each measurement, and the record keeps i
 Every match gives its record as `pgn`, and the environment's `record()` writes one. A record carries the `QCFormat`, `QCRules` and `QCRuleset` tags, every move with its measurement outcome, the outcomes of an ending by measurement (`QCEnding`), and `FEN` and `QCSetup` when the game didn't start from the usual position. A match that stopped (`max_ply`, `abort`) has the result `*`.
 
 ```typescript
-import { QuantumChessQuantumAdapterWasm, checkGameRecord, loadQCGameModule, parsePgn, pgnPosition } from "@quantum-native/quantum-chess-sdk";
+import { QCEnv, parsePgn, pgnPosition } from "@quantum-native/quantum-chess-sdk";
 
 const game = parsePgn(pgn)!;                 // null for text that isn't a record
 console.log(pgnPosition(game));              // its start and moves, as a QChessPosition
-const mod = await loadQCGameModule();
-checkGameRecord(game, new QuantumChessQuantumAdapterWasm(mod));   // throws RecordRefusedError if it doesn't replay
+const { env, moves, ending } = await QCEnv.fromRecord(pgn);   // refuses a record that doesn't replay
 ```
 
-`checkGameRecord` replays the record and throws `RecordRefusedError` if a move is illegal, an outcome impossible, or the result wrong. To step through a record, use `QCEnv.fromRecord`.
+`QCEnv.fromRecord` replays the record, and refuses it with the code `bad_start` if a move is illegal, an outcome impossible, or the result wrong. It gives an environment at the record's start, and the record's moves with their outcomes to step through.
 
 ### Checking this build against the rules
 
 ```typescript
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { SDK_SPEC, QuantumChessQuantumAdapterWasm, checkReferenceGames, loadQCGameModule } from "@quantum-native/quantum-chess-sdk";
+import { SDK_SPEC, checkReferenceGames } from "@quantum-native/quantum-chess-sdk";
 import { checkTestVectors } from "@quantum-native/quantum-chess-sdk/node";
 
 const reference = (name: string) =>
   JSON.parse(readFileSync(createRequire(import.meta.url).resolve(`@quantum-native/quantum-chess-sdk/reference/${name}`), "utf8"));
-const mod = await loadQCGameModule();
-const newQuantum = () => new QuantumChessQuantumAdapterWasm(mod);
 
-const games = checkReferenceGames(reference(`qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`), newQuantum);
-const vectors = checkTestVectors(reference("qc-sdk-1.0-test-vectors.json"), newQuantum);
+const games = await checkReferenceGames(reference(`qc-rules-${SDK_SPEC.rulesVersion}-reference-games.json`));
+const vectors = await checkTestVectors(reference("qc-sdk-1.0-test-vectors.json"));
 console.log(SDK_SPEC, games.length === 0 && vectors.length === 0 ? "conforms" : { games, vectors });
 ```
 
-The reference games are published with the rules. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within `REFERENCE_PROBABILITY_TOLERANCE`, 1e-9), counters, castling, every legal move, and measured endings. It returns the first difference in each game, or an empty list.
+The reference games are published with the rules. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within 1e-9), counters, castling, every legal move, and measured endings. It resolves to the first difference in each game, or an empty list.
 
 The test vectors check what the specification adds to the rules: the action index, the observation planes, the legal moves and square pairs of a set of positions, whole bridge sessions line by line, and the rating paper's statistics. Their expected values were written from the specification, the rating paper, the rules and the PGN paper, without reference to the SDK's code, except some bridge lines. Those were copied from the SDK's own bridge and then checked by hand against the same texts. `reference/qc-sdk-test-vectors.md` describes the file's layout and lists those lines. `checkTestVectors` resolves to every case that differs, or an empty list. Another implementation can check itself against both files.
 
@@ -524,7 +533,7 @@ The test vectors check what the specification adds to the rules: the action inde
 
 ## Driving the engine yourself
 
-Most bots implement `chooseMove` and let the match own the engine. For an analysis tool or a test harness, the helpers build one from a position string, the same one the app shows (FEN, setup moves and history):
+Most bots implement `chooseMove` and let the match own the engine. For an analysis tool or a test harness, `createPositionExplorer` builds an explorer from a position string, the same one the app shows (FEN, setup moves and history):
 
 ```typescript
 import { createPositionExplorer } from "@quantum-native/quantum-chess-sdk";
@@ -538,26 +547,11 @@ console.log(explorer.evaluate().score);
 explorer.dispose();
 ```
 
-`createAnalysisEngine(position)` returns a bare `QCEngine` the same way. Both take a position string or a `QChessPosition`, and an optional `{ ruleset }`, a ruleset's name. An unknown name throws, and without one the rules are standard play.
+`createPositionExplorer` takes a position string or a `QChessPosition`, and an optional `{ ruleset }`, a ruleset's name. An unknown name throws, and without one the rules are standard play.
 
 Setup moves build quantum state before the game starts. They are not game moves, and the FEN's active color decides whose turn it is.
 
-`parsePositionString(text)` reads a position string and `gameDataToPositionString(gameData)` writes one. `moveStringToChoice(text)` reads a move string into a move object. `toMoveChoice(entry, promotion?)` turns one `legalMoves` entry into a move object, and `legalChoices(legalMoves)` does so for every entry, each promotion as a queen.
-
-<details><summary>Building the engine and explorer by hand</summary>
-
-```typescript
-import {
-  QCEngine, QuantumChessQuantumAdapterWasm, loadQCGameModule,
-  createStackExplorer, rulesForRuleset, parsePositionString,
-} from "@quantum-native/quantum-chess-sdk";
-
-const mod = await loadQCGameModule();               // load the engine once
-const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod), rulesForRuleset("split")!);
-engine.initializeFromPosition(parsePositionString("position fen 2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1")!);
-const explorer = createStackExplorer(engine, () => new QuantumChessQuantumAdapterWasm(mod));
-```
-</details>
+`parsePositionString(text)` reads a position string and `gameDataToPositionString(gameData)` writes one. `moveStringToChoice(text)` reads a move string into a move object. `toMoveChoice(entry, promotion?)` turns one `legalMoves` entry into a move object, and `legalMoves.choices` lists every legal move as one.
 
 ## Playing your bot in the game
 
@@ -577,46 +571,7 @@ export default {
 };
 ```
 
-In the game's setup for a game against the computer, pick **Your engine** as the opponent (a Premium feature), then **Upload File**, and choose your `.js` file. Your bot plays as the opponent. Edit the file and upload it again to iterate. **URL** takes a module URL, an HTTP endpoint or a WebSocket address instead.
-
-### Other hosts
-
-`loadCustomAI(source)` builds a player from each of these, in the game or in your own program.
-
-**A JavaScript module by URL.** `await loadCustomAI({ type: "module", url: "/my-bot.js" })`. In a browser the module runs in a Web Worker, so its search doesn't block the page.
-
-**An HTTP server, in any language.** The server receives a `POST` of `{ view, clock }` as JSON and returns a move object. The view arrives whole, `legalMoves.choices` included, so the server picks from that:
-
-```python
-from flask import Flask, request, jsonify
-import random
-
-app = Flask(__name__)
-
-@app.route("/move", methods=["POST"])
-def choose_move():
-    moves = request.json["view"]["legalMoves"]["choices"]
-    return jsonify(random.choice(moves))
-
-app.run(port=8080)
-```
-
-```typescript
-const bot = await loadCustomAI({ type: "http", url: "http://localhost:8080/move", name: "my-python-bot" });
-```
-
-**A Web Worker.** `await loadCustomAI({ type: "worker", url: "/worker.js", name: "my-worker-bot" })`. The worker receives `{ type: "chooseMove", view, clock }` and answers with a move object:
-
-```javascript
-// worker.js
-self.onmessage = (e) => {
-  if (e.data.type !== "chooseMove") return;
-  const moves = e.data.view.legalMoves.choices;
-  self.postMessage(moves[Math.floor(Math.random() * moves.length)]);
-};
-```
-
-**A WebSocket server.** `await loadCustomAI({ type: "websocket", url: "ws://localhost:8081", name: "my-ws-bot" })`. The connection stays open, so the server can think during the opponent's turn. The client sends `{ type: "chooseMove", requestId, view, clock }`, and the server answers `{ requestId, choice }`, with the move object as `choice`. The client also sends `{ type: "opponentMove", move, view }` and `{ type: "gameOver", result }`.
+In the game's setup for a game against the computer, pick **Your engine** as the opponent (a Premium feature), then **Upload File**, and choose your `.js` file. Your bot plays as the opponent. Edit the file and upload it again to iterate. **URL** takes the module's URL instead.
 
 ## Reference
 

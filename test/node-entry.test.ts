@@ -17,8 +17,8 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SDK_SPEC, RandomPlayer, createGameRunner, checkGameRecord, parsePgn, QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../dist/index.js";
-import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel, verifyReferenceBotBuild } from "../dist/node.js";
+import { SDK_SPEC, QCEnv, RandomPlayer, createGameRunner } from "../dist/index.js";
+import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel } from "../dist/node.js";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 
@@ -55,7 +55,6 @@ async function main() {
   assert(nodeEntry.includes("worker_threads"), "the check sees builtins: dist/node.js reaches worker_threads");
 
   console.log("Reference bot from the bundle");
-  verifyReferenceBotBuild();
   assert(REFERENCE_BOT_BUILD.build.length === 8, "REFERENCE_BOT_BUILD names a build");
   const runner = await createGameRunner();
   try {
@@ -64,10 +63,9 @@ async function main() {
     console.log(`  ${played.moveHistory.length} plies, ${played.reason}, white ${played.moveHistory.filter((m, i) => i % 2 === 0).slice(0, 4).map((m) => m.moveString).join(" ")}`);
     assert(played.moveHistory.length > 0, `the bot played (${played.moveHistory.length} plies, ${played.reason})`);
     assert(played.reason !== "player_exception", `no player exception (${played.reason})`);
-    const game = parsePgn(played.pgn);
-    let checked = game !== null;
-    try { if (game) checkGameRecord(game, new QuantumChessQuantumAdapterWasm(await loadQCGameModule())); } catch { checked = false; }
-    assert(checked, "its record passes checkGameRecord");
+    let checked = true;
+    try { (await QCEnv.fromRecord(played.pgn)).env.dispose(); } catch { checked = false; }
+    assert(checked, "its record reads back");
   } finally {
     runner.dispose();
   }

@@ -7,22 +7,11 @@
 // Everything but the statistics goes through a BridgeSession, so the check
 // reads the same JSON another language's client would.
 
-import type { QuantumChessQuantumAdapterWasm } from "./quantum";
+import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
 import { BridgeSession } from "./bridge";
 import { OBSERVATION_PLANES, OBSERVATION_SIZE } from "./research/encoding";
-import {
-  eloFromGames,
-  eloFromPairs,
-  eloFromScore,
-  fitLuckWeight,
-  luckAdjustedElo,
-  measurementLuck,
-  normalQuantile,
-  pairCounts,
-  scoreFromElo,
-  sprt,
-} from "./research/stats";
+import { eloFromGames, eloFromPairs, sprt } from "./research/stats";
 import { SDK_RELEASE } from "./spec";
 
 /** The format name a test vector file carries. */
@@ -61,8 +50,7 @@ export interface BridgeLine {
 /**
  * A line of a session that checks an environment's record: the check sends
  * env.record with `record` as its arguments, compares the record's tag pairs
- * with `tags`, expects record.check to pass it, and compares record.read's
- * result with `read`.
+ * with `tags`, and compares record.read's result with `read`.
  */
 export interface BridgeRecordLine {
   record: Record<string, unknown>;
@@ -219,33 +207,29 @@ function checkRecordLine(session: BridgeSession, line: BridgeRecordLine, field: 
   const pgn = (written.result as { pgn: string }).pgn;
   const tags = difference(line.tags, recordTags(pgn), BRIDGE_COMPARE, `${field}.tags`);
   if (tags) return tags;
-  const checked = call(session, "record.check", { pgn });
-  const d = difference({ ok: true, error: null }, checked.ok ? checked.result : checked.error, BRIDGE_COMPARE, `${field}.check`);
-  if (d) return d;
   const read = call(session, "record.read", { pgn });
   if (!read.ok) return { field: `${field}.read`, expected: line.read, actual: read.error };
   return difference(line.read, read.result, BRIDGE_COMPARE, `${field}.read`);
 }
 
 const STATISTICS: Record<string, (...args: never[]) => unknown> = {
-  scoreFromElo,
-  eloFromScore,
-  normalQuantile,
   eloFromGames,
   eloFromPairs,
-  pairCounts,
   sprt,
-  measurementLuck,
-  fitLuckWeight,
-  luckAdjustedElo,
 };
 
 /**
- * Check a build against a test vector file. Returns the cases that differ,
- * each with the first value that differs in it. An empty list means the build
- * conforms.
+ * Check the SDK's build against a test vector file. Returns the cases that
+ * differ, each with the first value that differs in it. An empty list means
+ * the build conforms.
  */
-export function checkTestVectors(
+export async function checkTestVectors(file: TestVectorsFile): Promise<TestVectorMismatch[]> {
+  const mod = await loadQCGameModule();
+  return checkTestVectorsWith(file, () => new QuantumChessQuantumAdapterWasm(mod));
+}
+
+/** checkTestVectors on the engines `newQuantum` makes. */
+export function checkTestVectorsWith(
   file: TestVectorsFile,
   newQuantum: () => QuantumChessQuantumAdapterWasm,
 ): TestVectorMismatch[] {

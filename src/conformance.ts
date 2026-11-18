@@ -16,7 +16,7 @@ import {
   squareNameToIndex,
   type RulesConfig,
 } from "./core";
-import type { QuantumChessQuantumAdapterWasm } from "./quantum";
+import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
 import { QCEngine } from "./engine";
 import { moveStringToChoice } from "./move-choice";
@@ -72,7 +72,7 @@ export interface ConformanceMismatch {
 }
 
 /** The reference README's tolerance: each probability within 1e-9 of the listed value. */
-export const REFERENCE_PROBABILITY_TOLERANCE = 1e-9;
+const REFERENCE_PROBABILITY_TOLERANCE = 1e-9;
 
 function castling(flags: number): string {
   const s = (flags & 1 ? "K" : "") + (flags & 2 ? "Q" : "") + (flags & 4 ? "k" : "") + (flags & 8 ? "q" : "");
@@ -245,8 +245,14 @@ export function checkReferenceGame(
   }
 }
 
-/** Check every game in a reference file. An empty list means the engine conforms. */
-export function checkReferenceGames(
+/** Check every game in a reference file on the SDK's engine. An empty list means the engine conforms. */
+export async function checkReferenceGames(file: ReferenceGamesFile): Promise<ConformanceMismatch[]> {
+  const mod = await loadQCGameModule();
+  return checkReferenceGamesWith(file, () => new QuantumChessQuantumAdapterWasm(mod));
+}
+
+/** checkReferenceGames on the engines `newQuantum` makes. */
+export function checkReferenceGamesWith(
   file: ReferenceGamesFile,
   newQuantum: () => QuantumChessQuantumAdapterWasm,
 ): ConformanceMismatch[] {

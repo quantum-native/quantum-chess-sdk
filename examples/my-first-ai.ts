@@ -9,13 +9,13 @@
  */
 import {
   createGameRunner,
-  PureSDKAdapter,
   type QCPlayer,
   type QCEngineView,
   type QCExplorer,
   type QCClock,
   type QCMoveChoice,
 } from "../src";
+import { createReferenceBot } from "../src/node";
 
 /** Piece values for material counting. */
 const PIECE_VALUE: Record<string, number> = {
@@ -87,11 +87,10 @@ const materialAI: QCPlayer = {
 async function main() {
   const runner = await createGameRunner();
 
-  // PureSDKAdapter is a simple alpha-beta search bot. The reference bot a
-  // result is compared against is createReferenceBot, from the "./node" entry.
-  const opponent = new PureSDKAdapter("Search bot", { maxDepth: 2, maxTimeMs: 3000 });
+  // The reference bot, from the "./node" entry, searching one ply.
+  const opponent = createReferenceBot({ depth: 1, name: "Reference bot" });
 
-  console.log("Material Counter (white) vs search bot, depth 2 (black)\n");
+  console.log("Material Counter (white) vs the reference bot, depth 1 (black)\n");
 
   const result = await runner.playMatch(materialAI, opponent, {
     maxPly: 100,
@@ -104,6 +103,8 @@ async function main() {
 
   const outcome = result.result ?? "no result";
   console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
+  opponent.dispose(); // it runs its engine in a worker thread
+  runner.dispose();
 }
 
 main().catch(console.error);

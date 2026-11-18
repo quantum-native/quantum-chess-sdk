@@ -61,8 +61,6 @@ export interface QCEnvOptions {
    * a rule: the rules have no ply limit. Default none.
    */
   maxPly?: number;
-  /** Simulations to run on. Default: the engine shipped with the SDK. */
-  quantumFactory?: () => QuantumChessAdapter;
 }
 
 export type { QCChance } from "../types";
@@ -148,7 +146,7 @@ export class QCEnv {
   private disposed = false;
 
   /** An environment on the engine shipped with the SDK. */
-  static async create(options: Omit<QCEnvOptions, "quantumFactory"> = {}): Promise<QCEnv> {
+  static async create(options: QCEnvOptions = {}): Promise<QCEnv> {
     const mod = await loadQCGameModule();
     return new QCEnv({ ...options, quantumFactory: () => new QuantumChessQuantumAdapterWasm(mod) });
   }
@@ -157,7 +155,7 @@ export class QCEnv {
    * Read a PGN record: an environment at its start, under its ruleset, with
    * its moves and its ending measurement, so that stepping each move with
    * its outcome, and the last with the ending, plays the recorded game. A
-   * record that isn't valid (record.check's test) is refused with the
+   * record that isn't valid by the PGN format's rule is refused with the
    * QCRefusalError "bad_start".
    */
   static async fromRecord(pgn: string, options: Pick<QCEnvOptions, "maxPly"> = {}): Promise<QCRecord> {
@@ -165,6 +163,7 @@ export class QCEnv {
     return readRecord(pgn, { ...options, quantumFactory: () => new QuantumChessQuantumAdapterWasm(mod) });
   }
 
+  /** An environment on the engines `quantumFactory` makes, for the SDK's own code and tests. A program uses create or fromRecord. */
   constructor(options: QCEnvOptions & { quantumFactory: () => QuantumChessAdapter }) {
     this.ruleset = options.ruleset ?? "split merge";
     const rules = rulesForRuleset(this.ruleset);

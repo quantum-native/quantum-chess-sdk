@@ -17,13 +17,7 @@
 //
 // Luck from measurements doesn't bias these estimates: each draw is fair for
 // whoever makes it, so it averages out over games. It widens the intervals.
-// luckAdjustedElo narrows them again with a control variate, the games'
-// measurement luck (S. S. Lavenberg and P. D. Welch, "A perspective on the
-// use of control variables to increase the efficiency of Monte Carlo
-// simulations", Management Science 27 (1981) 322-335).
-// It reads the odds the simulator gives each measurement, so it is a
-// simulator measure; report it beside the plain estimate, not in its place.
-// eloFromMatches gives all three for one player from the matches it played.
+// eloFromMatches gives one player's paired estimate from the matches it played.
 
 import { parsePgn, pgnPosition } from "../core";
 
@@ -273,148 +267,6 @@ function logLikelihoodAtMean(xs: readonly number[], p: readonly number[], s: num
 }
 
 // ---------------------------------------------------------------------------
-// Measurement luck
-// ---------------------------------------------------------------------------
-
-/** A move as measurementLuck reads it: QCMoveRecord has these fields. */
-export interface LuckMove {
-  /** The board's ply before the move: even when White moved. */
-  ply: number;
-  wasMeasurement: boolean;
-  measurementPassed?: boolean;
-  measurementPassProbability?: number;
-}
-
-export interface GameLuck {
-  /** White's luck: the sum over measured moves of outcome less expectation, for the mover. */
-  luck: number;
-  /** Measured moves counted. */
-  measured: number;
-  /** Measured moves whose odds weren't recorded, left out of `luck`. */
-  unknown: number;
-}
-
-/**
- * White's measurement luck over a game: for each move that measured,
- * (passed ? 1 : 0) - p, added when White moved and subtracted when Black
- * did, p being the chance the move had of passing. Each term has mean 0
- * given everything before it, whatever the players choose, so a game's luck
- * has mean 0. A move's odds come from QCMoveRecord.measurementPassProbability,
- * which the match runner records; a measured ending (fifty-move, repetition)
- * is not counted.
- */
-export function measurementLuck(moves: readonly LuckMove[]): GameLuck {
-  let luck = 0;
-  let measured = 0;
-  let unknown = 0;
-  for (const m of moves) {
-    if (!m.wasMeasurement || m.measurementPassed === undefined) continue;
-    if (m.measurementPassProbability === undefined) {
-      unknown++;
-      continue;
-    }
-    measured++;
-    const term = (m.measurementPassed ? 1 : 0) - m.measurementPassProbability;
-    luck += m.ply % 2 === 0 ? term : -term;
-  }
-  return { luck, measured, unknown };
-}
-
-/** One game from one player's side: its score (0, 0.5 or 1) and its measurement luck. */
-export interface LuckSample {
-  score: number;
-  luck: number;
-}
-
-/**
- * The weight that best removes luck from score in these games, cov(score,
- * luck) / var(luck). Fit it on games other than the ones it adjusts (an
- * earlier run, a calibration set): a weight fitted on the same games makes
- * the adjusted mean biased by a term of order 1/n and its interval too
- * narrow.
- */
-export function fitLuckWeight(samples: readonly LuckSample[]): number {
-  const n = samples.length;
-  if (n < 2) throw new Error("fitLuckWeight: needs two games or more");
-  // Compared as given, not through the variance: the variance of equal
-  // numbers is often a rounding residue and not 0, and cov / residue is noise.
-  if (samples.every((x) => x.luck === samples[0].luck)) {
-    throw new Error("fitLuckWeight: every game has the same luck, so there is nothing to fit");
-  }
-  const ms = samples.reduce((a, x) => a + x.score, 0) / n;
-  const ml = samples.reduce((a, x) => a + x.luck, 0) / n;
-  let cov = 0;
-  let varL = 0;
-  for (const x of samples) {
-    cov += (x.score - ms) * (x.luck - ml);
-    varL += (x.luck - ml) ** 2;
-  }
-  return cov / varL;
-}
-
-/** Adjusted scores no further apart than this are equal (SDK specification, the statistics' refusals). */
-const LUCK_EQUAL_TOLERANCE = 1e-12;
-
-export interface LuckAdjustedEstimate extends EloEstimate {
-  /** The weight the adjustment used. */
-  weight: number;
-  /** The estimate from the same games without adjustment, for reporting beside it. */
-  plain: EloEstimate;
-}
-
-/**
- * Elo from scores with measurement luck taken out: each game scores
- * score - weight * luck, whose mean is the plain mean score's (luck has mean
- * 0) and whose spread is smaller when luck explains part of the result. The
- * weight must be fixed before these games are seen (fitLuckWeight on other
- * games, or a value set in advance); with that, the adjusted mean score is
- * unbiased and its interval honest. Its Elo, through the logistic curve, is
- * consistent but not unbiased, like the plain estimate's.
- */
-export function luckAdjustedElo(samples: readonly LuckSample[], weight: number, confidence = 0.95): LuckAdjustedEstimate {
-  const n = samples.length;
-  if (n < 2) throw new Error("luckAdjustedElo: needs two games or more");
-  const meanSd = (xs: number[]) => {
-    const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-    const v = xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1);
-    return { m, se: Math.sqrt(v / xs.length) };
-  };
-  const adjustedScores = samples.map((x) => x.score - weight * x.luck);
-  const adjusted = meanSd(adjustedScores);
-  const counts = [0, 0, 0];
-  for (const x of samples) {
-    const k = x.score === 0 ? 0 : x.score === 0.5 ? 1 : x.score === 1 ? 2 : -1;
-    if (k < 0) throw new Error(`luckAdjustedElo: a game scored ${x.score}, not 0, 0.5 or 1`);
-    counts[k]++;
-  }
-  const z = normalQuantile(confidence);
-  // Scores that are equal on paper come out of score - weight * luck apart by
-  // rounding, and their spread is then a residue that reads as an interval a
-  // hair wide. Equal within LUCK_EQUAL_TOLERANCE is equal.
-  // Found by a loop: a spread call takes every score as an argument, and a
-  // few hundred thousand of them is more than a call can hold.
-  let lowest = Infinity;
-  let highest = -Infinity;
-  for (const s of adjustedScores) {
-    if (s < lowest) lowest = s;
-    if (s > highest) highest = s;
-  }
-  const spread = highest - lowest;
-  if (!(spread > LUCK_EQUAL_TOLERANCE)) throw new Error("luckAdjustedElo: the adjusted scores have no spread, so they give no interval");
-  return {
-    games: n,
-    score: adjusted.m,
-    scoreError: adjusted.se,
-    elo: eloFromScore(adjusted.m),
-    eloLow: eloFromScore(adjusted.m - z * adjusted.se),
-    eloHigh: eloFromScore(adjusted.m + z * adjusted.se),
-    confidence,
-    weight,
-    plain: estimate(n, [0, 0.5, 1], counts, confidence),
-  };
-}
-
-// ---------------------------------------------------------------------------
 // A player's Elo from played matches
 // ---------------------------------------------------------------------------
 
@@ -424,18 +276,12 @@ export type RatedMatch = Pick<PlayedMatch, "pgn" | "result" | "reason" | "moveHi
 export interface MatchElo {
   /** The player's wins, draws and losses. */
   counts: GameCounts;
-  /** Elo from the games one by one (eloFromGames). */
-  plain: EloEstimate;
   /** Elo from the seat-swapped pairs (eloFromPairs); null when no two games make a pair. */
   paired: EloEstimate | null;
-  /** Elo with measurement luck taken out (luckAdjustedElo); null unless a luck weight was given. */
-  luckAdjusted: LuckAdjustedEstimate | null;
 }
 
 export interface MatchEloOptions {
   confidence?: number;
-  /** The weight for luckAdjustedElo, fixed before these games were seen. */
-  luckWeight?: number;
 }
 
 /**
@@ -446,13 +292,11 @@ export interface MatchEloOptions {
  * reason "abort" is refused. Two matches make a pair when they start from
  * the same position, the same opening moves included, against the same
  * opponent, the player White in one and Black in the other, and no other
- * match of the player's starts there against that opponent. A game's luck
- * is measurementLuck over its history, from the player's side.
+ * match of the player's starts there against that opponent.
  */
 export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: MatchEloOptions = {}): MatchElo {
   const confidence = options.confidence ?? 0.95;
   const counts: GameCounts = { wins: 0, draws: 0, losses: 0 };
-  const samples: LuckSample[] = [];
   const byStart = new Map<string, { white: boolean; score: number }[]>();
   for (const m of matches) {
     const game = parsePgn(m.pgn);
@@ -470,8 +314,6 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
     else if (score === 0) counts.losses++;
     else counts.draws++;
     const opening = m.moveHistory.length - m.moveMeta.length;
-    const whiteLuck = measurementLuck(m.moveHistory).luck;
-    samples.push({ score, luck: asWhite ? whiteLuck : -whiteLuck });
     const key = JSON.stringify([asWhite ? black : white, position.startingFen, position.setupMoves ?? [], position.history.slice(0, opening)]);
     const games = byStart.get(key) ?? [];
     games.push({ white: asWhite, score });
@@ -482,8 +324,6 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
     .map((g) => g[0]!.score + g[1]!.score);
   return {
     counts,
-    plain: eloFromGames(counts, confidence),
     paired: pairScores.length > 0 ? eloFromPairs(pairCounts(pairScores), confidence) : null,
-    luckAdjusted: options.luckWeight === undefined ? null : luckAdjustedElo(samples, options.luckWeight, confidence),
   };
 }

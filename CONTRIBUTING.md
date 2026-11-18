@@ -23,7 +23,6 @@ Join the [Quantum Native Discord](https://quantumnative.io/discord) to discuss i
 - Bug fixes with clear reproduction steps.
 - New player adapters (hosting options).
 - Improved documentation and examples.
-- Better move ordering, evaluation or search in `PureSDKAdapter`, the bundled search bot. The reference bot is a pinned build and doesn't change.
 - Performance improvements with benchmarks showing the impact.
 
 ### What to avoid
@@ -46,10 +45,11 @@ Most of the code is developed in the Quantum Chess monorepo and copied here by `
 ```
 src/
   index.ts          # the "." entry: players, explorer, matches, environment, records, statistics
+  app.ts, app-node.ts # the engine and the transports the game app uses; not published
   node.ts           # the "./node" entry: reference bot, parallel matches, bridge, test vectors
   core/             # board, moves and rules (vendored)
   quantum/          # the quantum engine and its adapter (vendored)
-  adapters/         # players: the search bot, random, HTTP, WebSocket, workers, xboard
+  adapters/         # players: random, the reference bot's worker, and the app's transports
   research/         # the environment, encodings and statistics
   match-runner.ts   # the game loop: turns, clocks, endings
   stack-explorer.ts # the explorer: apply and undo for lookahead

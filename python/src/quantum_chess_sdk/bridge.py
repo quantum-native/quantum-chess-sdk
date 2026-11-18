@@ -165,8 +165,13 @@ class Bridge:
 
     def check_record(self, pgn: str) -> Optional[str]:
         """None if the PGN record has the format's tags and replays under its rules; else why not."""
-        r = self.call("record.check", pgn=pgn)
-        return None if r["ok"] else r["error"]
+        try:
+            self.read_record(pgn)
+        except BridgeError as e:
+            if e.code != "bad_start":
+                raise
+            return str(e)
+        return None
 
     def read_record(self, pgn: str) -> "Record":
         """A valid PGN record's start, ruleset, moves and ending. A record that isn't valid raises ``bad_start``."""

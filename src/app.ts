@@ -20,6 +20,8 @@ export { LocalHumanPlayer } from "./adapters/local-human";
 export { RemoteHumanPlayer, type GameConnection } from "./adapters/remote-human";
 export { ReplayRefusedError } from "./engine";
 export { budgetMs } from "./time-budget";
+export { checkGameRecord, RecordRefusedError } from "./record-check";
+export { matchRecordPgn } from "./record";
 
 // Legal moves and the converters between a move and its option
 export { buildLegalMoveSet } from "./legal-moves";
@@ -37,7 +39,32 @@ export {
   AqaqaqFallbackError,
   NEUTRAL_AQAQAQ_TASTE,
   tasteEngineOptions,
+  type AqaqaqOptions,
+  type AqaqaqTaste,
+  type EnginePort,
 } from "./adapters/aqaqaq-adapter";
+
+// The engine and the simulator underneath it, which the SDK's own entries
+// load for the caller.
+export {
+  QuantumChessQuantumAdapterWasm,
+  loadQCGameModule,
+  type EntanglementVisualLink,
+  type JointOccupancy,
+  type QCGameModule,
+  type QuantumChessAdapter,
+  type QuantumMoveResult,
+  type RelativePhaseVisualLink,
+  type WasmLoader,
+  type WasmUndoFrame,
+} from "./quantum";
+export { QCEngine, type MeasurementForceMode } from "./engine";
+export { createAnalysisEngine } from "./standalone";
+export { createStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
+
+// The game's bots, and the ways it loads a bot of the player's own.
+export { PureSDKAdapter, type PureSDKAIOptions } from "./adapters/pure-sdk-ai";
+export { loadCustomAI, type AISource } from "./ai-loader";
 
 // The xboard engine: protocol helpers, errors, driver and adapter
 export {

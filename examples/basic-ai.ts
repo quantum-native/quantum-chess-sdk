@@ -1,25 +1,23 @@
 /**
- * Basic example: a game between PureSDKAdapter, a simple alpha-beta search
- * bot, and a random player.
+ * Basic example: a game between the reference bot, searching two plies, and
+ * a random player. The reference bot is Node only, from the "./node" entry.
  *
  * Usage:
  *   npx tsx examples/basic-ai.ts
  */
-import { createGameRunner, PureSDKAdapter, RandomPlayer } from "../src";
+import { createGameRunner, RandomPlayer } from "../src";
+import { createReferenceBot } from "../src/node";
 
 async function main() {
   const runner = await createGameRunner();
 
-  const myAI = new PureSDKAdapter("My AI", {
-    maxDepth: 3,
-    maxTimeMs: 5000,
-  });
+  const bot = createReferenceBot({ depth: 2, name: "Reference bot" });
 
   const random = new RandomPlayer("Random");
 
-  console.log("Starting game: My AI (white) vs Random (black)");
+  console.log("Starting game: Reference bot (white) vs Random (black)");
 
-  const result = await runner.playMatch(myAI, random, {
+  const result = await runner.playMatch(bot, random, {
     onEvent(event) {
       if (event.type === "move") {
         console.log(`  ply ${event.ply} (${event.color}): ${event.moveRecord.moveString}`);
@@ -29,6 +27,8 @@ async function main() {
 
   const outcome = result.result ?? "no result";
   console.log(`\nResult: ${outcome} by ${result.reason} (${result.totalPly} plies)`);
+  bot.dispose(); // it runs its engine in a worker thread
+  runner.dispose();
 }
 
 main().catch(console.error);

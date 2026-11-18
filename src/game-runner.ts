@@ -89,15 +89,18 @@ export interface GameRunner {
    *
    * @example
    * ```typescript
-   * import { createGameRunner, PureSDKAdapter, RandomPlayer } from "@quantum-native/quantum-chess-sdk";
+   * import { createGameRunner, RandomPlayer } from "@quantum-native/quantum-chess-sdk";
+   * import { createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
    *
    * const runner = await createGameRunner();
+   * const opponent = createReferenceBot({ depth: 2 });
    * const result = await runner.playMatch(
    *   new RandomPlayer("my-bot"),
-   *   new PureSDKAdapter("opponent", { maxDepth: 3 }),
+   *   opponent,
    *   { onEvent: (e) => { if (e.type === "move") console.log(e.moveRecord.moveString); } }
    * );
    * console.log(`Result: ${result.result} (${result.reason})`);
+   * opponent.dispose();
    * ```
    */
   playMatch(

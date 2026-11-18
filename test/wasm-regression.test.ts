@@ -10,10 +10,10 @@
  *   - setupMoves (splits) are reflected in the engine state
  * plus basic move/undo and sampling on the WASM adapter.
  */
-import {
-  QCEngine, QuantumChessQuantumAdapterWasm, loadQCGameModule, createStackExplorer,
-  createPositionExplorer, DEFAULT_RULES, parsePositionString, toMoveChoice,
-} from "../src/index";
+import { createPositionExplorer, parsePositionString, toMoveChoice } from "../src/index";
+// The engine underneath the SDK, which the published entries don't export.
+import { QCEngine, QuantumChessQuantumAdapterWasm, createStackExplorer, loadQCGameModule } from "../src/app";
+import { DEFAULT_RULES } from "../src/rules-presets";
 
 const RULES = { ...DEFAULT_RULES, allowPhaseRotation: true };
 const sq = (s: string) => (s.charCodeAt(0) - 97) + (parseInt(s[1]) - 1) * 8;
@@ -96,10 +96,9 @@ async function main() {
     assert(applied.success, "toMoveChoice(option) applies successfully");
   }
 
-  // --- 6: DEFAULT_RULES preset + parsePositionString are exported ---
+  // --- 6: parsePositionString is exported ---
   console.log("Test 6: exported helpers");
   {
-    assert(DEFAULT_RULES.quantumEnabled === true, "DEFAULT_RULES exported");
     const p = parsePositionString("position fen 2KR2k1/5ppp/8/8/8/8/8/8 w - - 0 1 setup d8^d7g8");
     assert(p !== null && p.setupMoves?.[0] === "d8^d7g8", "parsePositionString round-trips setup");
   }

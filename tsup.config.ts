@@ -14,7 +14,6 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     node: "src/node.ts",
-    "adapters/module-worker-runtime": "src/adapters/module-worker-runtime.ts",
     "parallel-match-worker": "src/parallel-match-worker.ts",
     "aqaqaq-node-worker": "src/adapters/aqaqaq-node-worker.ts",
     "bridge-main": "src/bridge-main.ts",

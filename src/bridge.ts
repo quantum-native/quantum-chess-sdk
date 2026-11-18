@@ -9,7 +9,7 @@
 //
 // Ops: hello, env.new, env.reset, env.state, env.legal, env.observe,
 // env.chance, env.step, env.undo, env.clone, env.pairs, env.record,
-// env.close, action.encode, action.decode, record.check, record.read. A
+// env.close, action.encode, action.decode, record.read. A
 // move is an action index or a move string ("e2-e4", "g1^f3h3").
 // Observations travel as base64 of OBSERVATION_SIZE little-endian float32s.
 // Nothing else is written to stdout; diagnostics go to stderr.
@@ -30,7 +30,6 @@ import {
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
 import { moveStringToChoice } from "./move-choice";
-import { recordProblem } from "./record-check";
 import {
   ACTION_COUNT,
   OBSERVATION_LABELS,
@@ -95,6 +94,12 @@ export class BridgeSession {
   private nextEnv = 1;
 
   constructor(private readonly quantumFactory: () => QuantumChessQuantumAdapterWasm) {}
+
+  /** A session on the SDK's engine. */
+  static async create(): Promise<BridgeSession> {
+    const mod = await loadQCGameModule();
+    return new BridgeSession(() => new QuantumChessQuantumAdapterWasm(mod));
+  }
 
   /** The reply to one request line. Never throws: a failure is an error reply. */
   reply(line: string): BridgeReply {
@@ -209,15 +214,6 @@ export class BridgeSession {
           return { move: decodeAction(action) };
         } catch (e) {
           throw new BridgeRequestError("bad_move", e instanceof Error ? e.message : String(e));
-        }
-      }
-      case "record.check": {
-        const quantum = this.quantumFactory();
-        try {
-          const problem = recordProblem(str(args.pgn, "pgn"), quantum);
-          return { ok: problem === null, error: problem };
-        } finally {
-          quantum.dispose();
         }
       }
       case "record.read": {
@@ -361,8 +357,7 @@ function stepResult(r: QCStepResult) {
 
 /** Serve the protocol on this process's stdin and stdout until stdin closes. */
 export async function serveBridge(): Promise<void> {
-  const mod = await loadQCGameModule();
-  const session = new BridgeSession(() => new QuantumChessQuantumAdapterWasm(mod));
+  const session = await BridgeSession.create();
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   // One request at a time: the loop takes the next line once this one's reply is written.
   for await (const line of lines) {
