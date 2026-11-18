@@ -41,6 +41,9 @@ export interface QCSandboxSettings {
  * win detection, and event streaming. Works for all game modes --
  * sandbox, vs_ai, online, correspondence, AI vs AI, spectate.
  */
+/** What the race against an abort gives when the abort wins. */
+const ABORTED: unique symbol = Symbol("aborted");
+
 export class QCMatchRunner {
   private readonly config: QCMatchConfig;
   private engine: QCEngine | null = null;
@@ -227,7 +230,14 @@ export class QCMatchRunner {
       let choice: QCMoveChoice;
       let turnMs: number;
       try {
-        choice = await activePlayer.chooseMove(view, explorer, clock);
+        // An abort ends the match at once, without waiting for the player:
+        // a player that never answers can still be stopped. Its answer, or
+        // its error, when it comes is dropped.
+        const asked = activePlayer.chooseMove(view, explorer, clock);
+        asked.catch(() => {});
+        const answer = await Promise.race([asked, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
+        if (answer === ABORTED) return this.endGame(null, "abort", onEvent);
+        choice = answer;
         turnMs = Date.now() - this.turnStartedAt;
       } catch (err) {
         // A stopped match has no winner, whatever its player did on the way

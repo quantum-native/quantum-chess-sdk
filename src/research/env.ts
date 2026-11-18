@@ -357,7 +357,8 @@ export class QCEnv {
     }
     this.ending = resolved;
     this.endings.push(this.ending);
-    this.choices.push(choice);
+    // A copy: the caller may reuse or change its object, and a rebuild replays this one.
+    this.choices.push({ ...choice });
 
     const result = this.ending?.result ?? null;
     const reward = result === null || result === "draw" ? 0 : result === `${mover}_win` ? 1 : -1;
@@ -443,13 +444,6 @@ export class QCEnv {
    * Quotes and backslashes in them are escaped.
    */
   record(players: { white?: string; black?: string } = {}, options: MatchRecordOptions = {}): string {
-    for (const [what, value] of [
-      ["white", players.white],
-      ["black", players.black],
-      ...Object.entries(options.headers ?? {}),
-    ] as [string, unknown][]) {
-      if (typeof value === "string" && /[\r\n]/.test(value)) throw new RangeError(`QCEnv.record: ${what} must not hold a line break`);
-    }
     return gameRecordPgn(
       {
         white: players.white ?? "White",

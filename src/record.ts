@@ -43,6 +43,16 @@ export interface RecordedGame {
  * checkGameRecord.
  */
 export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = {}): string {
+  // A record keeps one tag to a line, so no value written into a tag may
+  // break one. Every tag value passes here, whichever function asked.
+  for (const [what, value] of [
+    ["White", game.white],
+    ["Black", game.black],
+    ...Object.entries(options.headers ?? {}),
+    ["QCRelease", options.release],
+  ] as [string, unknown][]) {
+    if (typeof value === "string" && /[\r\n]/.test(value)) throw new RangeError(`record: the ${what} tag must not hold a line break`);
+  }
   const fen = game.start?.startingFen ?? CLASSICAL_START_FEN;
   const setupMoves = game.start?.setupMoves ?? [];
   const startTags =

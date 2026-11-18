@@ -136,6 +136,10 @@ class FindCommandTest(unittest.TestCase):
         os.environ["QC_SDK_BRIDGE"] = r"node C:\x\bridge.js"
         with mock.patch("os.name", "nt"):
             self.assertEqual(_find_command(None, None), ["node", r"C:\x\bridge.js"])
+        # A quoted Windows path with a space loses its quotes, which Popen adds back.
+        os.environ["QC_SDK_BRIDGE"] = r'"C:\Program Files\nodejs\node.exe" "C:\my sdk\bridge.js"'
+        with mock.patch("os.name", "nt"):
+            self.assertEqual(_find_command(None, None), [r"C:\Program Files\nodejs\node.exe", r"C:\my sdk\bridge.js"])
         os.environ["QC_SDK_BRIDGE"] = "node '/a b/bridge.js'"
         self.assertEqual(_find_command(None, None), ["node", "/a b/bridge.js"])
 

@@ -66,8 +66,18 @@ class BridgeError(RuntimeError):
 
 
 def _split(command: str) -> List[str]:
+    if os.name != "nt":
+        return shlex.split(command)
     # POSIX splitting reads a backslash as an escape, which eats Windows paths.
-    return shlex.split(command, posix=(os.name != "nt"))
+    # Non-POSIX splitting keeps a token's surrounding quotes, and Popen would
+    # quote them again, so they come off here.
+    return [_unquote(t) for t in shlex.split(command, posix=False)]
+
+
+def _unquote(token: str) -> str:
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
+        return token[1:-1]
+    return token
 
 
 def _find_command(command: Optional[Union[str, Sequence[str]]], sdk_dir: Optional[str]) -> List[str]:
