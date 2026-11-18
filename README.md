@@ -382,27 +382,26 @@ For hundreds of games, use `playMatchesInParallel` with a player spec that carri
 
 ### A bot in another language
 
-The reference bot runs in the npm package. To rate a bot written in Python or any other language, write a player whose `chooseMove` asks your bot for its move, and use it as `myBot` in the program above. This one posts the position string and the legal moves to a server and plays the move at the index the server answers:
+The reference bot runs in the npm package. To rate a bot written in Python or any other language, serve it the way the game reaches a bot on a server ([A bot on a server](#a-bot-on-a-server)), and use a player that asks it for each move as `myBot` in the program above:
 
 ```typescript
-import { gameDataToPositionString, type QCPlayer } from "@quantum-native/quantum-chess-sdk";
+import type { QCPlayer } from "@quantum-native/quantum-chess-sdk";
 
 const myBot: QCPlayer = {
   name: "my-bot",
   control: "ai",
-  async chooseMove(view) {
-    const moves = view.legalMoves.choices;
+  async chooseMove(view, _explorer, clock) {
     const reply = await fetch("http://localhost:8080/move", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ position: gameDataToPositionString(view.gameData), moves }),
+      body: JSON.stringify({ view, clock }),
     });
-    return moves[(await reply.json()).index];
+    return reply.json();   // a move object
   },
 };
 ```
 
-A Python server can open the position in the bridge's environment to search it ([Python and the bridge](#python-and-the-bridge)).
+To search, a Python server can open the position in the bridge's environment ([Python and the bridge](#python-and-the-bridge)).
 
 ## The environment
 
@@ -571,7 +570,29 @@ export default {
 };
 ```
 
-In the game's setup for a game against the computer, pick **Your engine** as the opponent (a Premium feature), then **Upload File**, and choose your `.js` file. Your bot plays as the opponent. Edit the file and upload it again to iterate. **URL** takes the module's URL instead.
+In the game's setup for a game against the computer, pick **Your engine** as the opponent (a Premium feature), then **Upload File**, and choose your `.js` file. Your bot plays as the opponent. Edit the file and upload it again to iterate. **URL** takes the module's URL, an HTTP endpoint or a WebSocket address instead.
+
+### A bot on a server
+
+The game sends the bot each position and plays the move it answers, so the server can be written in any language.
+
+**HTTP.** The server receives a `POST` of `{ view, clock }` as JSON and returns a move object. The view arrives whole, `legalMoves.choices` included, so the server picks from that:
+
+```python
+from flask import Flask, request, jsonify
+import random
+
+app = Flask(__name__)
+
+@app.route("/move", methods=["POST"])
+def choose_move():
+    moves = request.json["view"]["legalMoves"]["choices"]
+    return jsonify(random.choice(moves))
+
+app.run(port=8080)
+```
+
+**WebSocket.** The connection stays open, so the server can think during the opponent's turn. The game sends `{ type: "chooseMove", requestId, view, clock }`, and the server answers `{ requestId, choice }`, with the move object as `choice`. The game also sends `{ type: "opponentMove", move, view }` and `{ type: "gameOver", result }`.
 
 ## Reference
 
