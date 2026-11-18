@@ -17,10 +17,10 @@ Run a script with `npx tsx`, as in `npx tsx research/sprt-simulation.ts`. Each s
 - `games.pgn` holds the games as Quantum Chess PGN records.
 - `games.json` has one row per game: the two depths, the opening, each side's search seed, the result and why the game ended.
 - `guard.json` lists every move the king guard or a certain capture chose, with the position before it.
-- `strength.json` holds the ratings, the six matches and the method's settings. `reference-bot/table.ts` turns it into the rating paper's two tables and into `src/reference-bot-strength.ts`.
+- `strength.json` holds the six matches and the method's settings. It also holds a table of Bradley–Terry ratings that the script fitted at the time, which the SDK no longer reports. `reference-bot/table.ts` turns the matches into the rating paper's table and into `src/reference-bot-strength.ts`.
 
 `reference-bot/openings.json` holds the 50 openings, and `reference-bot/openings.ts` is the script that drew them.
 
-`npx tsx research/reference-bot/measure.ts --refit` fits the ratings again from `games.json` without playing a game. A full run plays all 600 games and takes hours.
+`npx tsx research/reference-bot/measure.ts` plays a full run, all 600 games, which takes hours.
 
 The games are records of the engine's own measurements, so a new run plays different games. Replaying `games.pgn` forces every recorded outcome and reaches the same positions.

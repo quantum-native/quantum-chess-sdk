@@ -42,11 +42,10 @@ undone move no longer leaves the quantum state wider.
   and `luckAdjustedElo` take measurement luck out of a score with a weight
   fixed in advance.
 - Statistics for comparing players: `eloFromGames` and `eloFromPairs` with
-  adjusted Wald intervals that keep their width at a perfect score; `sprt`,
-  the generalized SPRT over the outcomes' distribution, whose error rates
-  stay near the ones asked for even when it stops after a few games; and
-  `bradleyTerry`, which refuses games no finite rating fits and fits that
-  don't converge, with `priorDraws` to regularize.
+  adjusted Wald intervals that keep their width at a perfect score, and
+  `sprt`, the generalized SPRT over the outcomes' distribution, whose
+  error rates stay near the ones asked for even when it stops after a few
+  games.
 - `view.pairs` gives a player the joint occupancy and relative phase of
   every pair of superposed squares.
 - `playMatch` returns the game's PGN 1.0 record and can start from setup
@@ -176,8 +175,8 @@ undone move no longer leaves the quantum state wider.
   `CLASSICAL_RULES` is no longer exported.
 - The tournament runner is gone: `QCTournamentRunner`, its types,
   `computeStandings` and the pairing functions. Two of its four formats never
-  ran. Play the games with `playMatchesInParallel` and rate them with
-  `bradleyTerry`.
+  ran. Play the games with `playMatchesInParallel` and rate each pair of
+  players with `eloFromMatches`.
 - A player that throws while choosing ends the match `player_exception`,
   whatever the error. The reason `oom` is gone; the match diagnostics still
   say `search_oom` when the search ran out of memory.

@@ -7,8 +7,8 @@
 // Node only. The build ships in the package's ai/ folder and is checked
 // against its SHA-256 before it runs.
 //
-// Its strength table (Elo by depth, measured by this SDK's own runner and
-// statistics) is REFERENCE_BOT_STRENGTH in reference-bot-strength.ts, which
+// Its strength table (the match between each pair of depths, measured by
+// this SDK's own runner and statistics) is REFERENCE_BOT_STRENGTH in reference-bot-strength.ts, which
 // research/reference-bot/table.ts writes from the run; the rating paper gives
 // the method.
 

@@ -1,6 +1,6 @@
 // Match statistics: Elo with confidence intervals from game results or from
-// seat-swapped pairs, a sequential probability ratio test, and a
-// Bradley-Terry fit over many players. Written from the published methods:
+// seat-swapped pairs, and a sequential probability ratio test. Written from
+// the published methods:
 //
 //   Elo and the logistic score curve: A. Elo, The Rating of Chessplayers,
 //     Past and Present (1978).
@@ -14,9 +14,6 @@
 //     Fishtest runs, each hypothesis's distribution the empirical-likelihood
 //     maximum under its mean (A. B. Owen, "Empirical Likelihood", Chapman &
 //     Hall/CRC, 2001).
-//   Bradley-Terry by minorization-maximization: D. R. Hunter, "MM
-//     algorithms for generalized Bradley-Terry models", Ann. Stat. 32 (2004)
-//     384-406.
 //
 // Luck from measurements doesn't bias these estimates: each draw is fair for
 // whoever makes it, so it averages out over games. It widens the intervals.
@@ -273,145 +270,6 @@ function logLikelihoodAtMean(xs: readonly number[], p: readonly number[], s: num
   }
   const lambda = (lo + hi) / 2;
   return p.reduce((a, pk, k) => a + pk * Math.log(pk / (1 + lambda * d[k])), 0);
-}
-
-// ---------------------------------------------------------------------------
-// Bradley-Terry over many players
-// ---------------------------------------------------------------------------
-
-/** One game between two players, by name: 1 white won, 0.5 drawn, 0 black won. */
-export interface PlayedGame {
-  white: string;
-  black: string;
-  score: 0 | 0.5 | 1;
-}
-
-export interface BradleyTerryOptions {
-  /** A player whose rating is fixed at 0 (default: ratings average to 0). */
-  anchor?: string;
-  /** Stop when no rating moves by more than this many Elo. Default 1e-6. */
-  tolerance?: number;
-  /** Iterations before the fit is refused as not converged. Default 10,000. */
-  maxIterations?: number;
-  /**
-   * Virtual draws added between every pair of players that met, a prior
-   * that pulls each pair's ratings toward each other by about as much as
-   * that many drawn games would. Default 0, the plain maximum likelihood
-   * fit. With 1 or more every connected set of games has finite ratings.
-   */
-  priorDraws?: number;
-}
-
-/**
- * Elo ratings from a set of games by maximum likelihood under the
- * Bradley-Terry model, P(i beats j) = g_i / (g_i + g_j) with g = 10^(elo/400),
- * a draw counting half a win to each side. Fitted by Hunter's MM iteration.
- *
- * The fit has finite ratings exactly when, however the players are split in
- * two, someone in each half took points from someone in the other (Ford's
- * condition): every player must reach every other along "scored against"
- * steps, a draw being a step both ways. Games that fail it are refused, as is
- * a fit that hasn't settled within maxIterations, rather than returning
- * ratings that depend on when the iteration stopped. `priorDraws` makes any
- * connected set of games pass.
- */
-export function bradleyTerry(games: readonly PlayedGame[], options: BradleyTerryOptions = {}): Map<string, number> {
-  const names = [...new Set(games.flatMap((g) => [g.white, g.black]))];
-  const index = new Map(names.map((n, i) => [n, i]));
-  const k = names.length;
-  const wins = new Float64Array(k);
-  const played = new Float64Array(k);
-  const pairs = new Map<number, number>(); // i * k + j (i < j) -> games played
-  const prior = options.priorDraws ?? 0;
-  if (!(prior >= 0) || !Number.isFinite(prior)) throw new RangeError(`bradleyTerry: priorDraws ${prior} is not a finite number 0 or more`);
-  /** took[i] holds every j that i took points from. */
-  const took = names.map(() => new Set<number>());
-  for (const g of games) {
-    const i = index.get(g.white)!;
-    const j = index.get(g.black)!;
-    if (i === j) throw new Error("bradleyTerry: a player can't play itself");
-    wins[i] += g.score;
-    wins[j] += 1 - g.score;
-    played[i]++;
-    played[j]++;
-    if (g.score > 0) took[i].add(j);
-    if (g.score < 1) took[j].add(i);
-    const key = Math.min(i, j) * k + Math.max(i, j);
-    pairs.set(key, (pairs.get(key) ?? 0) + 1);
-  }
-  if (prior > 0) {
-    for (const [key, n] of pairs) {
-      const i = Math.floor(key / k);
-      const j = key % k;
-      pairs.set(key, n + prior);
-      wins[i] += prior / 2;
-      wins[j] += prior / 2;
-      played[i] += prior;
-      played[j] += prior;
-      took[i].add(j);
-      took[j].add(i);
-    }
-  }
-  const unreached = unreachedByScoring(took);
-  if (unreached !== null) {
-    throw new Error(`bradleyTerry: ${names[unreached.to]} can't be reached from ${names[unreached.from]} by players scoring against each other, so the ratings are not finite (Ford's condition)`);
-  }
-  let gamma = new Float64Array(k).fill(1);
-  const tolerance = options.tolerance ?? 1e-6;
-  const maxIterations = options.maxIterations ?? 10_000;
-  let converged = k < 2;
-  for (let iter = 0; iter < maxIterations && !converged; iter++) {
-    const denom = new Float64Array(k);
-    for (const [key, n] of pairs) {
-      const i = Math.floor(key / k);
-      const j = key % k;
-      const t = n / (gamma[i] + gamma[j]);
-      denom[i] += t;
-      denom[j] += t;
-    }
-    const next = new Float64Array(k);
-    let logMean = 0;
-    for (let i = 0; i < k; i++) {
-      next[i] = wins[i] / denom[i];
-      logMean += Math.log(next[i]) / k;
-    }
-    for (let i = 0; i < k; i++) next[i] /= Math.exp(logMean);
-    let moved = 0;
-    for (let i = 0; i < k; i++) moved = Math.max(moved, Math.abs(400 * Math.log10(next[i] / gamma[i])));
-    gamma = next;
-    if (moved < tolerance) {
-      converged = true;
-      break;
-    }
-  }
-  if (!converged) throw new Error(`bradleyTerry: the fit hadn't settled to ${tolerance} Elo after ${maxIterations} iterations`);
-  const elo = names.map((_, i) => 400 * Math.log10(gamma[i]));
-  const shift = options.anchor !== undefined ? elo[index.get(options.anchor) ?? -1] : 0;
-  if (shift === undefined) throw new Error(`bradleyTerry: no games for anchor ${options.anchor}`);
-  return new Map(names.map((n, i) => [n, elo[i] - shift]));
-}
-
-/**
- * A pair (from, to) where `to` can't be reached from `from` along took[]
- * steps, in either direction of the check, or null when every player reaches
- * every other (the step graph is strongly connected).
- */
-function unreachedByScoring(took: readonly Set<number>[]): { from: number; to: number } | null {
-  const k = took.length;
-  if (k < 2) return null;
-  const back = took.map(() => new Set<number>());
-  took.forEach((outs, i) => outs.forEach((j) => back[j].add(i)));
-  for (const [edges, forward] of [[took, true], [back, false]] as const) {
-    const seen = new Set<number>([0]);
-    const queue = [0];
-    while (queue.length > 0) {
-      for (const j of edges[queue.pop()!]) if (!seen.has(j)) { seen.add(j); queue.push(j); }
-    }
-    for (let i = 0; i < k; i++) {
-      if (!seen.has(i)) return forward ? { from: 0, to: i } : { from: i, to: 0 };
-    }
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------

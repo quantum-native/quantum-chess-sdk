@@ -103,8 +103,7 @@ An object matches when it has the same keys and every value matches.
 
 Each entry is `{"fn", "args", "expect"}` or `{"fn", "args", "refuses": true}`.
 `fn` is the function's name in the rating paper's appendix, and `args` the
-list of its arguments in order. `expect` is the value the call returns, with
-a `Map` written as an object. A number that is infinite is written as the
+list of its arguments in order. `expect` is the value the call returns. A number that is infinite is written as the
 string `"inf"` or `"-inf"`. An entry with `refuses` expects the call to throw.
 
 `expect` may hold fewer fields than the function returns. The check compares
@@ -135,5 +134,4 @@ The check compares integers, strings, booleans and `null` exactly.
 | a plane value | 1e-6 |
 | a number in a bridge reply or a square pair | 1e-9 |
 | a coherence's argument (`radians`) | 1e-9 as an angle, so π and -π agree |
-| a rating of `bradleyTerry` | 1e-3 |
-| any other number `v` of the statistics | 1e-6 × max(1, \|v\|) |
+| a number `v` of the statistics | 1e-6 × max(1, \|v\|) |

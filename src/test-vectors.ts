@@ -12,7 +12,6 @@ import type { QuantumChessQuantumAdapterWasm } from "./quantum";
 import { BridgeSession } from "./bridge";
 import { OBSERVATION_PLANES, OBSERVATION_SIZE } from "./research/encoding";
 import {
-  bradleyTerry,
   eloFromGames,
   eloFromPairs,
   eloFromScore,
@@ -111,7 +110,6 @@ export interface TestVectorMismatch {
 
 export const PLANE_TOLERANCE = 1e-6;
 export const BRIDGE_NUMBER_TOLERANCE = 1e-9;
-export const RATING_TOLERANCE = 1e-3;
 export const STATISTICS_TOLERANCE = 1e-6;
 
 /** The string a vector writes where any value matches. */
@@ -191,8 +189,6 @@ const STATISTICS_COMPARE: CompareOptions = {
   subset: true,
 };
 
-const RATING_COMPARE: CompareOptions = { close: (e, a) => Math.abs(e - a) <= RATING_TOLERANCE, subset: true };
-
 type Reply = { ok: boolean; result?: unknown; error?: { code: string } };
 
 /** A reply as it reads after its trip through JSON. */
@@ -239,7 +235,6 @@ const STATISTICS: Record<string, (...args: never[]) => unknown> = {
   eloFromPairs,
   pairCounts,
   sprt,
-  bradleyTerry,
   measurementLuck,
   fitLuckWeight,
   luckAdjustedElo,
@@ -421,7 +416,6 @@ function checkStatistic(v: StatisticsVector): Difference | null {
   } catch (e) {
     return v.refuses ? null : { field: v.fn, expected: v.expect, actual: `refused: ${(e as Error).message}` };
   }
-  if (actual instanceof Map) actual = Object.fromEntries(actual);
   if (v.refuses) return { field: v.fn, expected: "a refusal", actual };
-  return difference(v.expect, actual, v.fn === "bradleyTerry" ? RATING_COMPARE : STATISTICS_COMPARE, v.fn);
+  return difference(v.expect, actual, STATISTICS_COMPARE, v.fn);
 }

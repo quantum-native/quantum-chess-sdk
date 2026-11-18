@@ -135,7 +135,6 @@ export {
   legalActionIndices,
 } from "./research/encoding";
 export {
-  bradleyTerry,
   eloFromGames,
   eloFromMatches,
   eloFromPairs,
@@ -147,7 +146,6 @@ export {
   pairCounts,
   scoreFromElo,
   sprt,
-  type BradleyTerryOptions,
   type EloEstimate,
   type GameCounts,
   type GameLuck,
@@ -157,7 +155,6 @@ export {
   type MatchElo,
   type MatchEloOptions,
   type PairCounts,
-  type PlayedGame,
   type RatedMatch,
   type SprtOptions,
   type SprtResult,
