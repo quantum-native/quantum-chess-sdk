@@ -30,7 +30,7 @@ def main(argv: list) -> int:
     target.mkdir(parents=True, exist_ok=True)
     if not (target / "package.json").exists():
         (target / "package.json").write_text('{"private": true}\n')
-    print(f"installing {PACKAGE} into {target}; the engine it carries is under its own licence (see its LICENSE.md)")
+    print(f"installing {PACKAGE} into {target}; the engine it carries is under its own licence (see its LICENSE.md)", flush=True)
     return subprocess.call([npm, "install", "--no-fund", "--no-audit", INSTALL_SPEC], cwd=target)
 
 

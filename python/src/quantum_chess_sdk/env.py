@@ -120,7 +120,10 @@ class Env:
 
     def observe_numpy(self):  # type: ignore[no-untyped-def]
         """:meth:`observe` as a numpy array of shape (planes, 8, 8), rank-major. Needs numpy."""
-        import numpy as np  # optional dependency
+        try:
+            import numpy as np  # optional dependency
+        except ModuleNotFoundError as e:
+            raise ModuleNotFoundError("observe_numpy needs numpy: pip install 'quantum-chess-sdk[numpy]'", name="numpy") from e
 
         raw = base64.b64decode(self._call("env.observe")["planes"])
         return np.frombuffer(raw, dtype="<f4").reshape(self.observation_planes, 8, 8).copy()

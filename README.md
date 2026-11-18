@@ -78,7 +78,7 @@ const myBot: QCPlayer = {
 export default myBot;
 ```
 
-That is a complete bot. A **player** is an object with a `name`, a `control` and `chooseMove`. A bot is a player whose `control` is `"ai"`.
+That is a complete bot. Save it as `my-bot.ts`: the programs below import it from there, and the game's upload (see [Playing your bot in the game](#playing-your-bot-in-the-game)) takes a module whose default export is a bot. A **player** is an object with a `name`, a `control` and `chooseMove`. A bot is a player whose `control` is `"ai"`.
 
 `chooseMove` receives:
 
@@ -205,7 +205,7 @@ A **match** is one game between two players. `createGameRunner` loads the engine
 
 ```typescript
 import { createGameRunner, RandomPlayer } from "@quantum-native/quantum-chess-sdk";
-import { myBot } from "./my-bot.js";
+import myBot from "./my-bot.js";
 
 const runner = await createGameRunner();
 const result = await runner.playMatch(myBot, new RandomPlayer("random"), {
@@ -294,7 +294,7 @@ A player object can't pass between threads, so each worker thread builds its pla
 ```javascript
 // players.js
 import { createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
-import { myBot } from "./my-bot.js";
+import myBot from "./my-bot.js";
 
 export function createPlayer(spec) {
   return spec === "mine" ? myBot : createReferenceBot({ depth: 1 });
@@ -315,14 +315,14 @@ This section takes a bot to a rating against the reference bot that another rese
 The program below does this at depth 1 from 10 openings, 20 games. [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`. From an npm install, fetch the openings first:
 
 ```bash
-curl -O https://raw.githubusercontent.com/quantum-native/quantum-chess-sdk/main/research/reference-bot/openings.json
+curl -O https://raw.githubusercontent.com/quantum-native/quantum-chess-sdk/v1.0.0/research/reference-bot/openings.json
 ```
 
 ```typescript
 import { readFileSync, writeFileSync } from "node:fs";
 import { SDK_SPEC, createGameRunner, eloFromMatches, type PlayedMatch } from "@quantum-native/quantum-chess-sdk";
 import { REFERENCE_BOT_BUILD, createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
-import { myBot } from "./my-bot.js";
+import myBot from "./my-bot.js";
 
 const DEPTH = 1;
 const OPENINGS = 10;   // the strength run used all 50
