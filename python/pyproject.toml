@@ -22,7 +22,7 @@ classifiers = [
 numpy = ["numpy>=1.21"]
 
 [project.urls]
-Homepage = "https://quantumchess.net"
+Homepage = "https://chess.quantumnative.io"
 Source = "https://github.com/quantum-native/quantum-chess-sdk"
 
 [tool.setuptools.packages.find]

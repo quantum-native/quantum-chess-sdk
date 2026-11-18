@@ -8,7 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/quantum-native/quantum-chess-sdk.git"
   },
-  "homepage": "https://quantumchess.net",
+  "homepage": "https://chess.quantumnative.io",
   "keywords": [
     "quantum-chess",
     "chess",
