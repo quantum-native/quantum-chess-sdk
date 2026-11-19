@@ -284,12 +284,12 @@ export function checkTestVectorsWith(
   }
 
   for (const [i, v] of (file.notActions ?? []).entries()) {
-    const d = refused(call(session, "action.decode", { action: v.action }), "action.decode", "bad_move");
+    const d = refused(call(session, "action.decode", { action: v.action }), "action.decode", "bad_request");
     if (d) miss("notActions", i, v, d);
   }
 
   for (const [i, v] of (file.notEncodable ?? []).entries()) {
-    const d = refused(call(session, "action.encode", { move: v.move }), "action.encode", "bad_move");
+    const d = refused(call(session, "action.encode", { move: v.move }), "action.encode", "bad_request");
     if (d) miss("notEncodable", i, v, d);
   }
 

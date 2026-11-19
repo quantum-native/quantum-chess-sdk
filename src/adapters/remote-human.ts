@@ -39,7 +39,7 @@ export class RemoteHumanPlayer implements HumanPlayer {
 
   async chooseMove(
     _view: QCEngineView,
-    _explorer: QCExplorer | null,
+    _explorer: QCExplorer,
     _clock: QCClock | null
   ): Promise<QCMoveChoice> {
     return this.connection.waitForMove();

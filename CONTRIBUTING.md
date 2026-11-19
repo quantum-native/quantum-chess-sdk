@@ -44,16 +44,17 @@ Most of the code is developed in the Quantum Chess monorepo and copied here by `
 
 ```
 src/
-  index.ts          # the "." entry: players, explorer, matches, environment, records, statistics
+  index.ts          # the "." entry: players, explorer, matches, encodings, records, statistics
   app.ts, app-node.ts # the engine and the transports the game app uses; not published
-  node.ts           # the "./node" entry: reference bot, parallel matches, bridge, test vectors
+  node.ts           # the "./node" entry: reference bot, rating, parallel matches, bridge, test vectors
   core/             # board, moves and rules (vendored)
   quantum/          # the quantum engine and its adapter (vendored)
   adapters/         # players: random, the reference bot's worker, and the app's transports
-  research/         # the environment, encodings and statistics
+  research/         # the encodings and statistics
   match-runner.ts   # the game loop: turns, clocks, endings
   stack-explorer.ts # the explorer: apply and undo for lookahead
-  game-runner.ts    # createGameRunner
+  game-runner.ts    # playMatch
+  rating.ts         # rateAgainstReferenceBot
   types.ts          # public types (QCPlayer, QCMoveChoice and the rest)
 ai/                 # the reference bot's engine (aqaqaq)
 python/             # the Python client for the bridge

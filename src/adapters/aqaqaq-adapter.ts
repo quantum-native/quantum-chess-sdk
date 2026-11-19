@@ -5,11 +5,11 @@ import type {
   QCExplorer,
   QCMoveChoice,
   QCMoveMeta,
-  QCMoveSource,
   QCClock,
   QCGameResult,
   QCLegalMove
 } from "../types";
+import type { QCMoveSource } from "../move-source";
 import { isLegalChoice, moveStringToChoice } from "../move-choice";
 import { budgetMs, BUDGET_FLOOR_MS } from "../time-budget";
 import { findCertainKingCapture, guardKingSafety } from "../king-risk";
@@ -264,7 +264,7 @@ export class AqaqaqAdapter implements QCPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    explorer: QCExplorer | null,
+    explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
     const { choice, meta } = await this.pick(view, explorer, clock);
@@ -274,7 +274,7 @@ export class AqaqaqAdapter implements QCPlayer {
   /** Every path to a move; chooseMove stamps the result. */
   private async pick(
     gameView: QCEngineView,
-    explorer: QCExplorer | null,
+    explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<Picked> {
     // A bot without its own quantum moves is offered none, so neither the
@@ -364,7 +364,7 @@ export class AqaqaqAdapter implements QCPlayer {
   private searchOptions(view: QCEngineView) {
     return {
       maxDepthPly: this.options.maxDepthPly,
-      quantumEnabled: this.options.quantumEnabled ?? view.quantumEnabled,
+      quantumEnabled: this.options.quantumEnabled ?? view.rules.quantumEnabled,
       difficulty: this.options.difficulty ?? 50,
       taste: this.options.taste,
       // The engine's board can hold probabilities the game's simulator does
@@ -398,22 +398,16 @@ export class AqaqaqAdapter implements QCPlayer {
     if (this.options.strict) throw new AqaqaqFallbackError(reason, cause);
   }
 
-  /**
-   * The king guard around a searched move. Off: the move stands. On with
-   * no explorer: the move stands and the meta says the guard couldn't look.
-   */
+  /** The king guard around a searched move. Off: the move stands. */
   private guard(
     view: QCEngineView,
-    explorer: QCExplorer | null,
+    explorer: QCExplorer,
     picked: Picked,
     alternatives: QCMoveChoice[],
     deadline: number,
     guardMs: number
   ): Picked {
     if (!this.kingGuard) return picked;
-    if (!explorer) {
-      return { choice: picked.choice, meta: { reason: "no_explorer", ...picked.meta } };
-    }
     // The guard gets guardMs from when it starts, and never runs past the
     // move's deadline plus that share: a search that overran eats into it.
     // Without a time limit it runs to the end.
@@ -457,36 +451,34 @@ export class AqaqaqAdapter implements QCPlayer {
    */
   private async fallback(
     view: QCEngineView,
-    explorer: QCExplorer | null,
+    explorer: QCExplorer,
     deadline: number,
     reason: string,
     cause: unknown
   ): Promise<Picked> {
     this.refuseInStrict(reason, cause);
 
-    if (explorer) {
-      const steps: Array<{ source: QCMoveSource; depth: number; maxMs: number; samples: number }> = [
-        { source: "fallback_d3", depth: 3, maxMs: FALLBACK_D3_MAX_MS, samples: 4 },
-        { source: "fallback_d1", depth: 1, maxMs: FALLBACK_D1_MAX_MS, samples: 2 }
-      ];
-      for (const step of steps) {
-        try {
-          const search = new PureSDKAdapter(step.source, {
-            maxDepth: step.depth,
-            maxTimeMs: Math.max(FALLBACK_MIN_MS, Math.min(step.maxMs, deadline - Date.now())),
-            sampleCount: step.samples
-          });
-          const move = await search.chooseMove(view, explorer, null);
-          if (!isLegalChoice(move, view.legalMoves)) throw new Error(`illegal fallback move ${JSON.stringify(move)}`);
-          console.warn(`[Aqaqaq] Fallback: ${step.source} played (${reason}).`);
-          const { meta, ...choice } = move;
-          return {
-            choice: choice as QCMoveChoice,
-            meta: compact({ source: step.source, reason, depth: meta?.depth, scoreCp: meta?.scoreCp })
-          };
-        } catch (e) {
-          console.warn(`[Aqaqaq] Fallback: ${step.source} failed:`, e);
-        }
+    const steps: Array<{ source: QCMoveSource; depth: number; maxMs: number; samples: number }> = [
+      { source: "fallback_d3", depth: 3, maxMs: FALLBACK_D3_MAX_MS, samples: 4 },
+      { source: "fallback_d1", depth: 1, maxMs: FALLBACK_D1_MAX_MS, samples: 2 }
+    ];
+    for (const step of steps) {
+      try {
+        const search = new PureSDKAdapter(step.source, {
+          maxDepth: step.depth,
+          maxTimeMs: Math.max(FALLBACK_MIN_MS, Math.min(step.maxMs, deadline - Date.now())),
+          sampleCount: step.samples
+        });
+        const move = await search.chooseMove(view, explorer, null);
+        if (!isLegalChoice(move, view.legalMoves)) throw new Error(`illegal fallback move ${JSON.stringify(move)}`);
+        console.warn(`[Aqaqaq] Fallback: ${step.source} played (${reason}).`);
+        const { meta, ...choice } = move;
+        return {
+          choice: choice as QCMoveChoice,
+          meta: compact({ source: step.source, reason, depth: meta?.depth, scoreCp: meta?.scoreCp })
+        };
+      } catch (e) {
+        console.warn(`[Aqaqaq] Fallback: ${step.source} failed:`, e);
       }
     }
 

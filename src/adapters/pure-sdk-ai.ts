@@ -257,13 +257,9 @@ export class PureSDKAdapter implements QCPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    explorer: QCExplorer | null,
+    explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
-    if (!explorer) {
-      return this.fallbackMove(view);
-    }
-
     // Set time budget
     const timeLimit = clock
       ? Math.min(clock.remainingMs * this.opts.clockFraction, this.opts.maxTimeMs)
@@ -1017,23 +1013,6 @@ export class PureSDKAdapter implements QCPlayer {
     return this.timeUp;
   }
 
-  private fallbackMove(view: QCEngineView): QCMoveChoice {
-    // Pick best capture, or random move
-    // Each pair of squares once: a promotion as a queen.
-    const moves = view.legalMoves.filter((m) => !isUnderpromotion(m));
-    const captures = moves.filter((m): m is QCLegalMove & { type: "standard" } => m.type === "standard" && isCapture(view, m));
-    if (captures.length > 0) {
-      const best = captures.reduce((a, b) => {
-        const aVal = ABS_PIECE_VAL[view.gameData.board.pieces[a.to]] ?? 0;
-        const bVal = ABS_PIECE_VAL[view.gameData.board.pieces[b.to]] ?? 0;
-        return bVal > aVal ? b : a;
-      });
-      return { ...best, meta: { source: "pure_sdk", reason: "no_explorer", depth: 0 } };
-    }
-
-    const all = moves.filter((c) => !this.classicalOnly || c.type === "standard");
-    return { ...all[Math.floor(Math.random() * all.length)], meta: { source: "pure_sdk", reason: "no_explorer", depth: 0 } };
-  }
 }
 
 /** Whether a standard move is a capture by its variant, as qc-core reads it off the board. */

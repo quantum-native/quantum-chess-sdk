@@ -14,13 +14,11 @@ import {
   type RulesConfig,
 } from "./core";
 
-import type { QCGameResult, QCMatchConfig, QCMoveRecord } from "./types";
+import type { QCGameResult, QCMoveRecord } from "./types";
 
 export interface MatchRecordOptions {
   /** Extra or overriding tags (Event, Site, Date, Round...). */
   headers?: Partial<PgnHeaders>;
-  /** The release writing the record, as QCRelease. Leave out for builds that aren't releases. */
-  release?: string;
 }
 
 /** A finished or stopped game, as gameRecordPgn writes it. */
@@ -49,7 +47,6 @@ export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = 
     ["White", game.white],
     ["Black", game.black],
     ...Object.entries(options.headers ?? {}),
-    ["QCRelease", options.release],
   ] as [string, unknown][]) {
     if (typeof value === "string" && /[\r\n]/.test(value)) throw new RangeError(`record: the ${what} tag must not hold a line break`);
   }
@@ -65,7 +62,7 @@ export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = 
     headers: { White: game.white, Black: game.black, ...options.headers },
     moves: game.moves.map((m) => ({ moveString: m.moveString, notation: m.moveString, ply: m.ply })),
     result: game.result,
-    versions: { rulesVersion: QC_RULES_VERSION, ruleset: game.rules, ...(options.release ? { release: options.release } : {}) },
+    versions: { rulesVersion: QC_RULES_VERSION, ruleset: game.rules },
     ...(game.endingMeasurement ? { endingMeasurement: [...game.endingMeasurement] } : {}),
     ...startTags,
   });
@@ -75,24 +72,4 @@ export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = 
 export function pgnResultOf(result: QCGameResult["result"], reason: QCGameResult["reason"]): PgnResult {
   if (result === null || reason === "max_ply" || reason === "abort") return "*";
   return result === "white_win" ? "1-0" : result === "black_win" ? "0-1" : "1/2-1/2";
-}
-
-/**
- * The record of a match the runner finished. `config` is the config the match
- * ran with; its rules become the QCRuleset tag and its starting position the
- * FEN and QCSetup tags.
- */
-export function matchRecordPgn(config: QCMatchConfig, result: QCGameResult, options: MatchRecordOptions = {}): string {
-  return gameRecordPgn(
-    {
-      white: config.white.name,
-      black: config.black.name,
-      rules: config.rules,
-      ...(config.startingPosition ? { start: config.startingPosition } : {}),
-      moves: result.moveHistory,
-      result: pgnResultOf(result.result, result.reason),
-      ...(result.endingMeasurement ? { endingMeasurement: result.endingMeasurement } : {}),
-    },
-    options,
-  );
 }

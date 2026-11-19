@@ -20,6 +20,7 @@ import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
 import { QCEngine } from "./engine";
 import { moveStringToChoice } from "./move-choice";
+import type { QCExecuteOptions } from "./types";
 
 /** One square with a label or a nonzero probability. */
 export interface ReferenceSquare {
@@ -172,10 +173,11 @@ export function comparePositions(
   return null;
 }
 
-function forceFor(move: string): "m0" | "m1" | "random" {
+/** The outcome a recorded move string carries, if it measures. */
+function recordedOutcome(move: string): QCExecuteOptions {
   const parsed = parseMoveString(move);
-  if (!parsed?.doesMeasurement) return "random";
-  return parsed.measurementOutcome === 1 ? "m1" : "m0";
+  if (!parsed?.doesMeasurement) return {};
+  return { outcome: parsed.measurementOutcome === 1 ? "m1" : "m0" };
 }
 
 /**
@@ -205,9 +207,7 @@ export function checkReferenceGame(
       if (next === null) break;
       const choice = moveStringToChoice(next);
       if (!choice) return miss(i, { field: "move", expected: next, actual: "unreadable" });
-      engine.setForceMeasurement(forceFor(next));
-      const result = engine.executeMove(choice);
-      engine.setForceMeasurement("random");
+      const result = engine.executeMove(choice, recordedOutcome(next));
       if (!result.success) return miss(i, { field: "move", expected: next, actual: `refused: ${result.error}` });
       const played = engine.getMoveHistory().at(-1)!.moveString;
       if (played !== next) return miss(i, { field: "move", expected: next, actual: played });

@@ -5,7 +5,7 @@
 import { isSuperposed, type QChessGameData } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 
-import type { QCEngineView, QCSquarePair } from "./types";
+import type { QCSquarePair } from "./types";
 
 /** Every pair of superposed squares, a < b, read from the simulation now. */
 export function readSquarePairs(gameData: Readonly<QChessGameData>, quantum: QuantumChessAdapter): QCSquarePair[] {
@@ -22,30 +22,4 @@ export function readSquarePairs(gameData: Readonly<QChessGameData>, quantum: Qua
     }
   }
   return pairs;
-}
-
-/**
- * A view with its `pairs` read on first access. `current` names the game
- * data the engine holds now; the engine replaces that object on every move,
- * undo and measurement, so a view whose game data is no longer current
- * refuses to read a state it doesn't describe.
- */
-export function viewWithPairs(
-  view: Omit<QCEngineView, "pairs">,
-  quantum: QuantumChessAdapter,
-  current: () => Readonly<QChessGameData>,
-): QCEngineView {
-  let pairs: readonly QCSquarePair[] | null = null;
-  return Object.defineProperty(view, "pairs", {
-    enumerable: true,
-    get(): readonly QCSquarePair[] {
-      if (pairs === null) {
-        if (current() !== view.gameData) {
-          throw new Error("view.pairs: the position has changed since this view was made; take a new view");
-        }
-        pairs = Object.freeze(readSquarePairs(view.gameData, quantum));
-      }
-      return pairs;
-    },
-  }) as QCEngineView;
 }

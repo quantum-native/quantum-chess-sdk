@@ -41,9 +41,7 @@ function lcg(s: number) {
 
 /** Whether the legal action measures; every action legalActions lists is legal, so chance never refuses it. */
 function measures(explorer: QCExplorer, action: number): boolean {
-  const chance = explorer.chance(action);
-  if (!chance.success) throw new Error(`openings: chance refused legal action ${action} (${chance.refusal})`);
-  return chance.measurementPassProbability !== undefined;
+  return explorer.chance(action) !== undefined;
 }
 
 const rand = lcg(seed);

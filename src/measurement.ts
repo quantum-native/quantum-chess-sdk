@@ -2,11 +2,7 @@
 //
 // The engine measures one AND-combined condition per move. Which squares go
 // into that condition depends on the move's variant, and knowing it lets us
-// answer two questions from the board alone:
-//
-//   - what to report to a search as the branch weight, and
-//   - whether undoing the move needs a replay (an uncertain measurement
-//     destroys amplitudes; a certain one destroys nothing).
+// say from the board alone what to report to a search as the branch weight.
 
 import {
   buildStandardMoveFromSquares,
@@ -15,6 +11,7 @@ import {
   MoveVariant,
   type QChessGameData,
   type QChessMove,
+  slidePathSquares,
 } from "./core";
 
 import type { QCMoveChoice } from "./types";
@@ -36,7 +33,7 @@ export function moveHasMeasurement(move: Pick<QChessMove, "variant">): boolean {
  */
 function castleMeasuredSquares(move: QChessMove): number[] {
   const king = move.square1;
-  return squaresBetween(king, move.type === MoveType.KingSideCastle ? king + 3 : king - 3);
+  return slidePathSquares(king, move.type === MoveType.KingSideCastle ? king + 3 : king - 3);
 }
 
 /**
@@ -65,91 +62,7 @@ export function measurementReadsSuperposition(gameData: QChessGameData, move: QC
     return superposed(move.square2);
   }
   if (superposed(move.square1)) return true;
-  return move.type === MoveType.Slide && squaresBetween(move.square1, move.square2).some(superposed);
-}
-
-/** Squares strictly between two squares on a shared rank, file, or diagonal. */
-export function squaresBetween(from: number, to: number): number[] {
-  const fileStep = Math.sign((to & 7) - (from & 7));
-  const rankStep = Math.sign((to >> 3) - (from >> 3));
-  const step = rankStep * 8 + fileStep;
-  if (step === 0) return [];
-  const out: number[] = [];
-  for (let sq = from + step; sq !== to; sq += step) {
-    if (sq < 0 || sq > 63) return []; // not a straight line; nothing between
-    out.push(sq);
-  }
-  return out;
-}
-
-/**
- * Probability that a measuring move goes through, read off the state before
- * the move. Returns undefined when the move doesn't measure, and for the
- * cases whose condition spans several superposed squares at once (a slide
- * capture past a superposed square, castling through one) — those need a
- * joint distribution over the whole predicate set, which the adapter doesn't
- * expose, and a wrong number would be worse than none.
- *
- * The conditions, by variant:
- *
- *   Excluded (move into a square that may be occupied)
- *     target is empty                          → 1 - P(target)
- *   Capture
- *     source is occupied, and for a slide every square along the path is
- *     empty                                    → P(source), when no path
- *                                                square is superposed
- *
- * A capture is never gated on its target: the target's amplitude is
- * entangled into the capture rather than measured, so a capture from a
- * fully-present source always goes through even onto a superposed square.
- */
-export function measurementPassProbability(
-  gameData: QChessGameData,
-  choice: QCMoveChoice
-): number | undefined {
-  if (choice.type !== "standard") return undefined;
-
-  const piece = gameData.board.pieces[choice.from];
-  if (!piece || piece === ".") return undefined;
-
-  const probs = gameData.board.probabilities;
-  const move = buildStandardMoveFromSquares(choice.from, choice.to, gameData);
-
-  if (move.variant === MoveVariant.Excluded) {
-    // Castling measures the squares between king and rook, not the target.
-    if (move.type === MoveType.KingSideCastle || move.type === MoveType.QueenSideCastle) {
-      return undefined;
-    }
-    return 1 - (probs[choice.to] ?? 0);
-  }
-
-  if (move.variant === MoveVariant.Capture) {
-    if (move.type === MoveType.Slide) {
-      for (const sq of squaresBetween(choice.from, choice.to)) {
-        if (isSuperposed(probs[sq] ?? 0)) return undefined;
-      }
-    }
-    return probs[choice.from] ?? 0;
-  }
-
-  return undefined;
-}
-
-/**
- * Whether a move's measurement can change the position: true unless its
- * outcome is already certain. A certain measurement still reports
- * `measured`, but it collapses nothing. The projection the engine runs after
- * every move only touches squares within PROBABILITY_EPSILON of empty or
- * full, whose measurement changes the position by at most that much, so it
- * is not a collapse this has to predict. An unknown probability counts as
- * uncertain.
- */
-export function measurementCanCollapse(
-  gameData: QChessGameData,
-  choice: QCMoveChoice
-): boolean {
-  const p = measurementPassProbability(gameData, choice);
-  return p === undefined || isSuperposed(p);
+  return move.type === MoveType.Slide && slidePathSquares(move.square1, move.square2).some(superposed);
 }
 
 /** One square of a measurement's condition and the occupation the condition asks of it. */
@@ -183,7 +96,7 @@ export function measurementCondition(gameData: QChessGameData, choice: QCMoveCho
   }
   const terms: MeasurementTerm[] = [{ square: move.square1, occupied: true }];
   if (move.type === MoveType.Slide) {
-    for (const square of squaresBetween(move.square1, move.square2)) terms.push({ square, occupied: false });
+    for (const square of slidePathSquares(move.square1, move.square2)) terms.push({ square, occupied: false });
   }
   return terms;
 }

@@ -4589,7 +4589,8 @@
         "engineSha256": "<any>",
         "observationVersion": 1,
         "actionVersion": 1,
-        "bridgeProtocol": 1
+        "bridgeProtocol": 1,
+        "botProtocol": 1
        },
        "observation": {
         "planes": 21,
@@ -4633,7 +4634,8 @@
         "engineSha256": "<any>",
         "observationVersion": 1,
         "actionVersion": 1,
-        "bridgeProtocol": 1
+        "bridgeProtocol": 1,
+        "botProtocol": 1
        },
        "observation": {
         "planes": 21,
@@ -4767,7 +4769,7 @@
       "id": 9,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -4784,7 +4786,7 @@
       "id": 10,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -4801,7 +4803,7 @@
       "id": 11,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -4818,7 +4820,7 @@
       "id": 12,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -4835,7 +4837,7 @@
       "id": 13,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -4852,7 +4854,7 @@
       "id": 14,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5035,7 +5037,7 @@
       "id": 24,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5052,7 +5054,7 @@
       "id": 25,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5069,7 +5071,7 @@
       "id": 26,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5392,7 +5394,7 @@
       "id": 4,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5410,7 +5412,7 @@
       "id": 5,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5679,7 +5681,7 @@
   },
   {
    "name": "lines that aren't requests",
-   "note": "The request's shape: a line that isn't JSON, JSON that isn't an object, a missing or wrong op or args, the id a reply repeats, and blank lines, which get no reply. The ops of the old environment (env.*) and ops the explorer doesn't have are unknown_op.",
+   "note": "The request's shape: a line that isn't JSON, JSON that isn't an object, a missing or wrong op or args, the id a reply repeats, and blank lines, which get no reply. The ops of the old environment (env.*) and ops the explorer doesn't have are bad requests.",
    "lines": [
     {
      "send": "not json",
@@ -5855,7 +5857,7 @@
       "id": 13,
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5872,7 +5874,7 @@
       "id": 14,
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5886,7 +5888,7 @@
       "id": 15,
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5900,7 +5902,7 @@
       "id": 16,
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -5932,7 +5934,7 @@
       "id": null,
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6135,7 +6137,7 @@
       ],
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6150,7 +6152,7 @@
       "id": "env.new",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6165,7 +6167,7 @@
       "id": "env.step",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6180,7 +6182,7 @@
       "id": "env.state",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6195,7 +6197,7 @@
       "id": "env.reset",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6210,7 +6212,7 @@
       "id": "env.clone",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6225,7 +6227,7 @@
       "id": "explorer.reset",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6240,7 +6242,7 @@
       "id": "explorer.step",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6255,7 +6257,7 @@
       "id": "explorer.clone",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6270,7 +6272,7 @@
       "id": "explorer.evaluate",
       "ok": false,
       "error": {
-       "code": "unknown_op",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6307,7 +6309,7 @@
   },
   {
    "name": "handles",
-   "note": "The first handle is 1 and each later one is one more, from explorer.new and explorer.fork alike. A closed handle isn't used again, every op on it is unknown_explorer, also one whose other arguments would be refused, and a refused explorer.new uses none.",
+   "note": "The first handle is 1 and each later one is one more, from explorer.new and explorer.fork alike. A closed handle isn't used again, every op on it is a bad request, and a refused explorer.new uses none.",
    "lines": [
     {
      "send": {
@@ -6365,7 +6367,7 @@
       "id": 4,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6382,7 +6384,7 @@
       "id": 5,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6399,7 +6401,7 @@
       "id": 6,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6416,7 +6418,7 @@
       "id": 7,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6433,7 +6435,7 @@
       "id": 8,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6450,7 +6452,7 @@
       "id": 9,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6467,7 +6469,7 @@
       "id": 10,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6484,7 +6486,7 @@
       "id": 11,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6502,7 +6504,7 @@
       "id": 12,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6520,7 +6522,7 @@
       "id": 13,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6539,7 +6541,7 @@
       "id": 14,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6557,7 +6559,7 @@
       "id": 15,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6604,7 +6606,7 @@
       "id": 18,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6621,7 +6623,7 @@
       "id": 19,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6638,7 +6640,7 @@
       "id": 20,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6655,7 +6657,7 @@
       "id": 21,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -6744,7 +6746,7 @@
       "id": 26,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -7320,7 +7322,7 @@
       "id": 23,
       "ok": false,
       "error": {
-       "code": "bad_ruleset",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -7337,7 +7339,7 @@
       "id": 24,
       "ok": false,
       "error": {
-       "code": "bad_ruleset",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -7354,7 +7356,7 @@
       "id": 25,
       "ok": false,
       "error": {
-       "code": "bad_ruleset",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -7372,7 +7374,7 @@
       "id": 26,
       "ok": false,
       "error": {
-       "code": "bad_ruleset",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -7950,7 +7952,7 @@
       "id": 6,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8044,7 +8046,7 @@
       "id": 11,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8063,7 +8065,7 @@
       "id": 12,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8082,7 +8084,7 @@
       "id": 13,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8100,7 +8102,7 @@
       "id": 14,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8118,7 +8120,7 @@
       "id": 15,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8639,7 +8641,7 @@
       "id": 44,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8658,7 +8660,7 @@
       "id": 45,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -8873,7 +8875,7 @@
       "id": 6,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -10163,7 +10165,7 @@
       "id": 17,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -10181,7 +10183,7 @@
       "id": 18,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -14276,7 +14278,7 @@
       "id": 18,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -19333,7 +19335,8 @@
         "engineSha256": "<any>",
         "observationVersion": 1,
         "actionVersion": 1,
-        "bridgeProtocol": 1
+        "bridgeProtocol": 1,
+        "botProtocol": 1
        },
        "observation": {
         "planes": 21,
@@ -19678,7 +19681,7 @@
       "id": 14,
       "ok": false,
       "error": {
-       "code": "bad_ruleset",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -19747,7 +19750,7 @@
       "id": 18,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -19826,7 +19829,7 @@
       "id": 23,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -19843,7 +19846,7 @@
       "id": 24,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -23551,7 +23554,7 @@
   },
   {
    "name": "explorer.chance's reply",
-   "note": "The reply is {measurementPassProbability}: the pass probability of a measuring move, 1/2 for the half knight's capture on b5, and null for a move that doesn't measure, a pawn move, a split or the other half knight's jump to d5. chance doesn't take outcome or endingMeasurement, so the bridge ignores them, and it changes nothing. A request without a move is a bad request. Once the explorer is closed its handle is unknown_explorer. A request that fails in two of the bridge's own ways may carry either code (the errors table), so the last two lines, a closed handle with a move that doesn't read and a closed handle with no move, expect any code.",
+   "note": "The reply is {measurementPassProbability}: the pass probability of a measuring move, 1/2 for the half knight's capture on b5, and null for a move that doesn't measure, a pawn move, a split or the other half knight's jump to d5. chance doesn't take outcome or endingMeasurement, so the bridge ignores them, and it changes nothing. A request without a move is a bad request. Once the explorer is closed its handle is a bad request, as are a closed handle with a move that doesn't read and a closed handle with no move.",
    "lines": [
     {
      "send": {
@@ -23729,7 +23732,7 @@
       "id": 10,
       "ok": false,
       "error": {
-       "code": "bad_move",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -23824,7 +23827,7 @@
       "id": 15,
       "ok": false,
       "error": {
-       "code": "unknown_explorer",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -23842,7 +23845,7 @@
       "id": 16,
       "ok": false,
       "error": {
-       "code": "<any>",
+       "code": "bad_request",
        "message": "<any>"
       }
      }
@@ -23859,7 +23862,7 @@
       "id": 17,
       "ok": false,
       "error": {
-       "code": "<any>",
+       "code": "bad_request",
        "message": "<any>"
       }
      }

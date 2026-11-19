@@ -21,7 +21,6 @@
  */
 
 import {
-  CLASSICAL_START_FEN,
   QC_RULES_VERSION,
   detectKingCapture,
   isEmptyProbability,
@@ -31,7 +30,6 @@ import {
   MoveVariant,
   parseMoveString,
   parsePgn,
-  parsePositionString,
   pgnPosition,
   pgnRuleset,
   positionPly,
@@ -47,17 +45,16 @@ import {
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine, ReplayRefusedError } from "./engine";
 import { checkMaxPly } from "./max-ply";
-import { isLegalChoice, moveStringToChoice } from "./move-choice";
+import { isLegalChoice, moveStringToChoice, readMoveText, spellsMoveOn } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
-import { viewWithPairs } from "./pairs";
+import { readSquarePairs } from "./pairs";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
 import { recordProblem } from "./record-check";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
 import { decodeAction, encodeAction, encodeObservation, legalActionIndices } from "./research/encoding";
-import { startFenReads } from "./start-fen";
+import { readStart, type PositionInput } from "./start";
 import type {
   QCApplyOptions,
-  QCChanceResult,
   QCExplorer,
   QCExplorerEnding,
   QCExplorerResult,
@@ -65,10 +62,9 @@ import type {
   QCEngineView,
   QCMoveChoice,
   QCMoveRecord,
-  QCMoveRefusal,
-  QCPositionEval,
-  QCSample,
-  QCLegalMove
+  QCRefusal,
+  QCLegalMove,
+  QCSquarePair
 } from "./types";
 import { NO_LEGAL_MOVES } from "./legal-moves";
 
@@ -78,6 +74,23 @@ const PIECE_VALUES: Record<string, number> = {
   P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0,
   p: -1, n: -3, b: -3, r: -5, q: -9, k: 0
 };
+
+/** Material from White's side, each piece weighted by its probability: an explorer's evaluate() while the game goes on. */
+export function materialBalance(gameData: Readonly<QChessGameData>): number {
+  let sum = 0;
+  for (let sq = 0; sq < 64; sq++) {
+    const piece = gameData.board.pieces[sq];
+    const prob = gameData.board.probabilities[sq];
+    if (piece === "." || isEmptyProbability(prob)) continue;
+    sum += (PIECE_VALUES[piece] ?? 0) * prob;
+  }
+  return sum;
+}
+
+/** A move a caller gave, named in a refusal's message. */
+function describeMove(move: QCMoveChoice | number | string): string {
+  return typeof move === "number" ? `action ${move}` : typeof move === "string" ? `move "${move}"` : `the ${move.type} move`;
+}
 
 // The simulator copies the whole quantum state into each undo frame, every
 // entangled group on the board, and every simulation in a process shares
@@ -214,12 +227,6 @@ function endingOutcomes<T>(engine: QCEngine, ending: QCExplorerEnding | null, gi
   return engine.getGameData().board.probabilities.some(isSuperposed) ? undefined : [];
 }
 
-// chance()'s replies that carry no number, made once: a search asks for
-// every move's chance, and most moves measure nothing.
-const CHANCE_NO_MEASUREMENT: QCChanceResult = Object.freeze({ success: true });
-const CHANCE_GAME_OVER: QCChanceResult = Object.freeze({ success: false, refusal: "game_over" });
-const CHANCE_ILLEGAL: QCChanceResult = Object.freeze({ success: false, refusal: "illegal_move" });
-
 // ---------------------------------------------------------------------------
 // Building a position
 // ---------------------------------------------------------------------------
@@ -247,9 +254,6 @@ type PositionSource = "game" | "caller";
  * it. On a refusal the new simulation is disposed and the error thrown.
  */
 function buildPosition(position: QChessPosition, rules: RulesConfig, quantumFactory: QuantumAdapterFactory, source: PositionSource): Built {
-  if (source === "caller" && !startFenReads(position.startingFen)) {
-    throw new QCRefusalError("bad_start", `could not read the start position's FEN "${position.startingFen}"`);
-  }
   const quantum = quantumFactory();
   try {
     const engine = new QCEngine(quantum, rules);
@@ -267,7 +271,7 @@ function buildPosition(position: QChessPosition, rules: RulesConfig, quantumFact
         throw e;
       }
       // Checked once, the start is a position the engine has played, as a
-      // game's is: its fork, a rebuild or a sample replays it as played, and
+      // game's is: its fork or a rebuild replays it as played, and
       // the view shows it in the one shape every explorer's position has.
       delete engine.getGameData().position.rulesVersion;
     }
@@ -382,15 +386,18 @@ export class StackExplorer implements QCExplorer {
   get view(): QCEngineView {
     const legalMoves = this.legalMoves();
     const gd = this.engine.getGameData();
-    return viewWithPairs({
+    return {
       gameData: gd,
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
       legalMoves,
       moveHistory: this.history(),
       ruleset: rulesetTagValue(this.rules),
-      quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
-    }, this.engine.getQuantum(), () => this.engine.getGameData());
+    };
+  }
+
+  pairs(): QCSquarePair[] {
+    return readSquarePairs(this.engine.getGameData(), this.engine.getQuantum());
   }
 
   legalActions(): Int32Array {
@@ -401,61 +408,15 @@ export class StackExplorer implements QCExplorer {
     return encodeObservation(this.engine.getGameData(), out);
   }
 
-  evaluate(): QCPositionEval {
-    const gd = this.engine.getGameData();
-    let materialBalance = 0;
-    for (let sq = 0; sq < 64; sq++) {
-      const piece = gd.board.pieces[sq];
-      const prob = gd.board.probabilities[sq];
-      if (piece === "." || isEmptyProbability(prob)) continue;
-      materialBalance += (PIECE_VALUES[piece] ?? 0) * prob;
-    }
+  evaluate(): number {
     const ending = this._ending;
-    if (ending) {
-      return {
-        score: 10000 * (ending.odds.white_win - ending.odds.black_win),
-        materialBalance,
-        ending
-      };
-    }
+    if (ending) return 10000 * (ending.odds.white_win - ending.odds.black_win);
+    const gd = this.engine.getGameData();
     const kingCapture = detectKingCapture(gd);
-    return {
-      score: kingCapture === "white_win" ? 10000
-           : kingCapture === "black_win" ? -10000
-           : kingCapture === "draw" ? 0
-           : materialBalance,
-      materialBalance,
-      ending: null
-    };
-  }
-
-  /**
-   * Collapse the current quantum state into `count` classical boards.
-   * Each sample replays the position into a fresh simulation and measures
-   * every superposed square in turn. Measuring one square collapses whatever
-   * it is entangled with, so the boards follow the joint distribution (a split
-   * piece lands on exactly one of its squares) rather than each square's own
-   * odds. Every simulation is disposed before this returns.
-   */
-  sample(count: number): QCSample[] {
-    const position = this.engine.getGameData().position;
-    const samples: QCSample[] = [];
-    for (let i = 0; i < count; i++) {
-      const { quantum, engine } = buildPosition(position, this.rules, this.adapterFactory, "game");
-      try {
-        const pieces = [...engine.getGameData().board.pieces];
-        for (let sq = 0; sq < pieces.length; sq++) {
-          if (pieces[sq] === ".") continue;
-          const p = quantum.getExistenceProbability(sq);
-          const absent = isEmptyProbability(p) || (!isFullProbability(p) && quantum.measureSquare(sq) === 0);
-          if (absent) pieces[sq] = ".";
-        }
-        samples.push({ pieces, weight: 1 / count });
-      } finally {
-        quantum.dispose();
-      }
-    }
-    return samples;
+    return kingCapture === "white_win" ? 10000
+         : kingCapture === "black_win" ? -10000
+         : kingCapture === "draw" ? 0
+         : materialBalance(gd);
   }
 
   fork(): QCExplorer {
@@ -464,8 +425,17 @@ export class StackExplorer implements QCExplorer {
     );
   }
 
-  /** The move as a move object, or null when an action index names no move. */
-  private choiceOf(move: QCMoveChoice | number): QCMoveChoice | null {
+  /**
+   * The move as a move object, or null when an action index names no move or
+   * a move string spells a move the board contradicts. A move string that
+   * doesn't read, or ends in an outcome mark, throws a RangeError
+   * (readMoveText), whatever the position.
+   */
+  private choiceOf(move: QCMoveChoice | number | string): QCMoveChoice | null {
+    if (typeof move === "string") {
+      const choice = readMoveText(move);
+      return spellsMoveOn(this.engine.getGameData(), move) ? choice : null;
+    }
     if (typeof move !== "number") return move;
     try {
       return decodeAction(move);
@@ -507,9 +477,9 @@ export class StackExplorer implements QCExplorer {
    * move back. Ending numbers that can't draw the ending throw a RangeError
    * (EndingNumbersError) instead, and nothing is played.
    */
-  apply(move: QCMoveChoice | number, options?: QCApplyOptions): QCExplorerResult {
-    if (this._ending || this.truncated) return refused("game_over");
+  apply(move: QCMoveChoice | number | string, options?: QCApplyOptions): QCExplorerResult {
     const choice = this.choiceOf(move);
+    if (this._ending || this.truncated) return refused("game_over");
     if (!choice) return refused("illegal_move");
     const forced = options?.outcome;
     // An illegal move is refused as illegal before its outcome is looked at.
@@ -530,7 +500,7 @@ export class StackExplorer implements QCExplorer {
     this.makeRoomForFrame(this.engine, this.quantum);
     const savedLegalMoves = this._cachedLegalMoves;
     this._cachedLegalMoves = null;
-    const result = this.execute(choice, forced);
+    const result = this.engine.executeMove(choice, forced ? { outcome: forced, refuseImpossible: true } : {});
 
     if (!result.success) {
       this._cachedLegalMoves = savedLegalMoves;
@@ -577,17 +547,6 @@ export class StackExplorer implements QCExplorer {
     };
   }
 
-  /** The engine plays the choice, its measurement fixed to `forced` when given. */
-  private execute(choice: QCMoveChoice, forced: QCForcedOutcome | undefined) {
-    if (!forced) return this.engine.executeMove(choice);
-    this.engine.setForceMeasurement(forced, { refuseImpossible: true });
-    try {
-      return this.engine.executeMove(choice);
-    } finally {
-      this.engine.setForceMeasurement("random");
-    }
-  }
-
   /** Undo a move apply played and then refused, so nothing changed. */
   private takeBack(savedLegalMoves: readonly QCLegalMove[] | null): void {
     this.engine.undoMove();
@@ -595,16 +554,20 @@ export class StackExplorer implements QCExplorer {
   }
 
   /**
-   * The move's pass probability now, without playing it. Refused, as apply
-   * is, with game_over once the game has ended here or the ply limit is
-   * reached, and illegal_move for a move that isn't legal under the ruleset.
+   * The move's pass probability now, without playing it; undefined for a
+   * move that doesn't measure. It throws the QCRefusalError game_over once
+   * the game has ended here or the ply limit is reached, and illegal_move for
+   * a move that isn't legal under the ruleset.
    */
-  chance(move: QCMoveChoice | number): QCChanceResult {
-    if (this._ending || this.truncated) return CHANCE_GAME_OVER;
+  chance(move: QCMoveChoice | number | string): number | undefined {
     const choice = this.choiceOf(move);
-    if (!choice || !this.isLegal(choice)) return CHANCE_ILLEGAL;
-    const pass = exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
-    return pass === undefined ? CHANCE_NO_MEASUREMENT : { success: true, measurementPassProbability: pass };
+    if (this._ending || this.truncated) {
+      throw new QCRefusalError("game_over", "the game is over here; undo first, or use another explorer");
+    }
+    if (!choice || !this.isLegal(choice)) {
+      throw new QCRefusalError("illegal_move", `${describeMove(move)} is not a legal move here`);
+    }
+    return exactPassProbability(this.engine.getGameData(), this.engine.getQuantum(), choice);
   }
 
   undo(): boolean {
@@ -672,13 +635,7 @@ export class StackExplorer implements QCExplorer {
         const record = records[i]!;
         this.makeRoomForFrame(built.engine, built.quantum);
         const outcome = record.wasMeasurement ? (record.measurementPassed ? "m1" : "m0") : undefined;
-        if (outcome) built.engine.setForceMeasurement(outcome, { refuseImpossible: true });
-        let replayed;
-        try {
-          replayed = built.engine.executeMove(moveStringToChoice(record.moveString)!);
-        } finally {
-          if (outcome) built.engine.setForceMeasurement("random");
-        }
+        const replayed = built.engine.executeMove(moveStringToChoice(record.moveString)!, outcome ? { outcome, refuseImpossible: true } : {});
         if (!replayed.success) throw new Error(`explorer.undo: replaying ${record.moveString} to rebuild the game failed: ${replayed.error ?? "refused"}`);
         this.weighAfterMove(built.engine, built.quantum);
       }
@@ -724,7 +681,7 @@ export class StackExplorer implements QCExplorer {
   }
 }
 
-function refused(refusal: QCMoveRefusal, passProbability?: number): QCExplorerResult {
+function refused(refusal: Exclude<QCRefusal, "bad_start">, passProbability?: number): QCExplorerResult {
   return {
     success: false,
     refusal,
@@ -760,26 +717,6 @@ function buildStackExplorer(
   return new StackExplorer(buildPosition(position, rules, adapterFactory, source), rules, adapterFactory, gameHistory, maxPly);
 }
 
-/** A position as a QChessPosition, or a position string (a FEN alone is one). */
-export type PositionInput = string | QChessPosition;
-
-/**
- * A position string is read as the rules write one, and a FEN alone as the
- * classical position it describes, with no moves. That is never a quantum
- * position: a FEN can't say a piece is partly there, and a quantum start is
- * written as a position string with its setup moves.
- */
-export function readPosition(input: PositionInput | undefined): QChessPosition {
-  if (input === undefined) return { startingFen: CLASSICAL_START_FEN, history: [] };
-  if (typeof input !== "string") return input;
-  const parsed = parsePositionString(input);
-  if (parsed) return parsed;
-  throw new QCRefusalError(
-    "bad_start",
-    `could not read the position "${input}"; expected a FEN or "position fen <fen> [setup ...] [moves ...]"`,
-  );
-}
-
 /**
  * An explorer at a caller's position under `rules`. A position that doesn't
  * read, or whose moves don't replay under the rules (a history that plays on
@@ -792,7 +729,7 @@ export function createExplorerAt(
   maxPly?: number
 ): QCExplorer {
   checkMaxPly(maxPly, "createPositionExplorer");
-  return buildStackExplorer(readPosition(position), rules, adapterFactory, "caller", null, maxPly);
+  return buildStackExplorer(readStart(position), rules, adapterFactory, "caller", null, maxPly);
 }
 
 /** One move of a record, as readRecord gives it. */
@@ -822,8 +759,7 @@ export interface QCRecord {
  * format's rule throws the QCRefusalError "bad_start". The check uses one
  * simulation and the explorer another.
  */
-export function readRecordOn(pgn: string, quantumFactory: QuantumAdapterFactory, maxPly?: number): QCRecord {
-  checkMaxPly(maxPly, "readRecord");
+export function readRecordOn(pgn: string, quantumFactory: QuantumAdapterFactory): QCRecord {
   const checking = quantumFactory();
   let problem: string | null;
   try {
@@ -852,7 +788,7 @@ export function readRecordOn(pgn: string, quantumFactory: QuantumAdapterFactory,
     };
   });
   const start = { startingFen: position.startingFen, ...(position.setupMoves ? { setupMoves: position.setupMoves } : {}), history: [] };
-  const explorer = buildStackExplorer(start, rules, quantumFactory, "caller", null, maxPly);
+  const explorer = buildStackExplorer(start, rules, quantumFactory, "caller", null);
   return { explorer, moves, endingMeasurement: position.endingMeasurement ? [...position.endingMeasurement] : null };
 }
 
@@ -910,11 +846,11 @@ export class LazyStackExplorer implements QCExplorer {
     return this.real().truncated;
   }
 
-  apply(move: QCMoveChoice | number, options?: QCApplyOptions): QCExplorerResult {
+  apply(move: QCMoveChoice | number | string, options?: QCApplyOptions): QCExplorerResult {
     return this.real().apply(move, options);
   }
 
-  chance(move: QCMoveChoice | number): QCChanceResult {
+  chance(move: QCMoveChoice | number | string): number | undefined {
     return this.real().chance(move);
   }
 
@@ -934,12 +870,12 @@ export class LazyStackExplorer implements QCExplorer {
     return this.real().observe(out);
   }
 
-  evaluate(): QCPositionEval {
-    return this.real().evaluate();
+  pairs(): QCSquarePair[] {
+    return this.real().pairs();
   }
 
-  sample(count: number): QCSample[] {
-    return this.real().sample(count);
+  evaluate(): number {
+    return this.real().evaluate();
   }
 
   record(players?: { white?: string; black?: string }, options?: MatchRecordOptions): string {

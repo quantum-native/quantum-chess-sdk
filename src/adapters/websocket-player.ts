@@ -181,7 +181,7 @@ export class WebSocketPlayerAdapter implements QCPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    _explorer: QCExplorer | null,
+    _explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
     await this.initialize();

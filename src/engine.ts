@@ -43,30 +43,20 @@ import {
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
 import { buildLegalMoves } from "./legal-moves";
 import { choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
-import { viewWithPairs } from "./pairs";
 import type {
   QCEngineView,
+  QCExecuteOptions,
   QCMoveChoice,
-  QCMoveRecord,
+  AppMoveRecord,
   QCMoveExecutionResult
 } from "./types";
 
 export type MeasurementForceMode = "random" | "m0" | "m1";
 
-
 // ---------------------------------------------------------------------------
-// Helpers (moved from apps/web/src/engine/actions.ts)
+// Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * A copy of `gameData` carrying the quantum adapter's current existence
- * probabilities. Deliberately not in place: the engine's current game data
- * is the object the previous move event handed out, and the app reads it as
- * the pre-move board while a move's animation plays. Writing post-move
- * probabilities into it produced a board with pre-move pieces and post-move
- * probabilities, and the measurement animation dropped the eye from a
- * superposed piece the capture had just collapsed off its path.
- */
 /**
  * A simulator throw as text. The game library's C++ exceptions reach JS as
  * the bare number of the exception's address.
@@ -212,7 +202,7 @@ export class QCEngine {
   private gameData: QChessGameData;
   private readonly quantum: QuantumChessAdapter;
   private readonly rules: RulesConfig;
-  private readonly moveHistory: QCMoveRecord[] = [];
+  private readonly moveHistory: AppMoveRecord[] = [];
   private forceMeasurement: MeasurementForceMode = "random";
   /** Whether a forced outcome the position cannot produce refuses the move. */
   private refuseImpossibleForcing = false;
@@ -238,11 +228,6 @@ export class QCEngine {
   // Initialization
   // -------------------------------------------------------------------------
 
-  /**
-   * Initialize from game data. If the game data has a move history,
-   * replays from the classical starting position to correctly reconstruct
-   * quantum state. Otherwise initializes classically from the snapshot.
-   */
   /**
    * Initialize from a position. This is the single entry point for all initialization.
    *
@@ -429,15 +414,14 @@ export class QCEngine {
   /** Build a read-only view of the current game state with all legal moves. */
   getView(ignoreTurnOrder?: boolean): QCEngineView {
     const opts: LegalTargetOptions = legalTargetOptions(ignoreTurnOrder, this.rules);
-    return viewWithPairs({
+    return {
       gameData: this.gameData,
       sideToMove: this.gameData.board.ply % 2 === 0 ? "white" : "black",
       legalMoves: buildLegalMoves(this.gameData, opts),
       moveHistory: this.moveHistory,
       ruleset: rulesetTagValue(this.rules),
-      quantumEnabled: this.rules.quantumEnabled,
       rules: this.rules
-    }, this.quantum, () => this.gameData);
+    };
   }
 
   /** Get current game data (mutable -- use with care). */
@@ -456,7 +440,7 @@ export class QCEngine {
   }
 
   /** Get the move history. */
-  getMoveHistory(): readonly QCMoveRecord[] {
+  getMoveHistory(): readonly AppMoveRecord[] {
     return this.moveHistory;
   }
 
@@ -555,20 +539,22 @@ export class QCEngine {
   // -------------------------------------------------------------------------
 
   /**
-   * Apply a move through the quantum adapter. Returns null when the sandbox
-   * forced an outcome the position cannot produce: the engine drew the
+   * Apply a move through the quantum adapter. Returns null when the caller
+   * forced, refusing the impossible, an outcome the position cannot produce: the engine drew the
    * other one, which collapses the state, and then ran the projection over
    * the whole board. executeMove undoes the move through the adapter, whose
    * frames copy the state before a projection, so nothing changes.
    */
-  private applyQuantumMove(move: QChessMove): QuantumMoveResult | null {
-    const isForced = this.forceMeasurement !== "random";
-    if (isForced) applyMeasurementForcing(move, this.forceMeasurement);
+  private applyQuantumMove(
+    move: QChessMove,
+    forcing: { mode: MeasurementForceMode; refuseImpossible: boolean },
+  ): QuantumMoveResult | null {
+    if (forcing.mode !== "random") applyMeasurementForcing(move, forcing.mode);
 
     const result = this.quantum.applyMove(move);
 
     if (
-      this.refuseImpossibleForcing && move.doesMeasurement && result.measured &&
+      forcing.refuseImpossible && move.doesMeasurement && result.measured &&
       result.measurementPassed !== undefined && (result.measurementPassed ? 1 : 0) !== move.measurementOutcome
     ) {
       return null;
@@ -578,10 +564,13 @@ export class QCEngine {
   }
 
   /**
-   * Execute a move choice against the current game state.
-   * This is the primary move execution method used by QCMatchRunner.
+   * Play a move choice on the current game state. `outcome` fixes this
+   * move's measurement, over the standing mode setForceMeasurement sets;
+   * with `refuseImpossible` an outcome the position can't give is refused
+   * ("impossible_outcome") and changes nothing, where without it the engine
+   * draws the other.
    */
-  executeMove(choice: QCMoveChoice): QCMoveExecutionResult {
+  executeMove(choice: QCMoveChoice, options: QCExecuteOptions = {}): QCMoveExecutionResult {
     this._lastMoveSizeBound = 0;
     const ruleError = this.rulesetRefusal(choice);
     if (ruleError) {
@@ -589,7 +578,6 @@ export class QCEngine {
         success: false,
         gameData: this.gameData,
         moveRecord: { moveString: "", ply: this.gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
         error: ruleError,
         refusal: "ruleset"
       };
@@ -604,25 +592,15 @@ export class QCEngine {
     };
 
     // rulesetRefusal above has checked the riders are whole numbers.
-    const riders = choiceRiders(choice) ?? {};
-    const phaseQuarters = normalizePhaseQuarters(riders.phaseQuarters);
+    const given = choiceRiders(choice) ?? {};
+    const riders: ChoiceRiders = { phaseQuarters: normalizePhaseQuarters(given.phaseQuarters) };
+    if (choice.type !== "standard") riders.splitShare = normalizeSplitShare(given.splitShare);
+    const forcing = options.outcome
+      ? { mode: options.outcome, refuseImpossible: options.refuseImpossible === true }
+      : { mode: this.forceMeasurement, refuseImpossible: this.refuseImpossibleForcing };
     let result: QCMoveExecutionResult;
     try {
-      switch (choice.type) {
-        case "standard":
-          result = this.executeStandardMove(choice.from, choice.to, choice.promotion, phaseQuarters);
-          break;
-        case "split":
-          result = this.executeSplitMove(
-            choice.from, choice.targetA, choice.targetB, phaseQuarters, normalizeSplitShare(riders.splitShare)
-          );
-          break;
-        case "merge":
-          result = this.executeMergeMove(
-            choice.sourceA, choice.sourceB, choice.to, phaseQuarters, normalizeSplitShare(riders.splitShare)
-          );
-          break;
-      }
+      result = this.executeChoice(choice, riders, forcing);
     } catch (err) {
       // The simulator threw part way through the move. The move size limit
       // refuses every move whose state could pass the simulator's cap, so
@@ -753,33 +731,55 @@ export class QCEngine {
     return moveSizeLimitMessage(cap);
   }
 
-  private executeStandardMove(
-    source: number,
-    target: number,
-    promotionPiece?: string,
-    phaseQuarters = 0
+  /**
+   * Play a choice the ruleset allows on the board, under `forcing`. The
+   * three move kinds differ only in the move string they name and in what a
+   * standard move's record adds (mover in superposition, capture, a slide
+   * through superposition).
+   */
+  private executeChoice(
+    choice: QCMoveChoice,
+    riders: ChoiceRiders,
+    forcing: { mode: MeasurementForceMode; refuseImpossible: boolean },
   ): QCMoveExecutionResult {
     const gameData = this.gameData;
-    const movingPiece = gameData.board.pieces[source];
-    const moverWasSuperposed = !isFullProbability(gameData.board.probabilities[source]);
-    const promoSuffix = promotionPiece
-      ? (movingPiece === movingPiece.toUpperCase() ? promotionPiece.toUpperCase() : promotionPiece.toLowerCase())
-      : "";
-    const squares = `${indexToSquareName(source)}-${indexToSquareName(target)}`;
-    const move = legalMoveOn(gameData, `${squares}${promoSuffix}`, this.legalOptions(), { riders: { phaseQuarters } });
+    const ply = gameData.board.ply;
+    const refused = (
+      moveString: string,
+      why?: { error: string; refusal: NonNullable<QCMoveExecutionResult["refusal"]> },
+    ): QCMoveExecutionResult => ({
+      success: false,
+      gameData,
+      moveRecord: { moveString, ply, wasMeasurement: false },
+      ...why,
+    });
+    const sq = indexToSquareName;
+
+    let named: string;
+    let moverWasSuperposed: boolean | undefined;
+    switch (choice.type) {
+      case "standard": {
+        const piece = gameData.board.pieces[choice.from];
+        const promo = choice.promotion
+          ? (piece === piece.toUpperCase() ? choice.promotion.toUpperCase() : choice.promotion.toLowerCase())
+          : "";
+        named = `${sq(choice.from)}-${sq(choice.to)}${promo}`;
+        moverWasSuperposed = !isFullProbability(gameData.board.probabilities[choice.from]);
+        break;
+      }
+      case "split":
+        if (choice.targetA === choice.targetB) return refused("");
+        named = `${sq(choice.from)}^${sq(choice.targetA)}${sq(choice.targetB)}`;
+        break;
+      case "merge":
+        named = `${sq(choice.sourceA)}${sq(choice.sourceB)}^${sq(choice.to)}`;
+        break;
+    }
+    const move = legalMoveOn(gameData, named, this.legalOptions(), { riders });
     // The reader decides en passant from the board; the record marks the
     // move it made. An en passant never promotes, so ep and a letter never meet.
-    const isEnPassant = move?.type === MoveType.PawnEnPassant;
-    const moveString = `${squares}${isEnPassant ? "ep" : ""}${promoSuffix}`;
-
-    if (!move) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: ""
-      };
-    }
+    const moveString = move?.type === MoveType.PawnEnPassant ? `${named}ep` : named;
+    if (!move) return refused(moveString);
 
     // A legal slide can only have superposed occupants strictly between
     // source and target (a full piece there makes it illegal), so occupancy
@@ -787,245 +787,44 @@ export class QCEngine {
     // interrogate.
     const pathHadSuperposedPiece =
       move.type === MoveType.Slide &&
-      slidePathSquares(source, target).some((sq) => isSuperposed(gameData.board.probabilities[sq]));
+      slidePathSquares(move.square1, move.square2).some((s) => isSuperposed(gameData.board.probabilities[s]));
 
     const sizeRefusal = this.stateSizeRefusal(move);
-    if (sizeRefusal) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
-        error: sizeRefusal,
-        refusal: "size_limit"
-      };
-    }
+    if (sizeRefusal) return refused(moveString, { error: sizeRefusal, refusal: "size_limit" });
 
-    const quantumResult = this.applyQuantumMove(move);
+    const quantumResult = this.applyQuantumMove(move, forcing);
     if (!quantumResult) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
+      return refused(moveString, {
         error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
-        refusal: "impossible_outcome"
-      };
+        refusal: "impossible_outcome",
+      });
     }
-
-    let measurementText = "";
-    if (quantumResult.measured) {
-      measurementText = quantumResult.applied
-        ? "Measured \u2713 \u2192 move applied"
-        : "Measured \u2717 \u2192 no-op turn";
+    // A split or a merge never measures (rules 1.0, A move's own
+    // measurement), and its notation has no place for an outcome.
+    if (quantumResult.measured && choice.type !== "standard") {
+      throw new Error(`QCEngine: the simulator measured the ${choice.type} ${moveString}`);
     }
+    if (!quantumResult.applied && !quantumResult.measured) return refused(moveString);
 
-    if (!quantumResult.applied) {
-      if (quantumResult.measured) {
-        const next = boardAfterQuantumMove(gameData, move, false, this.quantum);
-        // A failed move is written as played, riders and all (rules 1.0,
-        // Notation): its phase changes nothing on outcome 0, but the record
-        // names the move the player made.
-        const failedNotation = `${moveString}.m0${formatRiderSuffix(move)}`;
-        next.position.history = [...gameData.position.history, failedNotation];
-
-        const record: QCMoveRecord = {
-          moveString: failedNotation,
-          ply: gameData.board.ply,
-                    wasMeasurement: true,
-          measurementPassed: false,
-          moverWasSuperposed,
-          probabilitiesAfter: [...next.board.probabilities]
-        };
-        this.gameData = next;
-        this.moveHistory.push(record);
-        return { success: true, gameData: next, moveRecord: record, measurementText };
-      }
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText
-      };
-    }
-
-    const nextData = boardAfterQuantumMove(gameData, move, true, this.quantum);
-
-    const appliedNotation = `${quantumResult.measured ? `${moveString}.m1` : moveString}${formatRiderSuffix(move)}`;
-    nextData.position.history = [...gameData.position.history, appliedNotation];
-    const record: QCMoveRecord = {
-      moveString: appliedNotation,
-      ply: gameData.board.ply,
-            wasMeasurement: quantumResult.measured,
-      measurementPassed: quantumResult.measured ? true : undefined,
-      moverWasSuperposed,
-      capturedPiece: capturedPieceOf(gameData, move),
-      slidThroughSuperposed:
-        pathHadSuperposedPiece && quantumResult.measured ? true : undefined,
-      probabilitiesAfter: [...nextData.board.probabilities]
+    // A failed move is written as played, riders and all (rules 1.0,
+    // Notation): its phase changes nothing on outcome 0, but the record
+    // names the move the player made.
+    const passed = quantumResult.applied;
+    const mark = quantumResult.measured ? (passed ? ".m1" : ".m0") : "";
+    const notation = `${moveString}${mark}${formatRiderSuffix(move)}`;
+    const nextData = boardAfterQuantumMove(gameData, move, passed, this.quantum);
+    nextData.position.history = [...gameData.position.history, notation];
+    const record: AppMoveRecord = {
+      moveString: notation,
+      ply,
+      wasMeasurement: quantumResult.measured,
+      ...(quantumResult.measured ? { measurementPassed: passed } : {}),
+      ...(moverWasSuperposed !== undefined ? { moverWasSuperposed } : {}),
+      ...(passed ? { capturedPiece: capturedPieceOf(gameData, move) } : {}),
+      ...(passed && pathHadSuperposedPiece && quantumResult.measured ? { slidThroughSuperposed: true } : {}),
     };
     this.gameData = nextData;
     this.moveHistory.push(record);
-    return { success: true, gameData: nextData, moveRecord: record, measurementText };
-  }
-
-  private executeSplitMove(
-    source: number,
-    firstTarget: number,
-    secondTarget: number,
-    phaseQuarters = 0,
-    splitShare?: number
-  ): QCMoveExecutionResult {
-    const gameData = this.gameData;
-
-    if (firstTarget === secondTarget) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString: "", ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: ""
-      };
-    }
-
-    const moveString = `${indexToSquareName(source)}^${indexToSquareName(firstTarget)}${indexToSquareName(secondTarget)}`;
-    const move = legalMoveOn(gameData, moveString, this.legalOptions(), { riders: { phaseQuarters, splitShare } });
-    if (!move) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: ""
-      };
-    }
-
-    const sizeRefusal = this.stateSizeRefusal(move);
-    if (sizeRefusal) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
-        error: sizeRefusal,
-        refusal: "size_limit"
-      };
-    }
-
-    const quantumResult = this.applyQuantumMove(move);
-    if (!quantumResult) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
-        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
-        refusal: "impossible_outcome"
-      };
-    }
-
-    const measurementText = quantumResult.measured
-      ? (quantumResult.applied ? "Measured \u2713 \u2192 move applied" : "Measured \u2717 \u2192 no-op turn")
-      : "";
-
-    if (!quantumResult.applied) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText
-      };
-    }
-
-    const nextData = boardAfterQuantumMove(gameData, move, true, this.quantum);
-
-    // A split never measures (rules 1.0, A move's own measurement), and its notation has
-    // no place for an outcome.
-    if (quantumResult.measured) throw new Error(`QCEngine: the simulator measured the split ${moveString}`);
-    const splitNotation = `${moveString}${formatRiderSuffix(move)}`;
-    nextData.position.history = [...gameData.position.history, splitNotation];
-    const record: QCMoveRecord = {
-      moveString: splitNotation,
-      ply: gameData.board.ply,
-            wasMeasurement: quantumResult.measured,
-      measurementPassed: quantumResult.measured ? true : undefined,
-      probabilitiesAfter: [...nextData.board.probabilities]
-    };
-    this.gameData = nextData;
-    this.moveHistory.push(record);
-    return { success: true, gameData: nextData, moveRecord: record, measurementText };
-  }
-
-  private executeMergeMove(
-    sourceA: number,
-    sourceB: number,
-    target: number,
-    phaseQuarters = 0,
-    splitShare?: number
-  ): QCMoveExecutionResult {
-    const gameData = this.gameData;
-    const moveString = `${indexToSquareName(sourceA)}${indexToSquareName(sourceB)}^${indexToSquareName(target)}`;
-    const move = legalMoveOn(gameData, moveString, this.legalOptions(), { riders: { phaseQuarters, splitShare } });
-    if (!move) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: ""
-      };
-    }
-
-    const sizeRefusal = this.stateSizeRefusal(move);
-    if (sizeRefusal) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
-        error: sizeRefusal,
-        refusal: "size_limit"
-      };
-    }
-
-    const quantumResult = this.applyQuantumMove(move);
-    if (!quantumResult) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText: "",
-        error: `Forced measurement m${move.measurementOutcome} is impossible here. Change the forced outcome and try again.`,
-        refusal: "impossible_outcome"
-      };
-    }
-
-    const measurementText = quantumResult.measured
-      ? (quantumResult.applied ? "Measured \u2713 \u2192 move applied" : "Measured \u2717 \u2192 no-op turn")
-      : "";
-
-    if (!quantumResult.applied) {
-      return {
-        success: false,
-        gameData,
-        moveRecord: { moveString, ply: gameData.board.ply, wasMeasurement: false },
-        measurementText
-      };
-    }
-
-    const nextData = boardAfterQuantumMove(gameData, move, true, this.quantum);
-
-    // A merge never measures (rules 1.0, A move's own measurement), and its notation has
-    // no place for an outcome.
-    if (quantumResult.measured) throw new Error(`QCEngine: the simulator measured the merge ${moveString}`);
-    const mergeNotation = `${moveString}${formatRiderSuffix(move)}`;
-    nextData.position.history = [...gameData.position.history, mergeNotation];
-    const record: QCMoveRecord = {
-      moveString: mergeNotation,
-      ply: gameData.board.ply,
-            wasMeasurement: quantumResult.measured,
-      measurementPassed: quantumResult.measured ? true : undefined,
-      probabilitiesAfter: [...nextData.board.probabilities]
-    };
-    this.gameData = nextData;
-    this.moveHistory.push(record);
-    return { success: true, gameData: nextData, moveRecord: record, measurementText };
+    return { success: true, gameData: nextData, moveRecord: record };
   }
 }

@@ -32,20 +32,8 @@ export interface QCEngineView {
    */
   ruleset: string;
 
-  /** Whether quantum rules are enabled for this game. */
-  quantumEnabled: boolean;
-
   /** Game rules configuration. */
   rules: Readonly<RulesConfig>;
-
-  /**
-   * Every pair of squares in superposition, with their joint occupancy and
-   * relative phase: what the board's entanglement and phase rings draw for
-   * a human player, given whole. Read on first access (a read costs one
-   * simulator query per pair), and only while the position is the one the
-   * view was made at; after a move or undo it throws, so take a new view.
-   */
-  readonly pairs: readonly QCSquarePair[];
 }
 
 /**
@@ -151,30 +139,12 @@ export interface QCMoveRecord {
   measurementPassProbability?: number;
 
   /**
-   * Whether the moving piece was in superposition (source-square probability
-   * below 1) when this move was played. Standard moves only; absent means
-   * unknown. Feeds the Cheshire Cat feat and the Superposition Strike
-   * achievement.
-   */
-  moverWasSuperposed?: boolean;
-
-  /**
    * The piece symbol the applied move took: the piece standing on the target
    * square before the move (the pawn removed by en passant). Absent when the
    * move captured nothing. Feeds game-end classification (a king here means
    * the game ended by capture, not collapse) and the Tunneling feat.
    */
   capturedPiece?: string;
-
-  /**
-   * The move was a slide whose path crossed at least one superposed piece
-   * and whose exclusion measurement let the mover through. Feeds the
-   * Tunneling feat: sliding through a piece in superposition.
-   */
-  slidThroughSuperposed?: boolean;
-
-  /** Piece probabilities after this move (64 floats). */
-  probabilitiesAfter?: number[];
 
   /**
    * What the move's player said about it (`QCMoveChoice.meta`). Set on a
@@ -185,25 +155,13 @@ export interface QCMoveRecord {
   meta?: QCMoveMeta;
 }
 
-/**
- * Which code path produced an AI's move. "engine" is the search's own best
- * move; everything else is the adapter stepping in, and the reason says why.
- */
-export type QCMoveSource =
-  | "engine"          // the engine's primary best move
-  | "candidate"       // a MultiPV alternative after the primary was refused
-  | "retry"           // a second search with the refused move excluded
-  | "king_guard"      // the king-safety guard replaced a move that loses the king
-  | "certain_capture" // a certain king capture, played without searching
-  | "fallback_d3"     // PureSDK depth-3 search after the engine failed
-  | "fallback_d1"     // PureSDK depth-1 search after the engine failed
-  | "random"          // a random legal move, the last resort
-  | "pure_sdk"        // a PureSDK player's own search
-  | "custom";         // a community AI
-
 /** How an AI arrived at its move. Optional; human moves carry none. */
 export interface QCMoveMeta {
-  source: QCMoveSource;
+  /**
+   * Which code path chose the move: a name the player picks, such as
+   * "search". The game's own bots name theirs ("engine", "king_guard", ...).
+   */
+  source: string;
   /** Identifier-shaped, at most 32 chars: why a non-engine source was used. */
   reason?: string;
   /** Depth the search completed. */
@@ -237,9 +195,9 @@ export type QCMoveChoice =
 // standard 50. The engine refuses any other value.
 
 // A choice carries no measurement outcome. In play the engine draws it with
-// its Born probability; only the code that builds the match may fix it, with
-// the forcedOutcome option. Anything else a player puts on the object it
-// returns is ignored.
+// its Born probability; only the code that runs the match may fix it, with
+// playMatch's forcedOutcomes option. Anything else a player puts on the
+// object it returns is ignored.
 
 /** A measurement outcome the match's owner fixes: "m1" passes, "m0" fails. */
 export type QCForcedOutcome = "m0" | "m1";
@@ -262,9 +220,6 @@ export type QCForcedOutcome = "m0" | "m1";
  * as a QCRefusalError.
  */
 export type QCRefusal = "game_over" | "illegal_move" | "no_measurement" | "impossible_outcome" | "size_limit" | "bad_start";
-
-/** A refusal one of an explorer's calls returns: every one but bad_start. */
-export type QCMoveRefusal = Exclude<QCRefusal, "bad_start">;
 
 /** What QCExplorer.apply takes beside the move. */
 export interface QCApplyOptions {
@@ -298,22 +253,29 @@ export interface QCApplyOptions {
  * apply() plays a move and undo() takes it back, quantum state included;
  * view, evaluate(), observe() and ending read the position. A match hands
  * a player one at the game's position each turn; createPositionExplorer
- * and readRecord make one at any position. Every call but the factories
- * returns its refusal instead of throwing it.
+ * and readRecord make one at any position. apply() returns a refused
+ * move's refusal in its result. chance() and record() throw theirs as a
+ * QCRefusalError, as the factories do (bad_start). An argument that doesn't
+ * read (a move string, ending numbers, a header with a line break) throws a
+ * RangeError.
  */
 export interface QCExplorer {
   /**
-   * Play a move, as a move object or an action index. A refused move
-   * changes nothing and pushes nothing to undo: the result has `success:
-   * false` and says why in `refusal`.
+   * Play a move, as a move object, an action index or a move string. A
+   * refused move changes nothing and pushes nothing to undo: the result has
+   * `success: false` and says why in `refusal`. A move string is read on the
+   * board, as a record's move is: one whose piece letter, x, w, ep or
+   * promotion the position contradicts is an illegal move. One that doesn't
+   * read, or that ends in an outcome mark, throws a RangeError.
    */
-  apply(move: QCMoveChoice | number, options?: QCApplyOptions): QCExplorerResult;
+  apply(move: QCMoveChoice | number | string, options?: QCApplyOptions): QCExplorerResult;
   /**
-   * The move's pass probability in the state now, without playing it.
-   * Refused, as apply is, with "game_over" once the game has ended here and
-   * "illegal_move" for a move that isn't legal.
+   * The move's pass probability in the state now, without playing it, or
+   * undefined for a move that doesn't measure. It throws the QCRefusalError
+   * "game_over" once the game has ended here and "illegal_move" for a move
+   * that isn't legal, and reads a move string as apply does.
    */
-  chance(move: QCMoveChoice | number): QCChanceResult;
+  chance(move: QCMoveChoice | number | string): number | undefined;
   /**
    * Take back the last applied move, and a measured ending with it. False,
    * and nothing changes, at the position the explorer was made at.
@@ -343,8 +305,18 @@ export interface QCExplorer {
   legalActions(): Int32Array;
   /** The observation planes of the position. */
   observe(out?: Float32Array): Float32Array;
-  evaluate(): QCPositionEval;
-  sample(count: number): QCSample[];
+  /**
+   * Every pair of squares in superposition, a < b, with their joint
+   * occupancy and relative phase: what the board's entanglement and phase
+   * rings draw for a human player, read now (one simulator query per pair).
+   */
+  pairs(): QCSquarePair[];
+  /**
+   * The position's score from White's side: material, each piece weighted
+   * by its probability, or at an ending 10000 times (White's chance of
+   * winning less Black's).
+   */
+  evaluate(): number;
   /**
    * The game as a PGN 1.0 record: its start, the history before the
    * explorer was made, the moves applied on it, and a measured ending. A
@@ -364,8 +336,8 @@ export interface QCExplorer {
 
 export interface QCExplorerResult {
   success: boolean;
-  /** Set when `success` is false. */
-  refusal?: QCMoveRefusal;
+  /** Set when `success` is false. A move is never refused with bad_start. */
+  refusal?: Exclude<QCRefusal, "bad_start">;
   /** The move's canonical string with its outcome mark, as the history records it. Set when the move was played. */
   moveString?: string;
   /** As in the move's record (QCMoveRecord). */
@@ -382,15 +354,6 @@ export interface QCExplorerResult {
   ending?: QCExplorerEnding;
 }
 
-/** What QCExplorer.chance says about a move without playing it. */
-export interface QCChanceResult {
-  readonly success: boolean;
-  /** Set when `success` is false: "game_over" or "illegal_move". */
-  readonly refusal?: QCMoveRefusal;
-  /** Set for a legal move that measures: its pass probability in the state now. */
-  readonly measurementPassProbability?: number;
-}
-
 /**
  * The end of a game. For fifty_move and repetition the rules end the game
  * by measuring the board, and the result depends on which kings survive:
@@ -404,22 +367,6 @@ export interface QCExplorerEnding {
   odds: { white_win: number; black_win: number; draw: number };
   /** The result, once it is decided. Absent for an ending by measurement whose measurement wasn't drawn, which only a board with something in superposition has. */
   result?: "white_win" | "black_win" | "draw";
-}
-
-export interface QCPositionEval {
-  /**
-   * Material from White's side; at an ending, 10000 times (White's chance of
-   * winning less Black's).
-   */
-  score: number;
-  materialBalance: number;
-  /** The ending, as QCExplorer.ending gives it; null while the game goes on. */
-  ending: QCExplorerEnding | null;
-}
-
-export interface QCSample {
-  pieces: string[];
-  weight: number;
 }
 
 /**
@@ -445,13 +392,11 @@ export interface QCPlayer {
 
   /**
    * Called each turn when it's this player's move. Return the chosen move.
-   * The match gives a program an explorer at the game's position when it
-   * has a simulator to build one from (playMatch always does), and null
-   * otherwise.
+   * `explorer` is at the game's position; the match disposes it.
    */
   chooseMove(
     view: QCEngineView,
-    explorer: QCExplorer | null,
+    explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice>;
 
@@ -560,11 +505,18 @@ export interface QCGameResult {
 // ---------------------------------------------------------------------------
 
 /** Result of applying a move through the engine. */
+/** What QCEngine.executeMove takes beside the choice. */
+export interface QCExecuteOptions {
+  /** Fixes this move's measurement outcome, over the engine's standing mode. */
+  outcome?: QCForcedOutcome;
+  /** With `outcome`: refuse an outcome the position can't give, instead of drawing the other. */
+  refuseImpossible?: boolean;
+}
+
 export interface QCMoveExecutionResult {
   success: boolean;
   gameData: QChessGameData;
-  moveRecord: QCMoveRecord;
-  measurementText: string;
+  moveRecord: AppMoveRecord;
   /** Present when the engine refused a move the legal set holds, or one the ruleset forbids: the sentence to show. */
   error?: string;
   /**
@@ -682,7 +634,6 @@ export interface QCMatchConfig {
 
 export type QCMatchEvent =
   | QCMatchMoveEvent
-  | QCMatchMeasurementEvent
   | QCMatchGameOverEvent
   | QCMatchErrorEvent
   | QCMatchClockEvent;
@@ -699,11 +650,30 @@ export interface QCMatchMoveEvent {
   turnMs?: number;
 }
 
-export interface QCMatchMeasurementEvent {
-  type: "measurement";
-  ply: number;
-  passed: boolean;
-  square: number;
+/**
+ * A move's record as the game reads it: the record and what the engine saw
+ * of the mover and its path. Every record a match makes carries these; the
+ * game's achievements and feats read them.
+ */
+export interface AppMoveRecord extends QCMoveRecord {
+  /**
+   * Whether the moving piece was in superposition (source-square probability
+   * below 1) when this move was played. Standard moves only; absent means
+   * unknown. Feeds the Cheshire Cat feat and the Superposition Strike
+   * achievement.
+   */
+  moverWasSuperposed?: boolean;
+  /**
+   * The move was a slide whose path crossed at least one superposed piece
+   * and whose exclusion measurement let the mover through. Feeds the
+   * Tunneling feat: sliding through a piece in superposition.
+   */
+  slidThroughSuperposed?: boolean;
+}
+
+/** A match's move event as the game reads it: its record is an AppMoveRecord. */
+export interface AppMatchMoveEvent extends QCMatchMoveEvent {
+  moveRecord: AppMoveRecord;
 }
 
 export interface QCMatchGameOverEvent {

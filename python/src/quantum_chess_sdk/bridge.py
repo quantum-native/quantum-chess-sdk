@@ -25,6 +25,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import operator
 import threading
 from collections import deque
 from pathlib import Path
@@ -32,6 +33,15 @@ from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional, Sequence, Un
 
 if TYPE_CHECKING:
     from .explorer import Explorer, Record
+
+# A move string, or an action index: an int, or anything with __index__ (a numpy integer).
+Move = Union[int, str]
+
+
+def _move_arg(move: Any) -> Any:
+    """A move string as it is; anything else as an int, through ``__index__``, so a numpy integer works."""
+    return move if isinstance(move, str) else operator.index(move)
+
 
 PROTOCOL = 1
 PACKAGE = "@quantum-native/quantum-chess-sdk"
@@ -53,10 +63,9 @@ class BridgeError(RuntimeError):
     """The SDK refused a request, or the bridge could not be started.
 
     ``code`` is the error code the bridge sent with a refused request:
-    ``bad_request``, ``unknown_op``, ``unknown_explorer``, ``bad_ruleset``,
-    ``bad_start``, ``bad_move``, ``game_over``, ``illegal_move``,
-    ``no_measurement``, ``impossible_outcome``, ``size_limit`` or
-    ``internal``. It is ``None`` when the failure is this client's own: the
+    ``bad_request`` (the request is wrong: its message says how),
+    ``bad_start``, ``game_over``, ``illegal_move``, ``no_measurement``,
+    ``impossible_outcome``, ``size_limit`` or ``internal``. It is ``None`` when the failure is this client's own: the
     bridge could not be started, has exited, or sent a reply out of order.
     """
 
@@ -159,6 +168,15 @@ class Bridge:
         except BaseException:
             self.close()
             raise
+        observation = self.hello["observation"]
+        #: The length of an observation: planes x 64.
+        self.observation_size: int = observation["size"]
+        #: How many planes an observation has.
+        self.observation_planes: int = observation["planes"]
+        #: The labels of observation planes 0 to 11, ``P N B R Q K p n b r q k``; the SDK paper's table of planes gives the rest.
+        self.observation_labels: List[str] = list(observation["labels"])
+        #: How many action indices there are, 0 to action_count - 1.
+        self.action_count: int = self.hello["action"]["count"]
 
     @property
     def spec(self) -> Dict[str, Any]:
@@ -166,7 +184,7 @@ class Bridge:
 
         Keys ``sdkRelease``, ``rulesVersion``, ``pgnFormatVersion`` and
         ``engineSha256`` (strings), and ``observationVersion``,
-        ``actionVersion`` and ``bridgeProtocol`` (integers).
+        ``actionVersion``, ``bridgeProtocol`` and ``botProtocol`` (integers).
         """
         return dict(self.hello["spec"])
 
@@ -252,15 +270,19 @@ class Bridge:
             args["maxPly"] = max_ply
         return Explorer(self, self.call("explorer.new", **args)["explorer"])
 
-    def check_record(self, pgn: str) -> Optional[str]:
-        """None if the PGN record has the format's tags and replays under its rules; else why not."""
-        try:
-            self.read_record(pgn)
-        except BridgeError as e:
-            if e.code != "bad_start":
-                raise
-            return str(e)
-        return None
+    def decode(self, action: int) -> Dict[str, Any]:
+        """The move an action index names, as the SDK's move object: a dict with ``type`` and squares (0 to 63, a1 = 0), e.g. ``{"type": "standard", "from": 51, "to": 50}``.
+
+        An index that names no move is a ``bad_request``.
+        """
+        return dict(self.call("action.decode", action=operator.index(action))["move"])
+
+    def encode(self, move: Move) -> int:
+        """The action index of a move string, e.g. ``"e2-e4"``. An index is its own index.
+
+        A string that doesn't read as a move, or that ends in an outcome, is a ``bad_request``.
+        """
+        return int(self.call("action.encode", move=_move_arg(move))["action"])
 
     def read_record(self, pgn: str) -> "Record":
         """A valid PGN record's start, ruleset, moves and ending measurement. A record that isn't valid raises ``bad_start``."""

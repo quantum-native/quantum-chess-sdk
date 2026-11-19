@@ -48,9 +48,7 @@ function boundOf(engine: QCEngine, quantum: QuantumChessQuantumAdapterWasm, move
 function play(engine: QCEngine, moveString: string, outcome?: "m0" | "m1"): void {
   const choice = moveStringToChoice(moveString);
   if (!choice) throw new Error(`state-size: "${moveString}" is not a move`);
-  if (outcome) engine.setForceMeasurement(outcome, { refuseImpossible: true });
-  const result = engine.executeMove(choice);
-  engine.setForceMeasurement("random");
+  const result = engine.executeMove(choice, outcome ? { outcome, refuseImpossible: true } : {});
   if (!result.success) throw new Error(`state-size: the engine refused ${moveString}: ${result.error ?? "illegal"}`);
   engine.commitUndoStack();
 }

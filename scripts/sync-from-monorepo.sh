@@ -9,11 +9,11 @@
 # Usage:
 #   MONO=/path/to/quantum-chess/web-native bash scripts/sync-from-monorepo.sh
 #
-# Everything under packages/qc-sdk/src is vendored as is, except
-# quick-test.ts (a scratch script). The Node-only code (the aqaqaq adapters,
-# the parallel runner, the reference bot and the bridge) sits behind the
-# "./node" entry, src/node.ts; the "." entry must stay free of node:
-# builtins, which test/package.test.ts checks on the built bundle.
+# Everything under packages/qc-sdk/src is vendored as is. The Node-only
+# code (the aqaqaq adapters, the parallel runner, the reference bot, the
+# rating and the bridge) sits behind the "./node" entry, src/node.ts; the
+# "." entry must stay free of node: builtins, which test/package.test.ts
+# checks on the built bundle.
 #
 # Also copied:
 #   - the rules paper's reference games, into reference/, which the package
@@ -52,11 +52,7 @@ sed -i '' 's#@quantum-native/quantum-chess-core#../core#g' "$DST/quantum/"*.ts
 # Clear every vendored top-level file first, so a file the monorepo deleted
 # or renamed does not linger here (src/explorer.ts did, for two releases).
 find "$DST" -maxdepth 1 -name '*.ts' -delete
-for f in "$PKGS/qc-sdk/src/"*.ts; do
-  b="$(basename "$f")"
-  [ "$b" = quick-test.ts ] && continue
-  cp "$f" "$DST/$b"
-done
+cp "$PKGS/qc-sdk/src/"*.ts "$DST/"
 sed -i '' 's#@quantum-native/quantum-chess-core#./core#g; s#@quantum-native/quantum-chess-quantum#./quantum#g' "$DST/"*.ts
 
 # --- sdk subfolders: each one the monorepo has (adapters, research) ---
@@ -93,7 +89,14 @@ cp "$VEC/"qc-sdk-*-test-vectors.json "$SDK/reference/"
 cp "$VEC/README.md" "$SDK/reference/qc-sdk-test-vectors.md"
 
 # --- the reference bot's openings, shipped so a rating can read them from the installed package ---
-cp "$PKGS/qc-sdk/research/reference-bot/openings.json" "$SDK/reference/reference-bot-openings.json"
+# In the monorepo, reference/reference-bot-openings.json is a symlink to
+# research/reference-bot/openings.json; src/rating.ts reads it at that path.
+# cp -L copies the file it points to, so the package ships a real file.
+cp -L "$PKGS/qc-sdk/reference/reference-bot-openings.json" "$SDK/reference/reference-bot-openings.json"
+[ -f "$SDK/reference/reference-bot-openings.json" ] && [ ! -L "$SDK/reference/reference-bot-openings.json" ] \
+  || { echo "reference/reference-bot-openings.json is not a regular file"; exit 1; }
+cmp -s "$SDK/reference/reference-bot-openings.json" "$PKGS/qc-sdk/research/reference-bot/openings.json" \
+  || { echo "reference/reference-bot-openings.json differs from research/reference-bot/openings.json"; exit 1; }
 
 # --- the reference bot's engine build ---
 rm -rf "$SDK/ai"; mkdir -p "$SDK/ai"

@@ -2,7 +2,7 @@ import { type QChessGameData } from "../core";
 import type { QuantumChessAdapter } from "../quantum";
 import type {
   QCMatchConfig,
-  QCMatchMoveEvent,
+  AppMatchMoveEvent,
   QCGameResult
 } from "../types";
 import { QCMatchRunner, type QCMatchEventHandler } from "../match-runner";
@@ -15,7 +15,7 @@ import type { QuantumAdapterFactory } from "../stack-explorer";
  */
 export interface MatchBridgeCallbacks {
   /** Called on every move. Update AppEngine state, play sounds, etc. */
-  onMove(event: QCMatchMoveEvent): void | Promise<void>;
+  onMove(event: AppMatchMoveEvent): void | Promise<void>;
 
   /** Called when the game ends. Dispatch END_GAME, navigate to game over screen. */
   onGameOver(result: QCGameResult): void;
@@ -56,27 +56,23 @@ export class MatchBridge {
 
   /**
    * Start the match. Non-blocking -- the game loop runs in the background.
-   * @param quantum The quantum adapter for this game.
-   * @param adapterFactory Optional factory for creating fresh adapters (enables QCExplorer for AI players).
-   */
-  /**
-   * Start the match. Non-blocking -- the game loop runs in the background.
    * Returns the initial board state after position initialization (before any
    * moves are played). This allows the caller to update the display immediately
    * without touching the quantum adapter directly.
    */
-  start(quantum: QuantumChessAdapter, adapterFactory?: QuantumAdapterFactory): QChessGameData | null {
+  start(quantum: QuantumChessAdapter, adapterFactory: QuantumAdapterFactory): QChessGameData | null {
     const runner = new QCMatchRunner(this.config);
     this.runner = runner;
 
     // Initialize synchronously so we can return the initial board state
-    runner.initialize(quantum, this.config);
+    runner.initialize(quantum);
     const initialState = runner.getEngine()?.getGameData() ?? null;
 
     const handler: QCMatchEventHandler = async (event) => {
       switch (event.type) {
         case "move":
-          await this.callbacks.onMove(event);
+          // The runner's records are the engine's, which are AppMoveRecords.
+          await this.callbacks.onMove(event as AppMatchMoveEvent);
           break;
         case "game_over":
           this.callbacks.onGameOver(event.result);
@@ -90,7 +86,7 @@ export class MatchBridge {
       }
     };
 
-    this.runPromise = runner.runLoop(handler, adapterFactory).catch((err) => {
+    this.runPromise = runner.runLoop(adapterFactory, handler).catch((err) => {
       this.callbacks.onError(`Match error: ${err?.message ?? err}`);
       return {
         result: null,
@@ -115,10 +111,5 @@ export class MatchBridge {
   /** Get the underlying runner (for spectating, getting current view). */
   getRunner(): QCMatchRunner | null {
     return this.runner;
-  }
-
-  /** Whether the match is currently running. */
-  get isRunning(): boolean {
-    return this.runner !== null;
   }
 }

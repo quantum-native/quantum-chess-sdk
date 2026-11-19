@@ -78,6 +78,21 @@ export function moveStringToChoice(moveString: string): QCMoveChoice | null {
 }
 
 /**
+ * A move string a caller hands an explorer or the action index, read as a
+ * move. One that doesn't read, or that ends in an outcome mark, is the
+ * caller's mistake and throws a RangeError: the outcome of a move is the
+ * outcome option of apply, never part of the move.
+ */
+export function readMoveText(moveString: string): QCMoveChoice {
+  if (/\.m[01]/.test(moveString)) {
+    throw new RangeError(`move "${moveString}" ends in an outcome; the outcome is the outcome option of apply`);
+  }
+  const choice = moveStringToChoice(moveString);
+  if (!choice) throw new RangeError(`move "${moveString}" does not read as a move`);
+  return choice;
+}
+
+/**
  * The index of the first split (or, for "merge", the first merge) in a legal
  * list, by binary search: the list holds standard moves, then splits, then
  * merges, so a lookup scans only the moves of the choice's own kind, as many
@@ -97,17 +112,6 @@ function firstOfKind(legal: readonly QCLegalMove[], kind: "split" | "merge"): nu
 }
 
 /**
- * Whether a legal list holds this choice. The list must be in the order the
- * engine builds it (QCLegalMove), or a slice of it in that order. Legality
- * does not depend on the order of a split's targets or a merge's sources, so
- * either order passes, and the choice's own order is what gets played. The
- * list holds both orders wherever they are different moves, and a split
- * onto two empty squares once, since its two orders are the same move. A
- * promotion must name one of the offered pieces, in either case (the engine
- * cases it by the mover's color), and a move that does not promote must
- * name none.
- */
-/**
  * Whether a move string spells a move the board on `gameData` can make, as a
  * record's move must: a piece letter, x, w or ep the position contradicts
  * ("Qg8-f6" where a knight stands on g8) names no legal move there, though
@@ -118,6 +122,17 @@ export function spellsMoveOn(gameData: QChessGameData, moveString: string): bool
   return parseMoveString(promotionInMoversCase(gameData, moveString), gameData) !== null;
 }
 
+/**
+ * Whether a legal list holds this choice. The list must be in the order the
+ * engine builds it (QCLegalMove), or a slice of it in that order. Legality
+ * does not depend on the order of a split's targets or a merge's sources, so
+ * either order passes, and the choice's own order is what gets played. The
+ * list holds both orders wherever they are different moves, and a split
+ * onto two empty squares once, since its two orders are the same move. A
+ * promotion must name one of the offered pieces, in either case (the engine
+ * cases it by the mover's color), and a move that does not promote must
+ * name none.
+ */
 export function isLegalChoice(choice: QCMoveChoice, legal: readonly QCLegalMove[]): boolean {
   switch (choice.type) {
     case "standard": {

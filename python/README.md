@@ -108,15 +108,21 @@ simulator facility, which a game on quantum hardware doesn't have.
   ply limit.
 - `explorer.chance(move)` is the chance the move's measurement passes, or
   `None` if it doesn't measure. Probabilities and odds are floats.
-- `explorer.decode(action)` is the move an action index names, as a dict.
-- `explorer.encode(move)` is the action index of a move string, so `explorer.encode("e2-e4")` names the index `decode` reads back.
-  `explorer.observation_labels` are the labels of observation planes 0 to 11,
-  `P N B R Q K p n b r q k`.
 - A move is an action index (an `int`, or a numpy integer) or a move string.
 
+The action index and the observation planes are the same for every
+explorer, so they are the bridge's:
+
+- `sdk.decode(action)` is the move an action index names, as a dict.
+- `sdk.encode(move)` is the action index of a move string, so
+  `sdk.encode("e2-e4")` names the index `decode` reads back.
+- `sdk.action_count` is how many action indices there are;
+  `sdk.observation_size` and `sdk.observation_planes` give an observation's
+  length and planes, and `sdk.observation_labels` the labels of planes 0 to
+  11, `P N B R Q K p n b r q k`.
+
 A refused request raises `BridgeError`. Its `code` is one
-of the spec's names: `bad_request`, `unknown_op`, `unknown_explorer`,
-`bad_ruleset`, `bad_move`, `bad_start`, `game_over`, `illegal_move`,
+of the spec's names: `bad_request`, `bad_start`, `game_over`, `illegal_move`,
 `no_measurement`, `impossible_outcome`, `size_limit` or `internal`. `code` is
 `None` when the failure is the client's own, such as a bridge that couldn't
 start or has exited. `size_limit` means the engine can't play a legal move;
@@ -131,10 +137,10 @@ broken, and every call after it raises `BridgeError`.
 
 ## Records
 
-`sdk.check_record(pgn)` returns `None` for a valid PGN record, or why it
-isn't one. `sdk.read_record(pgn)` reads a valid record into its `start`,
+`sdk.read_record(pgn)` reads a valid PGN record into its `start`,
 `ruleset`, `moves` (each with its move string, action index and outcome)
-and `ending_measurement`. Applying each move with its outcome, the last
+and `ending_measurement`, and raises `bad_start` for a record that isn't
+valid, with the reason. Applying each move with its outcome, the last
 with the ending measurement, replays the game.
 
 The SDK paper specifies the planes, the action index and the bridge in full.

@@ -22,15 +22,15 @@ export { HUMAN_SEAT, humanSeat, type HumanPlayer } from "./human-player";
 export { ReplayRefusedError } from "./engine";
 export { budgetMs } from "./time-budget";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
-export { matchRecordPgn } from "./record";
-export type { QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
+export type { AppMatchMoveEvent, AppMoveRecord, QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
+export { moveSourceOf, type QCMoveSource } from "./move-source";
 
 // Legal moves, and the move object of a parsed move
 export { buildLegalMoves } from "./legal-moves";
 export { isLegalChoice, moveToChoice } from "./move-choice";
 
 // Measurement semantics, for UIs that show a measurement's effect
-export { measurementPassProbability, squaresBetween } from "./measurement";
+export { measurementPassProbability } from "./outcome-odds";
 
 // Search lines read off an engine's output
 export { isQuantumSan, pairedEvalFromLines, type SearchLine } from "./adapters/search-lines";

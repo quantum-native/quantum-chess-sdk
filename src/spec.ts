@@ -1,6 +1,7 @@
 import { QC_PGN_FORMAT_VERSION, QC_RULES_VERSION } from "./core";
 import { QC_GAME_WASM_SHA256 } from "./quantum";
 
+import { BOT_PROTOCOL } from "./adapters/bot-protocol";
 import { ACTION_VERSION, OBSERVATION_VERSION } from "./research/encoding";
 
 /**
@@ -29,6 +30,8 @@ export interface SdkSpec {
   actionVersion: number;
   /** Version of the bridge protocol. */
   bridgeProtocol: number;
+  /** Version of the bot protocol (adapters/bot-protocol.ts), which the HTTP and WebSocket players speak. */
+  botProtocol: number;
 }
 
 export const SDK_SPEC: SdkSpec = Object.freeze({
@@ -39,4 +42,5 @@ export const SDK_SPEC: SdkSpec = Object.freeze({
   observationVersion: OBSERVATION_VERSION,
   actionVersion: ACTION_VERSION,
   bridgeProtocol: BRIDGE_PROTOCOL,
+  botProtocol: BOT_PROTOCOL,
 });

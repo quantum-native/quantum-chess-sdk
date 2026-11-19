@@ -62,7 +62,7 @@ import json, sys, time
 for line in sys.stdin:
     req = json.loads(line)
     if req["op"] == "hello":
-        result = {"protocol": 1, "spec": {}, "observation": {"planes": 21, "size": 1344}, "action": {"count": 5}}
+        result = {"protocol": 1, "spec": {}, "observation": {"planes": 21, "size": 1344, "labels": []}, "action": {"count": 5}}
     else:
         result = {"op": req["op"]}
     if req["op"] == "slow":
@@ -199,7 +199,7 @@ class BridgeTest(unittest.TestCase):
             explorer = self.sdk.explorer(ruleset="split merge", max_ply=80)
             start = explorer.state()
             obs = explorer.observe()
-            self.assertEqual(len(obs), explorer.observation_size)
+            self.assertEqual(len(obs), self.sdk.observation_size)
             plies = 0
             state = start
             while state.ending is None and not state.truncated:
@@ -220,7 +220,7 @@ class BridgeTest(unittest.TestCase):
             if state.ending is not None:
                 self.assertIsNotNone(state.ending.result)
             self.assertEqual(explorer.legal_actions(), [])
-            self.assertIsNone(self.sdk.check_record(explorer.record(white="a", black="b")))
+            self.sdk.read_record(explorer.record(white="a", black="b"))
             self.assertIn('[Event "?"]', explorer.record())
             self.assertIn('[Event "Spring ladder"]', explorer.record(event="Spring ladder"))
             for _ in range(plies):
@@ -240,10 +240,10 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.code(lambda: explorer.apply("e1-d1", outcome="m1")), "no_measurement")
         self.assertEqual(self.code(lambda: explorer.apply("a1-h8")), "illegal_move")
         self.assertEqual(self.code(lambda: explorer.chance("a1-h8")), "illegal_move")
-        self.assertEqual(self.code(lambda: explorer.apply("a1-a8.m1")), "bad_move")
-        self.assertEqual(self.code(lambda: explorer.apply("a1-a8.m1", outcome="m1")), "bad_move")
-        self.assertEqual(self.code(lambda: explorer.chance("a1-a8.m1")), "bad_move")
-        self.assertEqual(self.code(lambda: explorer.apply("zz")), "bad_move")
+        self.assertEqual(self.code(lambda: explorer.apply("a1-a8.m1")), "bad_request")
+        self.assertEqual(self.code(lambda: explorer.apply("a1-a8.m1", outcome="m1")), "bad_request")
+        self.assertEqual(self.code(lambda: explorer.chance("a1-a8.m1")), "bad_request")
+        self.assertEqual(self.code(lambda: explorer.apply("zz")), "bad_request")
         self.assertEqual(explorer.state().ply, 0)
         pairs = explorer.pairs()
         self.assertEqual(len(pairs), 1)
@@ -261,7 +261,7 @@ class BridgeTest(unittest.TestCase):
         copy.close()
         explorer.close()
         explorer.close()  # a second close does nothing
-        self.assertEqual(self.code(lambda: explorer.state()), "unknown_explorer")
+        self.assertEqual(self.code(lambda: explorer.state()), "bad_request")
 
     def test_certain_capture_and_the_ply_limit(self) -> None:
         explorer = self.sdk.explorer(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1", max_ply=2)
@@ -411,16 +411,16 @@ class BridgeTest(unittest.TestCase):
         replay.close()
         self.assertEqual(self.code(lambda: self.sdk.read_record("garbage")), "bad_start")
 
-    def test_bad_ruleset_and_unknown_explorer(self) -> None:
-        self.assertEqual(self.code(lambda: self.sdk.explorer(ruleset="merge split")), "bad_ruleset")
+    def test_bad_ruleset_and_unknown_explorer_are_bad_requests(self) -> None:
+        self.assertEqual(self.code(lambda: self.sdk.explorer(ruleset="merge split")), "bad_request")
         self.assertEqual(self.code(lambda: self.sdk.explorer(start="position fen nonsense")), "bad_start")
         self.assertEqual(self.code(lambda: self.sdk.explorer(max_ply=0)), "bad_request")
-        self.assertEqual(self.code(lambda: self.sdk.call("explorer.state", explorer=999)), "unknown_explorer")
-        self.assertEqual(self.code(lambda: self.sdk.call("explorer.close", explorer=999)), "unknown_explorer")
-        self.assertEqual(self.code(lambda: self.sdk.call("env.reset", explorer=1)), "unknown_op")
-        self.assertEqual(self.code(lambda: self.sdk.call("nope")), "unknown_op")
+        self.assertEqual(self.code(lambda: self.sdk.call("explorer.state", explorer=999)), "bad_request")
+        self.assertEqual(self.code(lambda: self.sdk.call("explorer.close", explorer=999)), "bad_request")
+        self.assertEqual(self.code(lambda: self.sdk.call("env.reset", explorer=1)), "bad_request")
+        self.assertEqual(self.code(lambda: self.sdk.call("nope")), "bad_request")
         self.assertEqual(self.code(lambda: self.sdk.call("explorer.state")), "bad_request")
-        self.assertIsNotNone(self.sdk.check_record("garbage"))
+        self.assertEqual(self.code(lambda: self.sdk.read_record("garbage")), "bad_start")
 
     def test_explorer_with_and_garbage_collection(self) -> None:
         with self.sdk.explorer() as explorer:
@@ -428,8 +428,8 @@ class BridgeTest(unittest.TestCase):
             self.assertEqual(explorer.state().ply, 0)
             with explorer.fork() as copy:
                 self.assertNotEqual(copy._id, handle)
-            self.assertEqual(self.code(lambda: copy.state()), "unknown_explorer")
-        self.assertEqual(self.code(lambda: explorer.state()), "unknown_explorer")
+            self.assertEqual(self.code(lambda: copy.state()), "bad_request")
+        self.assertEqual(self.code(lambda: explorer.state()), "bad_request")
         # An Explorer (a fork too) dropped without close() is closed by the next call.
         lost = self.sdk.explorer()
         lost_fork = lost.fork()
@@ -437,7 +437,7 @@ class BridgeTest(unittest.TestCase):
         del lost, lost_fork
         gc.collect()
         for i in ids:
-            self.assertEqual(self.code(lambda: self.sdk.call("explorer.state", explorer=i)), "unknown_explorer")
+            self.assertEqual(self.code(lambda: self.sdk.call("explorer.state", explorer=i)), "bad_request")
 
     def test_actions_with_index(self) -> None:
         class Index:
@@ -453,28 +453,27 @@ class BridgeTest(unittest.TestCase):
         by_index = explorer.apply(Index(action))
         explorer.undo()
         self.assertEqual(explorer.apply(action), by_index)
-        self.assertEqual(explorer.decode(Index(3314)), explorer.decode(3314))
+        self.assertEqual(self.sdk.decode(Index(3314)), self.sdk.decode(3314))
         with self.assertRaises(TypeError):
             explorer.apply(1.5)  # type: ignore[arg-type]
         explorer.close()
 
     def test_decode_and_labels(self) -> None:
-        explorer = self.sdk.explorer()
-        self.assertEqual(explorer.decode(3314), {"type": "standard", "from": 51, "to": 50})
-        self.assertEqual(self.code(lambda: explorer.decode(self.sdk.hello["action"]["count"])), "bad_move")
+        sdk = self.sdk
+        self.assertEqual(sdk.decode(3314), {"type": "standard", "from": 51, "to": 50})
+        self.assertEqual(self.code(lambda: sdk.decode(sdk.action_count)), "bad_request")
         # encode mirrors decode: the index of e2-e4 decodes to e2-e4 and is one of the legal actions.
-        e4 = explorer.encode("e2-e4")
-        self.assertEqual(explorer.decode(e4), {"type": "standard", "from": 12, "to": 28})
+        explorer = sdk.explorer()
+        e4 = sdk.encode("e2-e4")
+        self.assertEqual(sdk.decode(e4), {"type": "standard", "from": 12, "to": 28})
         self.assertIn(e4, explorer.legal_actions())
-        self.assertEqual(explorer.encode(e4), e4)
-        self.assertEqual(explorer.encode(explorer.legal_actions()[-1]), explorer.legal_actions()[-1])
-        self.assertEqual(explorer.decode(explorer.encode("g1^f3h3")), {"type": "split", "from": 6, "targetA": 21, "targetB": 23})
-        self.assertEqual(self.code(lambda: explorer.encode("nonsense")), "bad_move")
-        self.assertEqual(self.code(lambda: explorer.encode("e2-e4.m1")), "bad_move")
-        self.assertEqual("".join(explorer.observation_labels), "PNBRQKpnbrqk")
-        from quantum_chess_sdk.explorer import OBSERVATION_LABELS
-
-        self.assertEqual(tuple(explorer.observation_labels), OBSERVATION_LABELS)
+        self.assertEqual(sdk.encode(e4), e4)
+        self.assertEqual(sdk.encode(explorer.legal_actions()[-1]), explorer.legal_actions()[-1])
+        self.assertEqual(sdk.decode(sdk.encode("g1^f3h3")), {"type": "split", "from": 6, "targetA": 21, "targetB": 23})
+        self.assertEqual(self.code(lambda: sdk.encode("nonsense")), "bad_request")
+        self.assertEqual(self.code(lambda: sdk.encode("e2-e4.m1")), "bad_request")
+        self.assertEqual("".join(sdk.observation_labels), "PNBRQKpnbrqk")
+        self.assertEqual(sdk.observation_size, sdk.observation_planes * 64)
         explorer.close()
 
     def test_apply_numbers_are_floats(self) -> None:

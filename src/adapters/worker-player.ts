@@ -48,7 +48,7 @@ export class WorkerPlayerAdapter implements QCPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    _explorer: QCExplorer | null,
+    _explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
     if (!this.worker) throw new Error("Worker not initialized");

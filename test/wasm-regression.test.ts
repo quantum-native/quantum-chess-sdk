@@ -8,7 +8,7 @@
  * old adapter:
  *   - capture through StackExplorer.apply updates the view
  *   - setupMoves (splits) are reflected in the engine state
- * plus basic move/undo and sampling on the WASM adapter.
+ * plus basic move/undo and a classical position's state on the WASM adapter.
  */
 import { createPositionExplorer, parsePositionString } from "../src/index";
 // The engine underneath the SDK, which the published entries don't export.
@@ -70,16 +70,18 @@ async function main() {
     assert(froms.has(sq("d7")) || froms.has(sq("g8")), "legal moves originate from split squares");
   }
 
-  // --- 4: sample() on a classical position returns the board ---
-  console.log("Test 4: sample on classical position");
+  // --- 4: an explorer on a classical position holds the board, nothing superposed ---
+  // (explorer.sample, which this test used to measure the position with, left the SDK in 1.0.)
+  console.log("Test 4: explorer on classical position");
   {
     const engine = new QCEngine(af(), RULES);
     engine.initializeFromPosition({ startingFen: "2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1", history: [] });
     const ex = createStackExplorer(engine, af);
-    const samples = ex.sample(50);
-    assert(samples.length === 50, "50 samples returned");
     const ref = engine.getGameData().board.pieces;
-    assert(samples.every((s) => s.pieces.every((p, i) => p === ref[i])), "classical samples match board");
+    const board = ex.view.gameData.board;
+    assert(board.pieces.every((p, i) => p === ref[i]), "the explorer's pieces match the board");
+    assert(board.probabilities.every((p) => p === 0 || p === 1), "every square is empty or full");
+    assert(ex.pairs().length === 0, "no pair of squares is in superposition");
   }
 
   // --- 5: one-call createPositionExplorer from a pasted position string ---

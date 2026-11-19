@@ -13,12 +13,12 @@
  * Mirrors the monorepo pin: quantum-chess/web-native/packages/qc-sdk/
  * test/release-gate-full-match.test.ts.
  */
-import { createGameRunner, type QCExplorer, type QCMoveChoice, type QCPlayer } from "../src/index";
+import { playMatch, type QCExplorer, type QCMoveChoice, type QCPlayer } from "../src/index";
 
 // The value for `side` of a move: each outcome weighed by its pass
 // probability, and below the top ply the opponent's best reply.
 function value(explorer: QCExplorer, side: number, move: QCMoveChoice, plies: number): number {
-  const p = explorer.chance(move).measurementPassProbability;
+  const p = explorer.chance(move);
   if (p === undefined) return after(explorer, side, move, undefined, plies);
   return (p > 0 ? p * after(explorer, side, move, "m1", plies) : 0)
     + (p < 1 ? (1 - p) * after(explorer, side, move, "m0", plies) : 0);
@@ -28,7 +28,7 @@ function after(explorer: QCExplorer, side: number, move: QCMoveChoice, outcome: 
   if (!explorer.apply(move, { outcome }).success) return -Infinity;
   try {
     const replies = explorer.view.legalMoves;
-    if (plies === 1 || explorer.ending || replies.length === 0) return side * explorer.evaluate().score;
+    if (plies === 1 || explorer.ending || replies.length === 0) return side * explorer.evaluate();
     let worst = Infinity;
     for (const reply of replies) worst = Math.min(worst, -value(explorer, -side, reply, plies - 1));
     return worst;
@@ -43,7 +43,7 @@ const search: QCPlayer = {
     const side = view.sideToMove === "white" ? 1 : -1;
     let best: QCMoveChoice = view.legalMoves[0], bestValue = -Infinity;
     for (const move of view.legalMoves) {
-      const v = value(explorer!, side, move, 2);
+      const v = value(explorer, side, move, 2);
       if (v > bestValue) { best = move; bestValue = v; }
     }
     return best;
@@ -51,7 +51,6 @@ const search: QCPlayer = {
 };
 
 async function main() {
-  const runner = await createGameRunner();
   const firstLegal: QCPlayer = {
     name: "FirstLegal",
     async chooseMove(view) {
@@ -59,11 +58,10 @@ async function main() {
     },
   };
 
-  const result = await runner.playMatch(firstLegal, search, { maxPly: 30 });
+  const result = await playMatch(firstLegal, search, { maxPly: 30 });
   console.log(
     `full match: result=${result.result} reason=${result.reason} plies=${result.totalPly}`
   );
-  runner.dispose();
 
   if (result.reason === "player_exception") {
     console.log("FAIL: the search crashed (player_exception) — DO NOT RELEASE");

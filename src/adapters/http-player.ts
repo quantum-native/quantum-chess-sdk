@@ -16,7 +16,7 @@ import {
 /**
  * A bot server reached over HTTP, speaking the bot protocol (bot-protocol.ts).
  *
- * Each turn POSTs the turn request to the endpoint as JSON and reads the
+ * Each turn POSTs the turn request to the url as JSON and reads the
  * answer, { "move": "<move string>" }. The server may be written in any
  * language and keeps no state between turns: the request's position string
  * says everything about the game. An answer that is no move throws a
@@ -27,20 +27,20 @@ export class HttpPlayerAdapter implements QCPlayer {
   readonly author?: string;
   readonly description?: string;
 
-  private readonly endpoint: string;
+  private readonly url: string;
   private readonly authToken?: string;
   private readonly timeoutMs: number;
   private abortController: AbortController | null = null;
 
   constructor(options: {
-    endpoint: string;
+    url: string;
     name: string;
     author?: string;
     description?: string;
     authToken?: string;
     timeoutMs?: number;
   }) {
-    this.endpoint = options.endpoint;
+    this.url = options.url;
     this.name = options.name;
     this.author = options.author;
     this.description = options.description;
@@ -50,7 +50,7 @@ export class HttpPlayerAdapter implements QCPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    _explorer: QCExplorer | null,
+    _explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
     const controller = new AbortController();
@@ -70,7 +70,7 @@ export class HttpPlayerAdapter implements QCPlayer {
       if (this.authToken) {
         headers["Authorization"] = `Bearer ${this.authToken}`;
       }
-      response = await fetch(this.endpoint, {
+      response = await fetch(this.url, {
         method: "POST",
         headers,
         body: JSON.stringify(turnRequest(view, clock)),
@@ -78,9 +78,9 @@ export class HttpPlayerAdapter implements QCPlayer {
       });
       text = await response.text();
     } catch (err) {
-      if (timedOut) throw new QCBotError("bot_timeout", `no answer from ${this.endpoint} in ${this.timeoutMs} ms`);
+      if (timedOut) throw new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`);
       if (controller.signal.aborted) throw new QCBotError("bot_disconnected", "the player was disposed before the answer came");
-      throw new QCBotError("bot_unreachable", `${this.endpoint}: ${(err as Error)?.message ?? String(err)}`);
+      throw new QCBotError("bot_unreachable", `${this.url}: ${(err as Error)?.message ?? String(err)}`);
     } finally {
       clearTimeout(timeoutId);
       if (this.abortController === controller) this.abortController = null;

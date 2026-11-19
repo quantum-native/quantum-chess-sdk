@@ -8,11 +8,12 @@
  *   );
  *   const result = explorer.apply(explorer.view.legalMoves[0]);
  *
- * For full games with two players, use createGameRunner() instead.
+ * For full games with two players, use playMatch() instead.
  */
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { QCEngine } from "./engine";
-import { createExplorerAt, readPosition, readRecordOn, type PositionInput, type QCRecord } from "./stack-explorer";
+import { createExplorerAt, readRecordOn, type QCRecord } from "./stack-explorer";
+import { readStart, type PositionInput } from "./start";
 import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
 import type { QCExplorer } from "./types";
 
@@ -22,7 +23,7 @@ export interface StandaloneOptions {
   /**
    * The rules, as the name of a ruleset such as "split merge" (the switches
    * that are on, as a record's ruleset tag writes them). Omitted, the
-   * standard rules. A name that isn't a ruleset throws.
+   * standard rules. A name that isn't a ruleset throws a RangeError.
    */
   ruleset?: string;
 }
@@ -41,7 +42,7 @@ export interface QCExplorerOptions extends StandaloneOptions {
 function rulesOf(options: StandaloneOptions) {
   if (options.ruleset === undefined) return DEFAULT_RULES;
   const rules = rulesForRuleset(options.ruleset);
-  if (!rules) throw new Error(`"${options.ruleset}" is not a ruleset`);
+  if (!rules) throw new RangeError(`"${options.ruleset}" is not a ruleset`);
   return rules;
 }
 
@@ -57,7 +58,7 @@ export async function createAnalysisEngine(
   const mod = await loadQCGameModule();
   const rules = rulesOf(options);
   const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod), rules);
-  engine.initializeFromPosition(readPosition(position));
+  engine.initializeFromPosition(readStart(position));
   return engine;
 }
 
@@ -83,7 +84,7 @@ export async function createPositionExplorer(
  * recorded game. A record that isn't valid by the PGN format's rule throws
  * the QCRefusalError "bad_start".
  */
-export async function readRecord(pgn: string, options: Pick<QCExplorerOptions, "maxPly"> = {}): Promise<QCRecord> {
+export async function readRecord(pgn: string): Promise<QCRecord> {
   const mod = await loadQCGameModule();
-  return readRecordOn(pgn, () => new QuantumChessQuantumAdapterWasm(mod), options.maxPly);
+  return readRecordOn(pgn, () => new QuantumChessQuantumAdapterWasm(mod));
 }

@@ -74,9 +74,12 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
  */
 export const REFERENCE_BOT_DEPTHS = [1, 2, 3, 4] as const;
 
+/** The depth a bot is rated against, and the depth a reference bot plays at unless told otherwise. */
+export const RATING_DEPTH = 2;
+
 export interface ReferenceBotOptions {
-  /** Search depth in plies, 1 to 20. The table covers REFERENCE_BOT_DEPTHS. */
-  depth: number;
+  /** Search depth in plies, 1 to 20. Default 2. The table covers REFERENCE_BOT_DEPTHS. */
+  depth?: number;
   /**
    * Seed for the engine's own random choices (tie breaks, sampling inside
    * its search), 1 or more. Default 1. Two bots with the same depth and
@@ -113,7 +116,7 @@ class ReferenceBot implements QCPlayer {
   private readonly inner: AqaqaqAdapter;
 
   constructor(options: ReferenceBotOptions) {
-    const { depth } = options;
+    const depth = options.depth ?? RATING_DEPTH;
     if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new RangeError(`reference bot: depth ${depth} is not an integer 1..20`);
     const seed = options.seed ?? 1;
     if (!Number.isInteger(seed) || seed < 1) throw new RangeError(`reference bot: seed ${seed} is not an integer 1 or more`);
@@ -150,10 +153,7 @@ class ReferenceBot implements QCPlayer {
   }
 
   /** The game's clock is not read: the depth decides how long a move takes. */
-  chooseMove(view: QCEngineView, explorer: QCExplorer | null, _clock: QCClock | null): Promise<QCMoveChoice> {
-    // The king guard looks with the match's explorer; without one the bot
-    // would be a different player.
-    if (!explorer) return Promise.reject(new Error("reference bot: the match gave no explorer, which its king guard needs"));
+  chooseMove(view: QCEngineView, explorer: QCExplorer, _clock: QCClock | null): Promise<QCMoveChoice> {
     return this.inner.chooseMove(view, explorer, null);
   }
 
@@ -167,10 +167,10 @@ class ReferenceBot implements QCPlayer {
 }
 
 /**
- * A reference bot at the given depth. Each one runs its engine in its own
+ * A reference bot, at depth 2 unless told otherwise. Each one runs its engine in its own
  * worker thread, which `dispose()` stops. A Node process stays up until every
  * bot it made is disposed.
  */
-export function createReferenceBot(options: ReferenceBotOptions): QCPlayer & { dispose(): void } {
+export function createReferenceBot(options: ReferenceBotOptions = {}): QCPlayer & { dispose(): void } {
   return new ReferenceBot(options);
 }

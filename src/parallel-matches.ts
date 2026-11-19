@@ -16,21 +16,13 @@ import { pathToFileURL } from "node:url";
 import { Worker, type WorkerOptions } from "node:worker_threads";
 
 import type { PlayMatchOptions, PlayedMatch } from "./game-runner";
-import type { QCForcedOutcome } from "./types";
 
 /**
  * A match's options as data, since a job crosses threads by structured
- * clone: everything but onEvent and signal, and fixed outcomes by ply
- * instead of a function. A new option that isn't plain data is left out
- * here too.
+ * clone: everything but onEvent and signal. A new option that isn't plain
+ * data is left out here too.
  */
-export interface MatchJobOptions extends Omit<PlayMatchOptions, "onEvent" | "forcedOutcome" | "signal"> {
-  /**
-   * Measurement outcomes fixed by ply, numbered as QCMatchConfig.forcedOutcome
-   * numbers them; a ply not listed is drawn by the engine.
-   */
-  forcedOutcomes?: Readonly<Record<number, QCForcedOutcome>>;
-}
+export type MatchJobOptions = Omit<PlayMatchOptions, "onEvent" | "signal">;
 
 /** One match to play. */
 export interface MatchJob {
@@ -109,7 +101,7 @@ export async function playMatchesInParallel(jobs: readonly MatchJob[], options: 
   if (jobs.length === 0) return results;
   for (let i = 0; i < jobs.length; i++) {
     const found = uncloneable(jobs[i], `jobs[${i}]`);
-    if (found) throw new Error(`playMatchesInParallel: ${found} can't cross to a worker thread; jobs are plain data (fixed outcomes go in options.forcedOutcomes)`);
+    if (found) throw new Error(`playMatchesInParallel: ${found} can't cross to a worker thread; jobs are plain data`);
   }
   const playersModule = options.players instanceof URL
     ? options.players.href

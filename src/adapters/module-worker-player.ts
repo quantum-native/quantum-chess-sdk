@@ -6,9 +6,9 @@ import type {
   QCMoveChoice,
   QCMoveMeta,
   QCMoveRecord,
-  QCMoveSource,
   QCPlayer
 } from "../types";
+import { moveSourceOf } from "../move-source";
 import { SerialQueue } from "../serial-queue";
 
 type WorkerResponse =
@@ -62,7 +62,7 @@ export class ModuleWorkerPlayer implements QCPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    _explorer: QCExplorer | null,
+    _explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
     const response = await this.requests.run(() => this.request({ type: "chooseMove", view, clock }));
@@ -115,11 +115,6 @@ export class ModuleWorkerPlayer implements QCPlayer {
   }
 }
 
-const MOVE_SOURCES: ReadonlySet<QCMoveSource> = new Set<QCMoveSource>([
-  "engine", "candidate", "retry", "king_guard", "certain_capture",
-  "fallback_d3", "fallback_d1", "random", "pure_sdk", "custom"
-]);
-
 /**
  * The meta a worker AI sent, kept to the fields and types QCMoveMeta
  * allows, since the module is someone else's code. An AI that sent none,
@@ -127,8 +122,7 @@ const MOVE_SOURCES: ReadonlySet<QCMoveSource> = new Set<QCMoveSource>([
  */
 function readMeta(raw: unknown): QCMoveMeta {
   const m = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const source = MOVE_SOURCES.has(m.source as QCMoveSource) ? (m.source as QCMoveSource) : "custom";
-  const meta: QCMoveMeta = { source };
+  const meta: QCMoveMeta = { source: typeof m.source === "string" ? moveSourceOf(m.source) : "custom" };
   if (typeof m.reason === "string" && m.reason) meta.reason = m.reason.slice(0, 32);
   for (const key of ["depth", "scoreCp", "engineMs", "kingRisk"] as const) {
     const v = m[key];

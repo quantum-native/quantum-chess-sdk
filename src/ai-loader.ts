@@ -51,7 +51,7 @@ export async function loadCustomAI(source: AISource): Promise<QCPlayer> {
 
     case "http": {
       return new HttpPlayerAdapter({
-        endpoint: source.url,
+        url: source.url,
         name: source.name,
         authToken: source.authToken,
         timeoutMs: source.timeoutMs

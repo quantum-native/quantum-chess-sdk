@@ -1,20 +1,17 @@
 /**
- * High-level game runner for community AI development.
+ * playMatch: two players, one match, its result and its PGN record. The
+ * engine module loads once and is shared; each match makes and releases its
+ * own simulations.
  *
- * Wraps QuantumForge initialization, adapter creation, pooling, and
- * match setup into a simple API. Users never touch QuantumForge directly.
- *
- * Usage:
- *   const runner = await createGameRunner();
- *   const result = await runner.playMatch(myAI, opponentAI);
- *   console.log(result.result);
+ *   const played = await playMatch(myBot, createReferenceBot());
+ *   console.log(played.result, played.reason);
  */
 
-import { QC_RULES_VERSION, parsePositionString, positionPly, type QChessPosition } from "./core";
-import { startFenReads } from "./start-fen";
+import { QC_RULES_VERSION, positionPly, type QChessPosition } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
-import { matchRecordPgn, type MatchRecordOptions } from "./record";
+import { readStart } from "./start";
+import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
 import { ReplayRefusedError } from "./engine";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
 import { rulesForRuleset } from "./rules-presets";
@@ -54,18 +51,18 @@ export interface PlayMatchOptions {
    */
   maxPly?: number;
   /**
-   * Measurement outcomes the caller fixes, for a run that replays outcomes
-   * it already knows, such as a seeded self-play run. It is called once per move, after the
-   * move passes the legality check, with the move about to be played and its ply
-   * (counted as a history's); null lets the engine draw.
-   * The players cannot set this; without it every outcome is drawn.
+   * Measurement outcomes the caller fixes, by ply from the starting FEN, for
+   * a run that replays outcomes it already knows, such as a seeded self-play
+   * run. A ply not listed is drawn by the engine. The table is read when the
+   * move at a ply is played, so a harness may fill it as the game goes. The
+   * players cannot set it.
    */
-  forcedOutcome?: (choice: QCMoveChoice, ply: number) => QCForcedOutcome | null;
+  forcedOutcomes?: Readonly<Record<number, QCForcedOutcome>>;
   /** Time control (optional). */
   timeControl?: { initialSeconds: number; incrementSeconds: number };
   /** Called for each game event (moves, clock updates, game over). */
   onEvent?: (event: QCMatchEvent) => void | Promise<void>;
-  /** Tags for the match's record (Event, Site, Date, Round) and the QCRelease tag. */
+  /** Tags for the match's record (Event, Site, Date, Round). */
   record?: MatchRecordOptions;
   /**
    * Stops the match when it aborts: the match ends with the reason `abort`
@@ -90,162 +87,110 @@ export interface PlayedMatch extends QCGameResult {
   startPly: number;
 }
 
-// ---------------------------------------------------------------------------
-// Game runner
-// ---------------------------------------------------------------------------
-
-export interface GameRunner {
-  /**
-   * Play a match between two players. Returns the result when the game ends.
-   *
-   * @example
-   * ```typescript
-   * import { createGameRunner, RandomPlayer } from "@quantum-native/quantum-chess-sdk";
-   * import { createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
-   *
-   * const runner = await createGameRunner();
-   * const opponent = createReferenceBot({ depth: 2 });
-   * const result = await runner.playMatch(
-   *   new RandomPlayer("my-bot"),
-   *   opponent,
-   *   { onEvent: (e) => { if (e.type === "move") console.log(e.moveRecord.moveString); } }
-   * );
-   * console.log(`Result: ${result.result} (${result.reason})`);
-   * opponent.dispose();
-   * ```
-   */
-  playMatch(
-    white: QCPlayer,
-    black: QCPlayer,
-    options?: PlayMatchOptions
-  ): Promise<PlayedMatch>;
-
-  /** Clean up resources. Call when done with the runner. */
-  dispose(): void;
-}
-
 /**
- * Create a game runner. Initializes the quantum simulation engine.
- * Call once, reuse for multiple games.
+ * Play a match between two players, to its end or the ply limit.
  *
  * @example
  * ```typescript
- * const runner = await createGameRunner();
+ * import { playMatch, RandomPlayer } from "@quantum-native/quantum-chess-sdk";
+ * import { createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
+ *
+ * const opponent = createReferenceBot();
+ * const played = await playMatch(new RandomPlayer("my-bot"), opponent, {
+ *   onEvent: (e) => { if (e.type === "move") console.log(e.moveRecord.moveString); },
+ * });
+ * console.log(`Result: ${played.result} (${played.reason})`);
+ * opponent.dispose();
  * ```
  */
-export async function createGameRunner(): Promise<GameRunner> {
-  // Load the canonical chess-on-QF library. Each QCGame instance
-  // shares this module but owns its own quantum state, so no port
-  // pooling layer is needed — adapters are inherently isolated.
+export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayMatchOptions = {}): Promise<PlayedMatch> {
   const module = await loadQCGameModule();
+  const ruleset = options.ruleset ?? "split merge";
+  const rules = rulesForRuleset(ruleset);
+  if (!rules) throw new RangeError(`playMatch: "${ruleset}" is not a ruleset`);
+  const start = options.start === undefined ? undefined : readStart(options.start);
 
-  function createAdapter() {
-    return new QuantumChessQuantumAdapterWasm(module);
-  }
-
-  // Track live adapters so dispose() can release their underlying
-  // QCGame instances (which factorize their qudits out of the shared
-  // QF state).
-  const live = new Set<QuantumChessQuantumAdapterWasm>();
-
-  return {
-    async playMatch(white, black, options = {}) {
-      const ruleset = options.ruleset ?? "split merge";
-      const rules = rulesForRuleset(ruleset);
-      if (!rules) throw new Error(`playMatch: "${ruleset}" is not a ruleset`);
-      const start = typeof options.start === "string" ? parsePositionString(options.start) : options.start;
-      if (start === null) throw new QCRefusalError("bad_start", `playMatch: could not read the start position "${options.start}"`);
-      if (start && !startFenReads(start.startingFen)) {
-        throw new QCRefusalError("bad_start", `playMatch: could not read the start position's FEN "${start.startingFen}"`);
-      }
-
-      checkMaxPly(options.maxPly, "playMatch");
-      const config: QCMatchConfig = {
-        white,
-        black,
-        rules,
-        maxPly: options.maxPly ?? (start ? positionPly(start) : 0) + BOT_MATCH_MAX_PLY,
-        timeControl: options.timeControl,
-        forcedOutcome: options.forcedOutcome,
-        // The record says Rules 1.0, so the start is replayed under them: an
-        // illegal setup or history move, or an outcome it can't have, is refused.
-        startingPosition: start
-          ? {
-              startingFen: start.startingFen,
-              ...(start.setupMoves?.length ? { setupMoves: start.setupMoves } : {}),
-              history: start.history ?? [],
-              ...(start.endingMeasurement ? { endingMeasurement: start.endingMeasurement } : {}),
-              rulesVersion: QC_RULES_VERSION
-            }
-          : undefined,
-      };
-
-      // Every simulation this match makes, its explorers' included. An
-      // explorer releases its own, and the match's end releases whatever is
-      // left and forgets them all, so a runner that plays many matches
-      // doesn't keep one entry per turn for as long as it lives.
-      const mine: QuantumChessQuantumAdapterWasm[] = [];
-      const track = () => {
-        const a = createAdapter();
-        mine.push(a);
-        live.add(a);
-        return a;
-      };
-      const quantum = track();
-      const adapterFactory = track;
-      const runner = new QCMatchRunner(config);
-
-      const stop = () => runner.abort();
-      try {
-         // Set up first, as run() does, so a signal that was already aborted
-         // stops the match before anyone is asked for a move.
-         try {
-           runner.initialize(quantum, config);
-         } catch (e) {
-           if (e instanceof ReplayRefusedError) throw new QCRefusalError("bad_start", `playMatch: the start position doesn't replay: ${e.message}`);
-           throw e;
-         }
-         const startPly = runner.getEngine()!.getGameData().board.ply;
-         // A recorded ending measurement belongs to a start whose moves reach a measured ending.
-         if (start?.endingMeasurement) {
-           const engine = runner.getEngine()!;
-           const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
-           if (standing?.kind !== "measure") {
-             throw new QCRefusalError("bad_start", "playMatch: the start has an ending measurement, but its moves reach no measured ending");
-           }
-         }
-         if (options.signal?.aborted) stop();
-         else options.signal?.addEventListener("abort", stop, { once: true });
-         let result: QCGameResult;
-         try {
-           result = await runner.runLoop(options.onEvent, adapterFactory);
-         } catch (e) {
-           if (isRecordedEndingRefusal(e)) throw new QCRefusalError("bad_start", `playMatch: the start's ending measurement doesn't fit its position: ${e.message}`);
-           throw e;
-         }
-         // The record carries the setup as the engine played it, each
-         // measurement with its outcome, not as the caller wrote it.
-         const played = runner.getEngine()?.getGameData().position;
-         const recorded: QCMatchConfig = config.startingPosition && played?.setupMoves
-           ? { ...config, startingPosition: { ...config.startingPosition, setupMoves: [...played.setupMoves] } }
-           : config;
-         return {
-           ...result,
-           pgn: matchRecordPgn(recorded, result, options.record),
-           startPly,
-         };
-      } finally {
-         options.signal?.removeEventListener("abort", stop);
-         for (const a of mine) {
-           a.dispose();
-           live.delete(a);
-         }
-      }
-    },
-
-    dispose() {
-      for (const a of live) a.dispose();
-      live.clear();
-    }
+  checkMaxPly(options.maxPly, "playMatch");
+  const forced = options.forcedOutcomes;
+  const config: QCMatchConfig = {
+    white,
+    black,
+    rules,
+    maxPly: options.maxPly ?? (start ? positionPly(start) : 0) + BOT_MATCH_MAX_PLY,
+    timeControl: options.timeControl,
+    ...(forced ? { forcedOutcome: (_choice: QCMoveChoice, ply: number) => forced[ply] ?? null } : {}),
+    // The record says Rules 1.0, so the start is replayed under them: an
+    // illegal setup or history move, or an outcome it can't have, is refused.
+    startingPosition: start
+     ? {
+         startingFen: start.startingFen,
+         ...(start.setupMoves?.length ? { setupMoves: start.setupMoves } : {}),
+         history: start.history ?? [],
+         ...(start.endingMeasurement ? { endingMeasurement: start.endingMeasurement } : {}),
+         rulesVersion: QC_RULES_VERSION
+       }
+     : undefined,
   };
+
+  // Every simulation this match makes, its explorers' included. An explorer
+  // releases its own, and the match's end releases whatever is left.
+  const mine: QuantumChessQuantumAdapterWasm[] = [];
+  const track = () => {
+    const a = new QuantumChessQuantumAdapterWasm(module);
+    mine.push(a);
+    return a;
+  };
+  const quantum = track();
+  const runner = new QCMatchRunner(config);
+
+  const stop = () => runner.abort();
+  try {
+    // Set up first, as run() does, so a signal that was already aborted
+    // stops the match before anyone is asked for a move.
+    try {
+      runner.initialize(quantum);
+    } catch (e) {
+      if (e instanceof ReplayRefusedError) throw new QCRefusalError("bad_start", `playMatch: the start position doesn't replay: ${e.message}`);
+      throw e;
+    }
+    const startPly = runner.getEngine()!.getGameData().board.ply;
+    // A recorded ending measurement belongs to a start whose moves reach a measured ending.
+    if (start?.endingMeasurement) {
+      const engine = runner.getEngine()!;
+      const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
+      if (standing?.kind !== "measure") {
+        throw new QCRefusalError("bad_start", "playMatch: the start has an ending measurement, but its moves reach no measured ending");
+      }
+    }
+    if (options.signal?.aborted) stop();
+    else options.signal?.addEventListener("abort", stop, { once: true });
+    let result: QCGameResult;
+    try {
+      result = await runner.runLoop(track, options.onEvent);
+    } catch (e) {
+      if (isRecordedEndingRefusal(e)) throw new QCRefusalError("bad_start", `playMatch: the start's ending measurement doesn't fit its position: ${e.message}`);
+      throw e;
+    }
+    // The record's start is the engine's: the setup as it played, each
+    // measurement with its outcome, not as the caller wrote it.
+    return {
+      ...result,
+      pgn: gameRecordPgn(
+        {
+          white: white.name,
+          black: black.name,
+          rules,
+          start: runner.getEngine()!.getGameData().position,
+          moves: result.moveHistory,
+          result: pgnResultOf(result.result, result.reason),
+          ...(result.endingMeasurement ? { endingMeasurement: result.endingMeasurement } : {}),
+        },
+        options.record,
+      ),
+      startPly,
+    };
+  } finally {
+    options.signal?.removeEventListener("abort", stop);
+    for (const a of mine) a.dispose();
+  }
 }

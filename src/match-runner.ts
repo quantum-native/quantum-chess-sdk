@@ -40,18 +40,17 @@ export interface QCSandboxSettings {
   respectWinCondition: boolean;
 }
 
+/** What the race against an abort gives when the abort wins. */
+const ABORTED: unique symbol = Symbol("aborted");
+
 /**
  * Drives a game between two QCPlayers. Manages turn order, time control,
  * win detection, and event streaming. Works for all game modes --
  * sandbox, vs_ai, online, correspondence, AI vs AI, spectate.
  */
-/** What the race against an abort gives when the abort wins. */
-const ABORTED: unique symbol = Symbol("aborted");
-
 export class QCMatchRunner {
   private readonly config: QCMatchConfig;
   private engine: QCEngine | null = null;
-  private running = false;
   private aborted = false;
   private abortWaiters: Array<() => void> = [];
 
@@ -97,14 +96,16 @@ export class QCMatchRunner {
 
   /**
    * Run the match to completion. Initializes and runs the game loop.
+   * `adapterFactory` makes the simulations of the explorers the players
+   * are given.
    */
   async run(
     quantum: QuantumChessAdapter,
-    onEvent?: QCMatchEventHandler,
-    adapterFactory?: QuantumAdapterFactory
+    adapterFactory: QuantumAdapterFactory,
+    onEvent?: QCMatchEventHandler
   ): Promise<QCGameResult> {
-    this.initialize(quantum, this.config);
-    return this.runLoop(onEvent, adapterFactory);
+    this.initialize(quantum);
+    return this.runLoop(adapterFactory, onEvent);
   }
 
   /**
@@ -112,7 +113,8 @@ export class QCMatchRunner {
    * Called by MatchBridge before the game loop so the initial board state is
    * available immediately (no await needed for display updates).
    */
-  initialize(quantum: QuantumChessAdapter, config: QCMatchConfig): void {
+  initialize(quantum: QuantumChessAdapter): void {
+    const { config } = this;
     this.aborted = false;
     const engine = new QCEngine(quantum, config.rules);
     this.engine = engine;
@@ -155,14 +157,13 @@ export class QCMatchRunner {
 
   /** Run the game loop after initialize(). */
   async runLoop(
-    onEvent?: QCMatchEventHandler,
-    adapterFactory?: QuantumAdapterFactory
+    adapterFactory: QuantumAdapterFactory,
+    onEvent?: QCMatchEventHandler
   ): Promise<QCGameResult> {
     const { config } = this;
     const engine = this.engine!;
     // `aborted` is cleared by initialize(), not here: an abort() that comes
     // between initialize() and this loop must stop the match.
-    this.running = !this.aborted;
 
     const white = config.white;
     const black = config.black;
@@ -194,7 +195,7 @@ export class QCMatchRunner {
     const MAX_CONSECUTIVE_ERRORS = 3;
 
 
-    while (this.running && !this.aborted) {
+    while (!this.aborted) {
       const gameData = engine.getGameData();
       const ply = gameData.board.ply;
 
@@ -204,7 +205,6 @@ export class QCMatchRunner {
       const seat = humanSeat(activePlayer);
       const inactivePlayer = isWhiteTurn ? black : white;
       const color: "white" | "black" = isWhiteTurn ? "white" : "black";
-      const faultColor: "white" | "black" = color; // player whose turn it is
 
       // Before the first turn, or after the win condition was turned on
       // between moves, the position may already be an ending, which the
@@ -249,13 +249,11 @@ export class QCMatchRunner {
       const clock = config.clockSource ? config.clockSource(color) : this.buildClock(isWhiteTurn);
       this.turnStartedAt = Date.now();
 
-      // An explorer for a program. Lazy: the replay into its simulation
-      // runs only if the player touches it, so engines that search on their
-      // own board don't pay for it on their clock.
-      let explorer: QCExplorer | null = null;
-      if (seat === null && adapterFactory) {
-        explorer = createLazyStackExplorer(engine, view.rules, adapterFactory);
-      }
+      // An explorer at the game's position, for every seat. Lazy: the
+      // replay into its simulation runs only if the player touches it, so
+      // a person's seat and an engine that searches on its own board don't
+      // pay for it on their clock.
+      const explorer: QCExplorer = createLazyStackExplorer(engine, view.rules, adapterFactory);
 
       // Ask the active player for their move
       let choice: QCMoveChoice;
@@ -277,7 +275,7 @@ export class QCMatchRunner {
         if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
         const diagnostics = {
-          faultPlayer: faultColor,
+          faultPlayer: color,
           errorMessage: msg,
           errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
         };
@@ -297,7 +295,7 @@ export class QCMatchRunner {
           failureClass: "player_exception",
         });
       } finally {
-        explorer?.dispose();
+        explorer.dispose();
       }
 
       if (this.aborted) {
@@ -309,7 +307,7 @@ export class QCMatchRunner {
       if (choice === null || typeof choice !== "object") {
         onEvent?.({ type: "error", ply, message: `${activePlayer.name} returned no move` });
         return this.endGame(isWhiteTurn ? "black_win" : "white_win", "illegal_move", onEvent, {
-          faultPlayer: faultColor,
+          faultPlayer: color,
           failureClass: "execution_failure",
           attemptedMove: JSON.stringify(choice) ?? "undefined",
         });
@@ -361,7 +359,7 @@ export class QCMatchRunner {
         onEvent?.({ type: "error", ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` });
         const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, "illegal_move", onEvent, {
-          faultPlayer: faultColor,
+          faultPlayer: color,
           failureClass: "execution_failure",
           attemptedMove: JSON.stringify(choice),
         });
@@ -387,7 +385,7 @@ export class QCMatchRunner {
           onEvent?.({ type: "error", ply, message: "Server rejected move" });
           if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
-              faultPlayer: faultColor,
+              faultPlayer: color,
               failureClass: "player_exception",
               errorMessage: "Server rejected move",
               attemptedMove: JSON.stringify(choice),
@@ -403,18 +401,12 @@ export class QCMatchRunner {
         forced = this.ownerOutcomes.get(ply) ?? config.forcedOutcome?.(choice, ply) ?? null;
       }
 
-      if (forced) {
-        engine.setForceMeasurement(forced);
-      }
-
       // Execute the move
       let result: QCMoveExecutionResult;
       try {
         // The odds go in the record, read before the move draws its outcome.
-        const passOdds = choice.type === "standard"
-          ? exactPassProbability(engine.getGameData(), engine.getQuantum(), choice)
-          : undefined;
-        result = engine.executeMove(choice);
+        const passOdds = exactPassProbability(engine.getGameData(), engine.getQuantum(), choice);
+        result = engine.executeMove(choice, forced ? { outcome: forced } : {});
         if (result.success && result.moveRecord.wasMeasurement && passOdds !== undefined) {
           result.moveRecord.measurementPassProbability = passOdds;
         }
@@ -424,13 +416,10 @@ export class QCMatchRunner {
         const isOOM = isSimulatorMemoryFailure(err);
         console.error(`[QCMatchRunner] executeMove threw for ${activePlayer.name} at ply ${ply} (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}${isOOM ? ", OOM" : ""}):`, msg);
         onEvent?.({ type: "error", ply, message: `Move execution error: ${msg}` });
-        if (forced) {
-          this.restoreForcing();
-        }
         // The engine failed, not the player: the match stops with no result.
         if (isOOM || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
           return this.endGame(null, "abort", onEvent, {
-            faultPlayer: faultColor,
+            faultPlayer: color,
             failureClass: isOOM ? "execution_oom" : "player_exception",
             errorMessage: msg,
             errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
@@ -439,11 +428,6 @@ export class QCMatchRunner {
           });
         }
         continue;
-      }
-
-      // Back to the match's own forcing after an outcome the owner fixed
-      if (forced) {
-        this.restoreForcing();
       }
 
       if (!result.success) {
@@ -455,7 +439,7 @@ export class QCMatchRunner {
           onEvent?.({ type: "error", ply, message: result.error });
           if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
-              faultPlayer: faultColor,
+              faultPlayer: color,
               failureClass: "player_exception",
               errorMessage: result.error,
               attemptedMove: JSON.stringify(choice),
@@ -467,7 +451,7 @@ export class QCMatchRunner {
         console.error(`[QCMatchRunner] Move execution failed for ${activePlayer.name}:`, choice, result.moveRecord);
         const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, "illegal_move", onEvent, {
-          faultPlayer: faultColor,
+          faultPlayer: color,
           failureClass: "execution_failure",
           attemptedMove: JSON.stringify(choice),
         });
@@ -568,10 +552,7 @@ export class QCMatchRunner {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
     if (player.quantumEnabled ?? true) return view;
     const standard = standardMoves(view.legalMoves);
-    if (standard.length > 0) {
-      view.legalMoves = standard;
-      view.quantumEnabled = false;
-    }
+    if (standard.length > 0) view.legalMoves = standard;
     return view;
   }
 
@@ -591,12 +572,6 @@ export class QCMatchRunner {
    */
   forceOutcomeAt(ply: number, outcome: QCForcedOutcome): void {
     this.ownerOutcomes.set(ply, outcome);
-  }
-
-  /** The match's own forcing, after a move whose outcome the owner fixed. */
-  private restoreForcing(): void {
-    if (this.sandbox) this.applySandboxToEngine();
-    else this.engine?.setForceMeasurement("random");
   }
 
   /**
@@ -632,7 +607,6 @@ export class QCMatchRunner {
   /** Abort a running match. */
   abort(): void {
     this.aborted = true;
-    this.running = false;
     for (const resolve of this.abortWaiters.splice(0)) resolve();
     for (const resolve of this.sandboxWaiters.splice(0)) resolve();
   }
@@ -641,11 +615,6 @@ export class QCMatchRunner {
   private untilAborted(): Promise<void> {
     if (this.aborted) return Promise.resolve();
     return new Promise((resolve) => this.abortWaiters.push(resolve));
-  }
-
-  /** Get the current engine view (for spectating). */
-  getCurrentView(): QCEngineView | null {
-    return this.engine?.getView() ?? null;
   }
 
   /** Get the current engine (for advanced integrations). */
@@ -672,7 +641,6 @@ export class QCMatchRunner {
     onEvent?: QCMatchEventHandler,
     diagnostics?: QCGameDiagnostics
   ): QCGameResult {
-    this.running = false;
     const engine = this.engine!;
     const endingMeasurement = engine.getGameData().position.endingMeasurement;
 

@@ -6,6 +6,7 @@
  *   so a browser bundler can take it.
  * - "./node" (dist/node.js) runs from the bundle: the reference bot finds
  *   its pinned engine in ai/ and its worker script beside the chunk,
+ *   rateAgainstReferenceBot finds the openings in reference/,
  *   playMatchesInParallel finds its worker, and the bridge answers on a
  *   pipe.
  *
@@ -17,8 +18,8 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SDK_SPEC, RandomPlayer, createGameRunner, readRecord } from "../dist/index.js";
-import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel } from "../dist/node.js";
+import { SDK_SPEC, RandomPlayer, playMatch, readRecord } from "../dist/index.js";
+import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel, rateAgainstReferenceBot } from "../dist/node.js";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 
@@ -56,10 +57,9 @@ async function main() {
 
   console.log("Reference bot from the bundle");
   assert(REFERENCE_BOT_BUILD.build.length === 8, "REFERENCE_BOT_BUILD names a build");
-  const runner = await createGameRunner();
+  const bot = createReferenceBot({ depth: 1 });
   try {
-    const bot = createReferenceBot({ depth: 1 });
-    const played = await runner.playMatch(bot, new RandomPlayer("random"), { maxPly: 40 });
+    const played = await playMatch(bot, new RandomPlayer("random"), { maxPly: 40 });
     console.log(`  ${played.moveHistory.length} plies, ${played.reason}, white ${played.moveHistory.filter((m, i) => i % 2 === 0).slice(0, 4).map((m) => m.moveString).join(" ")}`);
     assert(played.moveHistory.length > 0, `the bot played (${played.moveHistory.length} plies, ${played.reason})`);
     assert(played.reason !== "player_exception", `no player exception (${played.reason})`);
@@ -67,7 +67,18 @@ async function main() {
     try { (await readRecord(played.pgn)).explorer.dispose(); } catch { checked = false; }
     assert(checked, "its record reads back");
   } finally {
-    runner.dispose();
+    bot.dispose();
+  }
+
+  console.log("rateAgainstReferenceBot from the bundle");
+  {
+    // A player that throws loses each match at once, so the 100 matches take seconds.
+    const quiet = console.error;
+    console.error = () => {};
+    const rating = await rateAgainstReferenceBot({ name: "Failing", async chooseMove() { throw new Error("no move"); } })
+      .finally(() => { console.error = quiet; });
+    assert(rating.report.openings.count === 50 && rating.matches.length === 100, `it reads the 50 shipped openings and plays 100 matches (${rating.report.openings.count}, ${rating.matches.length})`);
+    assert(rating.counts.losses === 100 && rating.aborted === 0, `every match is a loss (${JSON.stringify(rating.counts)}, ${rating.aborted} aborted)`);
   }
 
   console.log("playMatchesInParallel from the bundle");

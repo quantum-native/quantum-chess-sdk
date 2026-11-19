@@ -3,7 +3,7 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 
-import { createGameRunner } from "./game-runner";
+import { playMatch } from "./game-runner";
 import type { MatchJob } from "./parallel-matches";
 import type { QCPlayer } from "./types";
 
@@ -16,7 +16,6 @@ const { playersModule } = workerData as { playersModule: string };
 const loaded = (await import(playersModule)) as { createPlayer?: CreatePlayer; default?: { createPlayer?: CreatePlayer } };
 const createPlayer = loaded.createPlayer ?? loaded.default?.createPlayer;
 if (typeof createPlayer !== "function") throw new Error(`${playersModule} exports no createPlayer(spec, color, job)`);
-const runner = await createGameRunner();
 
 port.on("message", async ({ index, job }: { index: number; job: MatchJob }) => {
   const players: QCPlayer[] = [];
@@ -25,11 +24,7 @@ port.on("message", async ({ index, job }: { index: number; job: MatchJob }) => {
     players.push(white);
     const black = await createPlayer(job.black, "black", job);
     players.push(black);
-    const { forcedOutcomes, ...rest } = job.options ?? {};
-    const played = await runner.playMatch(white, black, {
-      ...rest,
-      ...(forcedOutcomes ? { forcedOutcome: (_choice, ply) => forcedOutcomes[ply] ?? null } : {}),
-    });
+    const played = await playMatch(white, black, job.options);
     port.postMessage({ type: "done", index, played });
   } catch (e) {
     port.postMessage({ type: "failed", index, error: e instanceof Error ? e.message : String(e) });

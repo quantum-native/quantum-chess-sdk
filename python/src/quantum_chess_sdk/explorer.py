@@ -15,12 +15,13 @@ which a game played on quantum hardware does not have.
 from __future__ import annotations
 
 import base64
-import operator
 import sys
 import weakref
 from array import array
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
+
+from .bridge import Move, _move_arg
 
 if TYPE_CHECKING:
     import numpy as np
@@ -28,11 +29,6 @@ if TYPE_CHECKING:
 
     from .bridge import Bridge
 
-# A move string, or an action index: an int, or anything with __index__ (a numpy integer).
-Move = Union[int, str]
-# The labels of observation planes 0 to 11, as the spec's table of planes gives them.
-# The bridge sends them in its hello, and an Explorer uses what it sends.
-OBSERVATION_LABELS: Tuple[str, ...] = ("P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k")
 # The outcomes of an ending by measurement: {"square": 0 to 63, "outcome": 0 or 1}, one per square it measures, a1 to h8.
 EndingMeasurement = List[Dict[str, int]]
 # Numbers that draw an ending by measurement: {"numbers": [...]}, each in [0, 1), one per square it measures.
@@ -129,11 +125,6 @@ class State:
     position: str
 
 
-def _move_arg(move: Any) -> Any:
-    """A move string as it is; anything else as an int, through ``__index__``, so a numpy integer works."""
-    return move if isinstance(move, str) else operator.index(move)
-
-
 def _float(x: Optional[float]) -> Optional[float]:
     return None if x is None else float(x)
 
@@ -151,9 +142,6 @@ class Explorer:
     An Explorer that is garbage-collected without being closed is closed for
     you, but a fork you are done with should be closed, as it holds memory in
     the SDK until then. A new episode is a new Explorer.
-
-    ``observation_labels`` are the labels of observation planes 0 to 11 (the
-    remaining planes are in the SDK paper's table of planes).
     """
 
     def __init__(self, bridge: "Bridge", explorer_id: int):
@@ -163,10 +151,6 @@ class Explorer:
         # Runs when the Explorer is collected without close(); close() detaches it.
         self._finalizer = weakref.finalize(self, bridge._release, explorer_id)
         self._finalizer.atexit = False
-        self.observation_size: int = bridge.hello["observation"]["size"]
-        self.observation_planes: int = bridge.hello["observation"]["planes"]
-        self.observation_labels: List[str] = list(bridge.hello["observation"].get("labels", OBSERVATION_LABELS))
-        self.action_count: int = bridge.hello["action"]["count"]
 
     def __enter__(self) -> "Explorer":
         return self
@@ -208,7 +192,7 @@ class Explorer:
             raise ModuleNotFoundError("observe_numpy needs numpy: pip install 'quantum-chess-sdk[numpy]'", name="numpy") from e
 
         raw = base64.b64decode(self._call("explorer.observe")["planes"])
-        return np.frombuffer(raw, dtype="<f4").reshape(self.observation_planes, 8, 8).copy()
+        return np.frombuffer(raw, dtype="<f4").reshape(self._bridge.observation_planes, 8, 8).copy()
 
     def chance(self, move: Move) -> Optional[float]:
         """The chance the move's measurement passes, read from the state now; None if it doesn't measure.
@@ -249,7 +233,7 @@ class Explorer:
         ending then measures no square and has its result all the same.
 
         A move string that ends in an outcome mark (``.m1``, ``.m0``) is a
-        ``bad_move``, here and in every call that takes a move: the outcome
+        ``bad_request``, here and in every call that takes a move: the outcome
         is this argument alone.
 
         A refused move raises :class:`BridgeError` and changes nothing. Its
@@ -273,20 +257,6 @@ class Explorer:
             truncated=r["truncated"],
             ending_measurement=r["endingMeasurement"],
         )
-
-    def decode(self, action: int) -> Dict[str, Any]:
-        """The move an action index names, as the SDK's move object: a dict with ``type`` and squares (0 to 63, a1 = 0), e.g. ``{"type": "standard", "from": 51, "to": 50}``.
-
-        An index that names no move is a ``bad_move``.
-        """
-        return dict(self._bridge.call("action.decode", action=operator.index(action))["move"])
-
-    def encode(self, move: Move) -> int:
-        """The action index of a move string, e.g. ``"e2-e4"``. An index is its own index.
-
-        A string that doesn't read as a move, or that ends in an outcome, is a ``bad_move``.
-        """
-        return int(self._bridge.call("action.encode", move=_move_arg(move))["action"])
 
     def undo(self) -> bool:
         """Take back the last move, its measurement and any measured ending. False at the position the explorer was made at."""

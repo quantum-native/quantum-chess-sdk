@@ -4,7 +4,7 @@
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Quantum Realm Games LLC",
-  "description": "Quantum Chess SDK for AI research: the Rules 1.0 engine, match runner, explorer, research environment, PGN 1.0 records, a conformance check, a pinned reference bot and a bridge for other languages",
+  "description": "Quantum Chess SDK for AI research: the Rules 1.0 engine, match runner, explorer for search and reinforcement learning, PGN 1.0 records, a conformance check, a pinned reference bot with the rating procedure, and a bridge for other languages",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/quantum-native/quantum-chess-sdk.git"
@@ -19,8 +19,7 @@
     "quantum",
     "ai",
     "sdk",
-    "game-engine",
-    "tournament"
+    "game-engine"
   ],
   "exports": {
     ".": {

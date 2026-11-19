@@ -48,13 +48,13 @@ a move, and the check only encodes it.
 ### `notActions`
 
 Each entry is `{"action"}`, an integer that names no move. The check expects
-`action.decode` to fail with the code `bad_move`.
+`action.decode` to fail with the code `bad_request`.
 
 ### `notEncodable`
 
 Each entry is `{"move"}`, a move string the index can't hold or that doesn't
 read as a move. The check expects `action.encode` to fail with the code
-`bad_move`.
+`bad_request`.
 
 ### `positions`
 

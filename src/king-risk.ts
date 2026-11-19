@@ -4,11 +4,8 @@
  * certain. The product's AI uses it as a guard around the engine's move
  * (plan 0.6); the ladder runs without it.
  *
- * Exact where the explorer allows. A move that measures is followed down
- * both outcomes, each weighted by its probability. When the probability
- * isn't known (a slide capture past a superposed square, castling through
- * one) the answer is the interval between the two outcomes rather than a
- * guess, so "certain" and "safe" are only claimed when both ends agree.
+ * Exact: a move that measures is followed down both outcomes, each
+ * weighted by the chance the explorer gives it.
  *
  * Every explorer call here starts and ends at the same node: each apply
  * that succeeds is undone exactly once, and a failed apply is never undone.
@@ -24,10 +21,12 @@ import {
   reachesLastRank,
   standardMoveVariant,
   PROBABILITY_EPSILON as EPS,
+  slidePathSquares,
   type QChessBoardState
 } from "./core";
-import { measurementPassProbability, squaresBetween } from "./measurement";
+import { QCRefusalError } from "./refusal";
 import { isUnderpromotion, PROMOTION_CHOICES } from "./legal-moves";
+import { materialBalance } from "./stack-explorer";
 import type { QCEngineView, QCExplorer, QCForcedOutcome, QCLegalMove, QCMoveChoice } from "./types";
 
 /**
@@ -39,15 +38,6 @@ export const KING_MARGIN = 0.01;
 const KING_SAFE = KING_MARGIN;
 /** A move whose king risk is above this loses the king for certain: 0.99, exactly as a double. */
 const KING_LOST = 1 - KING_MARGIN;
-
-/**
- * Chance the king is lost, 0..1. `lo === hi` unless a measurement on the
- * way has an unknown probability, in which case the truth is in between.
- */
-export interface KingRisk {
-  lo: number;
-  hi: number;
-}
 
 // ---------------------------------------------------------------------------
 // Board reads
@@ -93,7 +83,7 @@ function classicallyCertain(
   // A pawn takes diagonally; its forward move onto the king is no capture.
   if (piece.toLowerCase() === "p" && (from & 7) === (to & 7)) return false;
   if (isSlider(piece)) {
-    for (const sq of squaresBetween(from, to)) {
+    for (const sq of slidePathSquares(from, to)) {
       if (isSuperposed(probs[sq] ?? 0)) return false;
     }
   }
@@ -105,8 +95,8 @@ function classicallyCertain(
 // ---------------------------------------------------------------------------
 
 interface Branch<T> {
-  /** The outcome's probability; null when it is unknown. */
-  weight: number | null;
+  /** The outcome's probability. */
+  weight: number;
   value: T;
 }
 
@@ -114,18 +104,21 @@ interface Branch<T> {
  * Apply `choice`, run `visit` in every outcome it can have, and undo.
  * Null when the move cannot be applied in any outcome.
  *
- * An outcome with a known probability strictly between 0 and 1 is forced
- * both ways and weighted. A move that turns out to measure with no known
- * probability is forced both ways too, and its two branches carry a null
- * weight. Everything else has one outcome.
+ * A move whose measurement can go either way is forced both ways, each
+ * outcome weighted by its chance. Everything else has one outcome.
  */
 function branches<T>(explorer: QCExplorer, choice: QCMoveChoice, visit: () => T): Branch<T>[] | null {
-  const gameData = explorer.view.gameData;
-  const p = choice.type === "standard" ? measurementPassProbability(gameData, choice) : undefined;
+  let p: number | undefined;
+  try {
+    p = explorer.chance(choice);
+  } catch (e) {
+    if (e instanceof QCRefusalError) return null; // not playable here
+    throw e;
+  }
 
-  const forced = (mode: QCForcedOutcome): T | null => {
-    const r = explorer.apply(choice, { outcome: mode });
-    if (!r.success) return null; // that outcome is impossible
+  const outcome = (mode?: QCForcedOutcome): T | null => {
+    const r = explorer.apply(choice, mode ? { outcome: mode } : {});
+    if (!r.success) return null;
     try {
       return visit();
     } finally {
@@ -133,57 +126,25 @@ function branches<T>(explorer: QCExplorer, choice: QCMoveChoice, visit: () => T)
     }
   };
 
-  const bothWays = (passWeight: number | null): Branch<T>[] | null => {
-    const pass = forced("m1");
-    const fail = forced("m0");
-    if (pass === null && fail === null) return null;
-    if (pass === null) return [{ weight: 1, value: fail as T }];
-    if (fail === null) return [{ weight: 1, value: pass }];
-    return [
-      { weight: passWeight, value: pass },
-      { weight: passWeight === null ? null : 1 - passWeight, value: fail }
-    ];
-  };
-
-  if (p !== undefined && isSuperposed(p)) return bothWays(p);
-
-  const r = explorer.apply(choice);
-  if (!r.success) return null;
-  if (!r.wasMeasurement || p !== undefined) {
-    // No measurement, or one whose outcome was certain.
-    try {
-      return [{ weight: 1, value: visit() }];
-    } finally {
-      explorer.undo();
-    }
+  if (p === undefined || p === 0 || p === 1) {
+    // No measurement, or one whose outcome is certain.
+    const value = outcome();
+    return value === null ? null : [{ weight: 1, value }];
   }
-  // It measured and nothing told us the odds: that was one random outcome.
-  explorer.undo();
-  return bothWays(null);
+  const pass = outcome("m1");
+  const fail = outcome("m0");
+  if (pass === null && fail === null) return null;
+  if (pass === null) return [{ weight: 1, value: fail as T }];
+  if (fail === null) return [{ weight: 1, value: pass }];
+  return [
+    { weight: p, value: pass },
+    { weight: 1 - p, value: fail }
+  ];
 }
 
-/** Expected risk over branches; an interval when any weight is unknown. */
-function combineRisk(list: Branch<KingRisk>[]): KingRisk {
-  if (list.some((b) => b.weight === null)) {
-    return {
-      lo: Math.min(...list.map((b) => b.value.lo)),
-      hi: Math.max(...list.map((b) => b.value.hi))
-    };
-  }
-  let lo = 0;
-  let hi = 0;
-  for (const b of list) {
-    lo += (b.weight as number) * b.value.lo;
-    hi += (b.weight as number) * b.value.hi;
-  }
-  return { lo, hi };
-}
-
-function combineMean(list: Branch<number>[]): number {
-  if (list.some((b) => b.weight === null)) {
-    return list.reduce((s, b) => s + b.value, 0) / list.length;
-  }
-  return list.reduce((s, b) => s + (b.weight as number) * b.value, 0);
+/** The expected value over branches. */
+function expected(list: Branch<number>[]): number {
+  return list.reduce((s, b) => s + b.weight * b.value, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -196,10 +157,10 @@ function combineMean(list: Branch<number>[]): number {
  * no attacker on a king square means 0, a certain capture means 1, and only
  * otherwise does the explorer play the captures out.
  */
-function threat(explorer: QCExplorer, victimWhite: boolean): KingRisk {
+function threat(explorer: QCExplorer, victimWhite: boolean): number {
   const board = explorer.view.gameData.board;
   const before = kingTotal(board, victimWhite);
-  if (before <= EPS) return { lo: 1, hi: 1 };
+  if (before <= EPS) return 1;
 
   const king = kingSymbol(victimWhite);
   const kingSquares = new Set<number>();
@@ -217,22 +178,18 @@ function threat(explorer: QCExplorer, victimWhite: boolean): KingRisk {
     // The attacker's moves whichever side the board says is to move.
     for (const to of getLegalTargets(gameData, from, { ignoreTurnOrder: true })) {
       if (!kingSquares.has(to)) continue;
-      if (classicallyCertain(board, from, to, before)) return { lo: 1, hi: 1 };
+      if (classicallyCertain(board, from, to, before)) return 1;
       attacks.push({ type: "standard", from, to, ...(reachesLastRank(piece, to) ? { promotion: PROMOTION_CHOICES[0] } : {}) });
     }
   }
-  if (attacks.length === 0) return { lo: 0, hi: 0 };
+  if (attacks.length === 0) return 0;
 
-  let best: KingRisk = { lo: 0, hi: 0 };
+  let best = 0;
   for (const attack of attacks) {
-    const list = branches(explorer, attack, () => {
-      const loss = (before - kingTotal(explorer.view.gameData.board, victimWhite)) / before;
-      return { lo: loss, hi: loss };
-    });
+    const list = branches(explorer, attack, () => (before - kingTotal(explorer.view.gameData.board, victimWhite)) / before);
     if (!list) continue;
-    const r = combineRisk(list);
-    best = { lo: Math.max(best.lo, r.lo), hi: Math.max(best.hi, r.hi) };
-    if (best.lo > 1 - EPS) break;
+    best = Math.max(best, expected(list));
+    if (best > 1 - EPS) break;
   }
   return best;
 }
@@ -242,7 +199,8 @@ function threat(explorer: QCExplorer, victimWhite: boolean): KingRisk {
 // ---------------------------------------------------------------------------
 
 interface Assessment {
-  risk: KingRisk;
+  /** Chance the king is lost, 0..1. */
+  risk: number;
   /** Expected material after the move, mover's point of view (pawns). */
   score: number;
 }
@@ -250,36 +208,28 @@ interface Assessment {
 function assess(explorer: QCExplorer, choice: QCMoveChoice, moverWhite: boolean): Assessment | null {
   const list = branches(explorer, choice, () => {
     const board = explorer.view.gameData.board;
-    const material = explorer.evaluate().materialBalance * (moverWhite ? 1 : -1);
+    const material = materialBalance(explorer.view.gameData) * (moverWhite ? 1 : -1);
     const ending = explorer.ending;
     // A move that ends the game has no reply. The mover's risk is the
     // chance the ending goes against the mover: none for a king capture, the
     // measurement's odds for a fifty-move or repetition ending.
     const lost = ending ? (moverWhite ? ending.odds.black_win : ending.odds.white_win) : null;
-    const risk: KingRisk = lost !== null
-      ? { lo: lost, hi: lost }
-      : kingTotal(board, !moverWhite) <= EPS
-        ? { lo: 0, hi: 0 }
-        : threat(explorer, moverWhite);
+    const risk = lost !== null ? lost : kingTotal(board, !moverWhite) <= EPS ? 0 : threat(explorer, moverWhite);
     return { risk, material };
   });
   if (!list) return null;
   return {
-    risk: combineRisk(list.map((b) => ({ weight: b.weight, value: b.value.risk }))),
-    score: combineMean(list.map((b) => ({ weight: b.weight, value: b.value.material })))
+    risk: expected(list.map((b) => ({ weight: b.weight, value: b.value.risk }))),
+    score: expected(list.map((b) => ({ weight: b.weight, value: b.value.material })))
   };
 }
 
 /**
- * Chance that after `choice` the opponent's best single reply takes the
- * mover's king. `explorer` must be at the position `choice` is played from.
- * Null when the move can't be applied there.
+ * Chance, 0..1, that after `choice` the opponent's best single reply takes
+ * the mover's king. `explorer` must be at the position `choice` is played
+ * from. Null when the move can't be played there.
  */
-export function kingCaptureChance(
-  explorer: QCExplorer,
-  choice: QCMoveChoice,
-  moverWhite: boolean
-): KingRisk | null {
+export function kingCaptureChance(explorer: QCExplorer, choice: QCMoveChoice, moverWhite: boolean): number | null {
   return assess(explorer, choice, moverWhite)?.risk ?? null;
 }
 
@@ -289,7 +239,7 @@ export function kingCaptureChance(
  * explorer at the view's position, the capture is played out and counts
  * only if no outcome leaves the king any presence.
  */
-export function findCertainKingCapture(view: QCEngineView, explorer: QCExplorer | null): QCMoveChoice | null {
+export function findCertainKingCapture(view: QCEngineView, explorer: QCExplorer): QCMoveChoice | null {
   const board = view.gameData.board;
   const moverWhite = view.sideToMove === "white";
   const enemy = kingSymbol(!moverWhite);
@@ -305,10 +255,9 @@ export function findCertainKingCapture(view: QCEngineView, explorer: QCExplorer 
   for (const m of captures) {
     if (classicallyCertain(board, m.from, m.to, enemyTotal)) return plainChoice(m);
   }
-  if (!explorer) return null;
   for (const m of captures) {
     const list = branches(explorer, m, () => kingTotal(explorer.view.gameData.board, !moverWhite));
-    if (list && list.every((b) => b.weight === 0 || b.value <= EPS)) return plainChoice(m);
+    if (list && list.every((b) => b.value <= EPS)) return plainChoice(m);
   }
   return null;
 }
@@ -323,9 +272,9 @@ export interface KingGuardResult {
   choice: QCMoveChoice;
   /** Where a replacement came from; null when the engine's move stands. */
   replacedBy: "candidate" | "scan" | null;
-  /** King risk of the engine's move (upper end), or null if unmeasured. */
+  /** King risk of the engine's move, or null if unmeasured. */
   engineRisk: number | null;
-  /** King risk of the move to play (upper end), or null if unmeasured. */
+  /** King risk of the move to play, or null if unmeasured. */
   risk: number | null;
   /** The deadline passed before the guard looked at every move. */
   timedOut: boolean;
@@ -359,17 +308,17 @@ export function guardKingSafety(
   const keep = (timedOut: boolean): KingGuardResult => ({
     choice: engineChoice,
     replacedBy: null,
-    engineRisk: engine?.hi ?? null,
-    risk: engine?.hi ?? null,
+    engineRisk: engine,
+    risk: engine,
     timedOut
   });
-  if (!engine || engine.lo <= KING_LOST) return keep(false);
+  if (engine === null || engine <= KING_LOST) return keep(false);
 
   for (const alt of alternatives) {
     if (Date.now() >= deadline) return keep(true);
     const r = kingCaptureChance(explorer, alt, moverWhite);
-    if (r && r.hi < KING_SAFE) {
-      return { choice: alt, replacedBy: "candidate", engineRisk: engine.hi, risk: r.hi, timedOut: false };
+    if (r !== null && r < KING_SAFE) {
+      return { choice: alt, replacedBy: "candidate", engineRisk: engine, risk: r, timedOut: false };
     }
   }
 
@@ -380,11 +329,11 @@ export function guardKingSafety(
     if (isUnderpromotion(choice)) continue;
     if (Date.now() >= deadline) { timedOut = true; break; }
     const a = assess(explorer, choice, moverWhite);
-    if (!a || a.risk.hi >= KING_SAFE) continue;
-    if (!best || a.risk.hi < best.risk || (a.risk.hi === best.risk && a.score > best.score)) {
-      best = { choice, risk: a.risk.hi, score: a.score };
+    if (!a || a.risk >= KING_SAFE) continue;
+    if (!best || a.risk < best.risk || (a.risk === best.risk && a.score > best.score)) {
+      best = { choice, risk: a.risk, score: a.score };
     }
   }
   if (!best) return keep(timedOut);
-  return { choice: best.choice, replacedBy: "scan", engineRisk: engine.hi, risk: best.risk, timedOut };
+  return { choice: best.choice, replacedBy: "scan", engineRisk: engine, risk: best.risk, timedOut };
 }

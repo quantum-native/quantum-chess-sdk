@@ -6,8 +6,8 @@ import type { QCPlayer } from "./types";
  *
  * The SDK's players are programs. The app runs its own games as matches too,
  * with people among the players, and a person is treated differently from a
- * program: the match gives them no explorer, asks them again however often
- * the engine or the server refuses their move, and, under a server's
+ * program: the match asks them again however often the engine or the
+ * server refuses their move, and, under a server's
  * authority, takes a remote person's measurement outcome from the transport
  * that delivered the move. The match tells a person by this brand, which
  * only the app's human players carry (LocalHumanPlayer, RemoteHumanPlayer

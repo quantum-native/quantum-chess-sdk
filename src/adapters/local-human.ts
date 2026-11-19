@@ -52,7 +52,7 @@ export class LocalHumanPlayer implements HumanPlayer {
 
   async chooseMove(
     view: QCEngineView,
-    _explorer: QCExplorer | null,
+    _explorer: QCExplorer,
     _clock: QCClock | null
   ): Promise<QCMoveChoice> {
     this.boardUI?.onTurnStart(view.legalMoves);

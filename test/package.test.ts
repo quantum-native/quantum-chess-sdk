@@ -20,7 +20,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  RandomPlayer, SDK_SPEC, createGameRunner, checkReferenceGames, parsePgn, readRecord,
+  RandomPlayer, SDK_SPEC, playMatch, checkReferenceGames, parsePgn, readRecord,
   type ReferenceGamesFile,
 } from "../dist/index.js";
 import { checkTestVectors, type TestVectorsFile } from "../dist/node.js";
@@ -134,10 +134,9 @@ async function main() {
   }
 
   console.log("Match record round trip");
-  const runner = await createGameRunner();
   for (let k = 0; k < 3; k++) {
     const seen: { board: { pieces: string[]; probabilities: number[] } | null } = { board: null };
-    const result = await runner.playMatch(new RandomPlayer("White"), new RandomPlayer("Black"), {
+    const result = await playMatch(new RandomPlayer("White"), new RandomPlayer("Black"), {
       maxPly: 60,
       onEvent: (e) => { if (e.type === "move") seen.board = e.gameData.board; },
     });

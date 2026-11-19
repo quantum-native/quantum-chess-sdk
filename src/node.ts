@@ -18,6 +18,15 @@ export {
   type ReferenceBotOptions,
 } from "./reference-bot";
 
+// A player's rating against the reference bot, by the rating paper's procedure.
+export {
+  rateAgainstReferenceBot,
+  type RatingMatch,
+  type RatingOptions,
+  type RatingReport,
+  type ReferenceBotRating,
+} from "./rating";
+
 // The line protocol other languages (the Python package) drive the SDK through.
 export { BridgeSession, serveBridge, type BridgeErrorCode, type BridgeReply } from "./bridge";
 
