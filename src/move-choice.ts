@@ -5,82 +5,15 @@
 
 import {
   MoveType,
-  indexToSquareName,
   parseMoveString,
   phaseQuartersToDegrees,
+  promotionInMoversCase,
   SPLIT_SHARE_SCALE,
+  type QChessGameData,
   type QChessMove,
   type RulesetMove,
 } from "./core";
-import type { QCLegalMoveSet, QCMergeOption, QCMoveChoice, QCMoveOption, QCSplitOption } from "./types";
-
-/** The pieces a pawn reaching its last rank may become, in the order the legal set offers them. */
-export const PROMOTION_CHOICES: readonly string[] = ["q", "r", "b", "n"];
-
-type PromotionPicker = (choices: readonly string[]) => string;
-
-const firstPiece: PromotionPicker = (choices) => choices[0];
-
-/**
- * The choice for a standard move. A promoting pawn names the first piece
- * it is offered (a queen), or what `pickPromotion` picks from its choices.
- */
-export function standardChoice(
-  move: { from: number; to: number; promotionChoices?: readonly string[] },
-  pickPromotion: PromotionPicker = firstPiece,
-): QCMoveChoice {
-  return move.promotionChoices?.length
-    ? { type: "standard", from: move.from, to: move.to, promotion: pickPromotion(move.promotionChoices) }
-    : { type: "standard", from: move.from, to: move.to };
-}
-
-/** Every move in the legal set as a choice, once each, in the set's order; promotions as standardChoice names them. */
-export function legalChoices(legalMoves: QCLegalMoveSet, pickPromotion: PromotionPicker = firstPiece): QCMoveChoice[] {
-  const out: QCMoveChoice[] = [];
-  for (const m of legalMoves.standard) out.push(standardChoice(m, pickPromotion));
-  for (const m of legalMoves.splits) out.push(toMoveChoice(m));
-  for (const m of legalMoves.merges) out.push(toMoveChoice(m));
-  return out;
-}
-
-/**
- * Convert a legal-move entry from `view.legalMoves` into an apply()-able
- * `QCMoveChoice`. The move *options* carry engine metadata (MoveType,
- * variant, notation); this picks out the fields apply()/executeMove() need.
- *
- *   const move = view.legalMoves.standard[0];
- *   explorer.apply(toMoveChoice(move));
- *
- * A promotion must name its piece: pass one of `option.promotionChoices`
- * (e.g. `toMoveChoice(move, "q")`). Throws when a promotion gets no piece
- * or a piece it does not offer, and when a move that does not promote
- * gets one.
- */
-export function toMoveChoice(
-  option: QCMoveOption | QCSplitOption | QCMergeOption,
-  promotion?: string,
-): QCMoveChoice {
-  const choices = "promotionChoices" in option ? option.promotionChoices : undefined;
-  if (!choices) {
-    if (promotion !== undefined) {
-      throw new Error(`toMoveChoice: ${option.notation} does not promote, so it takes no promotion piece`);
-    }
-  } else if (promotion === undefined || !choices.includes(promotion.toLowerCase())) {
-    throw new Error(`toMoveChoice: ${option.notation} promotes; pass one of ${choices.join(", ")}`);
-  }
-  if ("targetA" in option && "targetB" in option) {
-    return { type: "split", from: option.from, targetA: option.targetA, targetB: option.targetB };
-  }
-  if ("sourceA" in option && "sourceB" in option) {
-    return { type: "merge", sourceA: option.sourceA, sourceB: option.sourceB, to: option.to };
-  }
-  return {
-    type: "standard",
-    from: option.from,
-    to: option.to,
-    ...(promotion !== undefined ? { promotion: promotion.toLowerCase() } : {}),
-  };
-}
+import type { QCLegalMove, QCMoveChoice } from "./types";
 
 /** Degrees in a quarter turn: a choice's phase is in degrees, the engine's in quarter turns. */
 const DEGREES_PER_QUARTER = 90;
@@ -145,56 +78,81 @@ export function moveStringToChoice(moveString: string): QCMoveChoice | null {
 }
 
 /**
- * Whether the legal set holds this choice. Legality does not depend on the
- * order of a split's targets or a merge's sources, so either order passes,
- * and the choice's own order is what gets played. The set lists both orders
- * wherever they are different moves, and a split onto two empty squares once,
- * since its two orders are the same move. A promotion must name one of
- * the offered pieces, in either case (the engine cases it by the mover's
- * color), and a move that does not promote must name none.
+ * The index of the first split (or, for "merge", the first merge) in a legal
+ * list, by binary search: the list holds standard moves, then splits, then
+ * merges, so a lookup scans only the moves of the choice's own kind, as many
+ * as a list of that kind alone would hold. The test compares the type
+ * strings themselves, which the search path runs on every chance and apply.
  */
-export function isLegalChoice(choice: QCMoveChoice, legalMoves: QCLegalMoveSet): boolean {
-  switch (choice.type) {
-    case "standard": {
-      const option = legalMoves.standard.find((m) => m.from === choice.from && m.to === choice.to);
-      if (!option) return false;
-      if (!option.promotionChoices) return !choice.promotion;
-      return !!choice.promotion && option.promotionChoices.includes(choice.promotion.toLowerCase());
-    }
-    case "split":
-      return legalMoves.splits.some(
-        (m) =>
-          m.from === choice.from &&
-          ((m.targetA === choice.targetA && m.targetB === choice.targetB) ||
-           (m.targetA === choice.targetB && m.targetB === choice.targetA))
-      );
-    case "merge":
-      return legalMoves.merges.some(
-        (m) =>
-          m.to === choice.to &&
-          ((m.sourceA === choice.sourceA && m.sourceB === choice.sourceB) ||
-           (m.sourceA === choice.sourceB && m.sourceB === choice.sourceA))
-      );
+function firstOfKind(legal: readonly QCLegalMove[], kind: "split" | "merge"): number {
+  let lo = 0;
+  let hi = legal.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const t = legal[mid].type;
+    if (t === "standard" || (kind === "merge" && t === "split")) lo = mid + 1;
+    else hi = mid;
   }
+  return lo;
 }
 
 /**
- * Every move in the legal set as a move string, one per promotion piece:
- * "e2-e4", "e7-e8q", "b1^a3c3", "a3c3^b1". Split targets and merge sources
- * keep the set's order, so both orders appear wherever they differ.
+ * Whether a legal list holds this choice. The list must be in the order the
+ * engine builds it (QCLegalMove), or a slice of it in that order. Legality
+ * does not depend on the order of a split's targets or a merge's sources, so
+ * either order passes, and the choice's own order is what gets played. The
+ * list holds both orders wherever they are different moves, and a split
+ * onto two empty squares once, since its two orders are the same move. A
+ * promotion must name one of the offered pieces, in either case (the engine
+ * cases it by the mover's color), and a move that does not promote must
+ * name none.
  */
-export function legalMoveStrings(legalMoves: QCLegalMoveSet): string[] {
-  const sq = indexToSquareName;
-  const out: string[] = [];
-  for (const m of legalMoves.standard) {
-    const base = `${sq(m.from)}-${sq(m.to)}`;
-    if (m.promotionChoices) {
-      for (const piece of m.promotionChoices) out.push(base + piece.toLowerCase());
-    } else {
-      out.push(base);
+/**
+ * Whether a move string spells a move the board on `gameData` can make, as a
+ * record's move must: a piece letter, x, w or ep the position contradicts
+ * ("Qg8-f6" where a knight stands on g8) names no legal move there, though
+ * its squares alone would play. A promotion letter in either case reads as
+ * the mover's. A string that doesn't parse at all is false too.
+ */
+export function spellsMoveOn(gameData: QChessGameData, moveString: string): boolean {
+  return parseMoveString(promotionInMoversCase(gameData, moveString), gameData) !== null;
+}
+
+export function isLegalChoice(choice: QCMoveChoice, legal: readonly QCLegalMove[]): boolean {
+  switch (choice.type) {
+    case "standard": {
+      const promotion = choice.promotion?.toLowerCase();
+      for (let i = 0; i < legal.length; i++) {
+        const m = legal[i];
+        if (m.type !== "standard") return false;
+        if (m.from !== choice.from || m.to !== choice.to) continue;
+        // A pawn's promotions are its squares' only entries, one per piece.
+        if (m.promotion === undefined) return !choice.promotion;
+        if (m.promotion === promotion) return true;
+      }
+      return false;
     }
+    case "split":
+      for (let i = firstOfKind(legal, "split"); i < legal.length; i++) {
+        const m = legal[i];
+        if (m.type !== "split") return false;
+        if (
+          m.from === choice.from &&
+          ((m.targetA === choice.targetA && m.targetB === choice.targetB) ||
+           (m.targetA === choice.targetB && m.targetB === choice.targetA))
+        ) return true;
+      }
+      return false;
+    case "merge":
+      for (let i = firstOfKind(legal, "merge"); i < legal.length; i++) {
+        const m = legal[i];
+        if (m.type !== "merge") return false;
+        if (
+          m.to === choice.to &&
+          ((m.sourceA === choice.sourceA && m.sourceB === choice.sourceB) ||
+           (m.sourceA === choice.sourceB && m.sourceB === choice.sourceA))
+        ) return true;
+      }
+      return false;
   }
-  for (const m of legalMoves.splits) out.push(`${sq(m.from)}^${sq(m.targetA)}${sq(m.targetB)}`);
-  for (const m of legalMoves.merges) out.push(`${sq(m.sourceA)}${sq(m.sourceB)}^${sq(m.to)}`);
-  return out;
 }

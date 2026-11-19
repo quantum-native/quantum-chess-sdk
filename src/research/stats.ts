@@ -181,7 +181,7 @@ function checkCounts(fn: string, counts: readonly number[]): number {
 // ---------------------------------------------------------------------------
 
 /** A match as eloFromMatches reads it: PlayedMatch has these fields. */
-export type RatedMatch = Pick<PlayedMatch, "pgn" | "result" | "reason" | "moveHistory" | "moveMeta">;
+export type RatedMatch = Pick<PlayedMatch, "pgn" | "result" | "reason" | "moveHistory" | "startPly">;
 
 /**
  * A match as the rating paper defines it, in any language: its record, its
@@ -215,10 +215,15 @@ export interface MatchElo {
  * match of the player's starts there against that opponent.
  */
 export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: EloOptions = {}): MatchElo {
-  // A match's opening is the moves its history has before the ones it played,
-  // which moveMeta covers one by one.
+  // A match's opening is the moves its history has before the ones it played:
+  // those with a ply below the match's start.
   return eloFromRecordedMatches(
-    matches.map((m) => ({ pgn: m.pgn, result: m.result, reason: m.reason, openingPlies: m.moveHistory.length - m.moveMeta.length })),
+    matches.map((m) => ({
+      pgn: m.pgn,
+      result: m.result,
+      reason: m.reason,
+      openingPlies: m.moveHistory.filter((r) => r.ply < m.startPly).length,
+    })),
     player,
     options,
   );

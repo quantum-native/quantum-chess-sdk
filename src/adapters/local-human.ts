@@ -1,13 +1,13 @@
 import type {
-  QCPlayer,
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
   QCClock,
   QCGameResult,
   QCMoveRecord,
-  QCLegalMoveSet
+  QCLegalMove
 } from "../types";
+import { HUMAN_SEAT, type HumanPlayer } from "../human-player";
 import { isLegalChoice } from "../move-choice";
 
 /**
@@ -15,7 +15,7 @@ import { isLegalChoice } from "../move-choice";
  */
 export interface LocalHumanBoardUI {
   /** Called when it's this player's turn. Show legal moves and enable interaction. */
-  onTurnStart(legalMoves: QCLegalMoveSet): void;
+  onTurnStart(legalMoves: readonly QCLegalMove[]): void;
 
   /** Called when the player's turn ends (move submitted or game over). */
   onTurnEnd(): void;
@@ -30,16 +30,16 @@ export interface LocalHumanBoardUI {
  * When chooseMove() is called (it's the player's turn), the board UI is notified
  * and the promise waits until submitMove() is called from a board click handler.
  */
-export class LocalHumanPlayer implements QCPlayer {
+export class LocalHumanPlayer implements HumanPlayer {
   readonly name: string;
-  readonly control = "human_local" as const;
+  readonly [HUMAN_SEAT] = "local" as const;
 
   private pendingResolve: ((choice: QCMoveChoice) => void) | null = null;
   private boardUI: LocalHumanBoardUI | null = null;
   /** Queued premove to auto-submit when chooseMove is called. */
   private queuedPremove: QCMoveChoice | null = null;
   /** The legal moves of the turn being waited on; null between turns. */
-  private turnLegalMoves: QCLegalMoveSet | null = null;
+  private turnLegalMoves: readonly QCLegalMove[] | null = null;
 
   constructor(name: string) {
     this.name = name;
@@ -95,7 +95,7 @@ export class LocalHumanPlayer implements QCPlayer {
   }
 
   /** The legal moves of the turn being waited on, or null between turns. */
-  awaitedLegalMoves(): QCLegalMoveSet | null {
+  awaitedLegalMoves(): readonly QCLegalMove[] | null {
     return this.pendingResolve ? this.turnLegalMoves : null;
   }
 

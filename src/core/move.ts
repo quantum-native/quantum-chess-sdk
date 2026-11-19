@@ -271,6 +271,14 @@ function inferStandardMoveType(piece: string, square1: number, square2: number, 
  * For standard moves only (not splits/merges — those use parseMoveString).
  * ~100x faster than parseMoveString for the hot path in AI search.
  */
+/**
+ * The variant of the standard move from `source` to `target` on this board,
+ * Basic, Excluded or Capture: the one buildStandardMoveFromSquares gives it.
+ */
+export function standardMoveVariant(gameData: QChessGameData, source: number, target: number): MoveVariant {
+  return inferMoveVariant(gameData.board.pieces[source], source, target, gameData);
+}
+
 export function buildStandardMoveFromSquares(
   source: number,
   target: number,
@@ -278,7 +286,7 @@ export function buildStandardMoveFromSquares(
 ): QChessMove {
   const piece = gameData.board.pieces[source];
   const type = inferStandardMoveType(piece, source, target, isEnPassantOnBoard(piece, source, target, gameData));
-  const variant = inferMoveVariant(piece, source, target, gameData);
+  const variant = standardMoveVariant(gameData, source, target);
 
   // square3 for en passant: the captured pawn's square
   let square3 = -1;

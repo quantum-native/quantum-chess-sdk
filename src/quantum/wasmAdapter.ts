@@ -54,6 +54,7 @@ interface QCGameInstance {
     phaseQuarters: number, iswapFraction: number,
   ): { applied: boolean; measured: boolean; measurementPassed: number };
   stateSizeBound(type: number, variant: number, s1: number, s2: number, s3: number): number;
+  componentQudits(s: number): number;
   hasSquareProperty(s: number): boolean;
   isClassicallyOccupied(s: number): boolean;
   existenceProbability(s: number): number;
@@ -193,6 +194,11 @@ export class QuantumChessQuantumAdapterWasm {
   /** The simulator's cap on basis states in one entangled component. */
   maxStateSize(): number {
     return this.stateSizeCap;
+  }
+
+  componentQudits(square: number): number {
+    if (this.disposed) return 0;
+    return this.game.componentQudits(square);
   }
 
   // --- Measurement -----------------------------------------------------------

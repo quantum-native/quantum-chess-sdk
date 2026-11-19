@@ -1,13 +1,12 @@
 import type {
   EndingMeasurement,
-  MoveType,
-  MoveVariant,
+  EndingNumbers,
   QChessGameData,
   QChessPosition,
   RulesConfig,
-  TimeControlConfig,
-  PlayerControl
+  TimeControlConfig
 } from "./core";
+import type { MatchRecordOptions } from "./record";
 
 // ---------------------------------------------------------------------------
 // Engine view (read-only game state snapshot)
@@ -21,8 +20,8 @@ export interface QCEngineView {
   /** Which color is to move. */
   sideToMove: "white" | "black";
 
-  /** All legal moves for the side to move. */
-  legalMoves: QCLegalMoveSet;
+  /** Every legal move for the side to move, in the order QCLegalMove describes. */
+  legalMoves: readonly QCLegalMove[];
 
   /** Move history for the current game. */
   moveHistory: readonly QCMoveRecord[];
@@ -79,98 +78,48 @@ export interface QCSquarePair {
 // Legal moves
 // ---------------------------------------------------------------------------
 
-/** Legal moves organized by category. */
-export interface QCLegalMoveSet {
-  /** All legal standard moves (jump, slide, captures, castling, promotion). */
-  standard: QCMoveOption[];
-
-  /** All legal split moves (quantum superposition). */
-  splits: QCSplitOption[];
-
-  /** All legal merge moves (quantum recombination). */
-  merges: QCMergeOption[];
-
-  /** How many entries the three lists hold; a promotion counts once. */
-  count: number;
+/**
+ * A legal move: the move object that plays it, ready to pass to apply() or
+ * return from chooseMove as it is, with what the list knows about it. The
+ * view's list holds the standard moves, a promotion once for each piece it
+ * can become (q, r, b, n, in lower case), then the splits, then the merges.
+ *
+ * A split's targets are ordered: the share goes to targetA first, so
+ * `b1^a3c3` and `b1^c3a3` are different moves whenever a target already
+ * holds amplitude. The list holds both orders then, and one order when both
+ * targets are empty and the two are the same move. A merge's sources are
+ * ordered too: `a3c3^b1` inverts the split `b1^a3c3` and `c3a3^b1` inverts
+ * `b1^c3a3`, and the list holds both orders.
+ */
+export type QCLegalMove = QCMoveChoice & {
+  /** The piece being moved (e.g. "P", "n", "Q"). */
+  readonly piece: string;
 
   /**
-   * Every legal move as a move object, ready to return from chooseMove or
-   * pass to apply: the standard moves, a promotion once for each piece it
-   * can become, then the splits and the merges. With promotions it has more
-   * entries than `count`.
+   * The move's canonical move string, without an outcome mark: "e2-e4",
+   * "e5-d6ep", "a7-a8Q", "b1^a3c3", "a3c3^b1".
    */
-  choices: QCMoveChoice[];
-}
-
-/** A single legal standard move. */
-export interface QCMoveOption {
-  /** Source square (0-63, a1=0, h8=63). */
-  from: number;
-
-  /** Target square. */
-  to: number;
-
-  /** Move type (Jump, Slide, PawnCapture, etc). */
-  type: MoveType;
-
-  /** Move variant (Basic, Excluded, Capture). */
-  variant: MoveVariant;
+  readonly notation: string;
 
   /**
    * Whether the move has a measurement in the rules' Table 1: a capture or an
    * excluded move (pawn captures, en passant other than basic and excluded
    * castling included). The engine records its outcome, `.m1` or `.m0`, even
-   * when that outcome was certain.
+   * when that outcome was certain. False for every split and merge.
    */
-  measures: boolean;
+  readonly measures: boolean;
 
   /**
-   * Whether that measurement can go either way from this position: some
-   * square it reads is neither empty nor full. A search that weighs both
-   * outcomes (outcome "m1" and "m0") branches on this; a move
-   * with `measures` but not `outcomeUncertain` has one outcome.
+   * Whether that measurement reads a square in superposition (neither empty
+   * nor full). A move with `measures` but not this has one outcome. One with
+   * it can go either way, except where the measurement reads several such
+   * squares that entanglement ties together: their joint condition can still
+   * be certain (a rook's slide past two entangled half-present pieces,
+   * one of which is always there). `chance` gives the exact odds; this flag
+   * is read off the board's probabilities, so it costs no simulation.
    */
-  outcomeUncertain: boolean;
-
-  /** The piece being moved (e.g. "P", "n", "Q"). */
-  piece: string;
-
-  /** For promotion moves, the set of valid promotion pieces. */
-  promotionChoices?: string[];
-
-  /** Human-readable notation (e.g. "e2-e4", "Nb1-c3"). */
-  notation: string;
-}
-
-/**
- * A legal split (superposition) move. The targets are ordered: the share
- * goes to targetA first, so `b1^a3c3` and `b1^c3a3` are different moves
- * whenever a target already holds amplitude. The legal set lists both orders
- * then, and one order when both targets are empty and the two are the same.
- */
-export interface QCSplitOption {
-  from: number;
-  targetA: number;
-  targetB: number;
-  type: MoveType.SplitJump | MoveType.SplitSlide;
-  piece: string;
-  notation: string;
-}
-
-/**
- * A legal merge (recombination) move. The sources are ordered: `a3c3^b1`
- * inverts the split `b1^a3c3` and `c3a3^b1` inverts `b1^c3a3`, and the two
- * leave different positions unless the sources hold equal amplitudes. The
- * legal set lists both orders.
- */
-export interface QCMergeOption {
-  sourceA: number;
-  sourceB: number;
-  to: number;
-  type: MoveType.MergeJump | MoveType.MergeSlide;
-  piece: string;
-  notation: string;
-}
+  readonly measuresSuperposition: boolean;
+};
 
 // ---------------------------------------------------------------------------
 // Move records and choices
@@ -181,7 +130,7 @@ export interface QCMoveRecord {
   /** Move string in internal notation (e.g. "e2-e4", "e2^e3e4"). */
   moveString: string;
 
-  /** Ply at which this move was played. */
+  /** The move's ply from the starting FEN: White's move in fullmove n has ply 2(n-1), Black's one more. */
   ply: number;
 
   /** Whether a quantum measurement occurred. */
@@ -196,7 +145,7 @@ export interface QCMoveRecord {
   /**
    * If measured, the chance it had of passing, read exactly from the state
    * before the move (exactPassProbability). Set by the match runner for the
-   * moves of a match and by QCEnv.step; absent from moves played straight on
+   * moves of a match and of an explorer; absent from moves played straight on
    * an engine.
    */
   measurementPassProbability?: number;
@@ -226,6 +175,14 @@ export interface QCMoveRecord {
 
   /** Piece probabilities after this move (64 floats). */
   probabilitiesAfter?: number[];
+
+  /**
+   * What the move's player said about it (`QCMoveChoice.meta`). Set on a
+   * match's records (its move events and its result's history) for a move
+   * one of the match's players played and gave meta for. A player's view
+   * of the game never carries it, so a player doesn't read its opponent's.
+   */
+  meta?: QCMoveMeta;
 }
 
 /**
@@ -292,65 +249,112 @@ export type QCForcedOutcome = "m0" | "m1";
 // ---------------------------------------------------------------------------
 
 /**
- * Why a call was refused, by the environment, the explorer, a match's start
- * or the bridge, which sends the same word as its error code:
- * - game_over: the game has ended;
+ * Why a call was refused, by the explorer, a match's start or the bridge,
+ * which sends the same word as its error code:
+ * - game_over: the game has ended, or the explorer's ply limit was reached;
  * - illegal_move: the move isn't a legal move of the position under its ruleset;
- * - no_measurement: an outcome was fixed for a move that doesn't measure;
+ * - no_measurement: an outcome was fixed for a move that doesn't measure, or
+ *   ending outcomes for a move that doesn't end the game by measurement;
  * - impossible_outcome: the outcome fixed has probability at most epsilon;
  * - size_limit: the move is larger than the move size limit allows;
  * - bad_start: a start position doesn't read, or its moves don't replay.
- * The explorer never gives bad_start.
+ * An explorer's calls return their refusals; making one throws bad_start
+ * as a QCRefusalError.
  */
 export type QCRefusal = "game_over" | "illegal_move" | "no_measurement" | "impossible_outcome" | "size_limit" | "bad_start";
 
-/** The odds of a move's measurement, read from the state before the move. */
-export interface QCChance {
-  /** Chance the measurement passes and the move goes through. */
-  pass: number;
+/** A refusal one of an explorer's calls returns: every one but bad_start. */
+export type QCMoveRefusal = Exclude<QCRefusal, "bad_start">;
+
+/** What QCExplorer.apply takes beside the move. */
+export interface QCApplyOptions {
+  /** Fixes the move's measurement: "m1" passes, "m0" fails (simulator only). */
+  outcome?: QCForcedOutcome;
+  /**
+   * Measures the board for an ending by measurement (fifty_move,
+   * repetition) the move reaches, as a game does: "random" lets the engine
+   * draw the outcomes; `{ numbers }` draws them from the caller's numbers,
+   * so a seeded run fixes them: the i-th square the ending measures, in the
+   * order a1..h8, is found occupied when the i-th number is below its
+   * probability of being occupied given the squares measured before it, and
+   * empty otherwise; and a list fixes them, in the form the position's
+   * endingMeasurement holds them, every square the ending measures in the
+   * order a1..h8, each 1 (occupied) or 0 (empty). Without it the explorer
+   * gives the ending's odds and measures nothing, which is what a search
+   * wants; with nothing in superposition there is nothing to measure, and
+   * the ending has its result all the same. A list for a move that doesn't
+   * end the game by measurement is refused; "random" and numbers are then
+   * ignored, so an episode can pass them every move. Numbers past the last
+   * square are ignored; a number that isn't finite and in [0, 1), or fewer
+   * numbers than the squares the ending measures, throws a RangeError, and
+   * the move is not played.
+   */
+  endingMeasurement?: "random" | EndingNumbers | readonly EndingMeasurement[];
 }
 
 /**
- * Search explorer for AI lookahead.
+ * A scratch copy of a game, for lookahead and for whole episodes.
  *
- * Use apply() to try a move, examine the resulting position via view/evaluate,
- * then call undo() to restore and try the next move.
+ * apply() plays a move and undo() takes it back, quantum state included;
+ * view, evaluate(), observe() and ending read the position. A match hands
+ * a player one at the game's position each turn; createPositionExplorer
+ * and readRecord make one at any position. Every call but the factories
+ * returns its refusal instead of throwing it.
  */
 export interface QCExplorer {
   /**
-   * Play a move. `outcome` fixes its measurement's outcome, "m1" to
-   * pass and "m0" to fail, as QCEnv.step's `outcome` does. A refused move
+   * Play a move, as a move object or an action index. A refused move
    * changes nothing and pushes nothing to undo: the result has `success:
    * false` and says why in `refusal`.
    */
-  apply(
-    choice: QCMoveChoice,
-    options?: { outcome?: QCForcedOutcome }
-  ): QCExplorerResult;
+  apply(move: QCMoveChoice | number, options?: QCApplyOptions): QCExplorerResult;
   /**
-   * The move's pass probability in the state now, as QCEnv.chance gives it;
-   * null when the move doesn't measure. Refused as QCEnv.chance is, by
-   * throwing a QCRefusalError: "game_over" once the game has ended here,
+   * The move's pass probability in the state now, without playing it.
+   * Refused, as apply is, with "game_over" once the game has ended here and
    * "illegal_move" for a move that isn't legal.
    */
-  chance(choice: QCMoveChoice): QCChance | null;
+  chance(move: QCMoveChoice | number): QCChanceResult;
   /**
-   * Take back the last applied move. False, and nothing changes, at the
-   * position the explorer was made at.
+   * Take back the last applied move, and a measured ending with it. False,
+   * and nothing changes, at the position the explorer was made at.
    */
   undo(): boolean;
-  fork(count?: number): QCExplorer[];
+  /**
+   * An independent explorer at this position, with this one's ruleset and
+   * ply limit. It can't undo past the position it was made at.
+   */
+  fork(): QCExplorer;
   readonly view: QCEngineView;
-  /** The moves applied on this explorer and not undone. 0 on a new explorer and on a new fork. */
-  readonly depth: number;
-  evaluate(): QCPositionEval;
-  sample(count: number): QCSample[];
+  /**
+   * The position's ply from the starting FEN: the ply its next move gets
+   * (White's move in fullmove n has ply 2(n-1), Black's one more). Applying
+   * a move adds one and undoing it takes one away. The ply limit is a ply.
+   */
+  readonly ply: number;
   /**
    * How the game ended at this position, or null while it goes on. Once it
    * has ended the position has no legal moves and apply() refuses every
    * move; undo() goes back.
    */
   readonly ending: QCExplorerEnding | null;
+  /** The ply limit cut the game off here: the position's ply reached maxPly with no ending. */
+  readonly truncated: boolean;
+  /** The legal moves as action indices, ascending. Empty once the game is over or truncated. */
+  legalActions(): Int32Array;
+  /** The observation planes of the position. */
+  observe(out?: Float32Array): Float32Array;
+  evaluate(): QCPositionEval;
+  sample(count: number): QCSample[];
+  /**
+   * The game as a PGN 1.0 record: its start, the history before the
+   * explorer was made, the moves applied on it, and a measured ending. A
+   * game not over or truncated is recorded with result "*". A game that
+   * ended by measurement without the measurement drawn throws the
+   * QCRefusalError "no_measurement": the format requires its outcomes. A
+   * player name or a header value that holds a line break throws a
+   * RangeError.
+   */
+  record(players?: { white?: string; black?: string }, options?: MatchRecordOptions): string;
   /**
    * Destroy this explorer's simulation. The match runner disposes the
    * explorer it hands a player; a player disposes every explorer it forks.
@@ -361,7 +365,9 @@ export interface QCExplorer {
 export interface QCExplorerResult {
   success: boolean;
   /** Set when `success` is false. */
-  refusal?: Exclude<QCRefusal, "bad_start">;
+  refusal?: QCMoveRefusal;
+  /** The move's canonical string with its outcome mark, as the history records it. Set when the move was played. */
+  moveString?: string;
   /** As in the move's record (QCMoveRecord). */
   wasMeasurement: boolean;
   measurementPassed?: boolean;
@@ -376,17 +382,28 @@ export interface QCExplorerResult {
   ending?: QCExplorerEnding;
 }
 
+/** What QCExplorer.chance says about a move without playing it. */
+export interface QCChanceResult {
+  readonly success: boolean;
+  /** Set when `success` is false: "game_over" or "illegal_move". */
+  readonly refusal?: QCMoveRefusal;
+  /** Set for a legal move that measures: its pass probability in the state now. */
+  readonly measurementPassProbability?: number;
+}
+
 /**
- * The end of a game in a search. For fifty_move and repetition the rules
- * end the game by measuring the board, and the result depends on which
- * kings survive. The explorer does not draw that measurement: `odds` are
- * its exact chances, from the kings' joint occupancy, so a search can
- * weight every result. Any other ending is decided, and its odds are 1 for
- * the result.
+ * The end of a game. For fifty_move and repetition the rules end the game
+ * by measuring the board, and the result depends on which kings survive:
+ * `odds` are its exact chances, from the kings' joint occupancy, so a
+ * search can weight every result, and `result` is set once that
+ * measurement has been drawn (QCApplyOptions.ending). Any other ending is
+ * decided: its odds are 1 for its result.
  */
 export interface QCExplorerEnding {
   reason: "king_capture" | "measurement" | "annihilation" | "no_legal_move" | "fifty_move" | "repetition";
   odds: { white_win: number; black_win: number; draw: number };
+  /** The result, once it is decided. Absent for an ending by measurement whose measurement wasn't drawn, which only a board with something in superposition has. */
+  result?: "white_win" | "black_win" | "draw";
 }
 
 export interface QCPositionEval {
@@ -405,13 +422,14 @@ export interface QCSample {
   weight: number;
 }
 
-/** The interface every game participant implements -- human, AI, local, or remote. */
+/**
+ * A match's player: a program that chooses a move each turn. (The game's app
+ * plays people through the same interface, with players the `./app` entry
+ * brands as human; see human-player.ts.)
+ */
 export interface QCPlayer {
   /** Display name (shown in UI, tournament brackets, game history). */
   readonly name: string;
-
-  /** What kind of player this is. Determines UI behavior. */
-  readonly control: PlayerControl;
 
   /** Optional: author or team name (relevant for AIs). */
   readonly author?: string;
@@ -427,10 +445,9 @@ export interface QCPlayer {
 
   /**
    * Called each turn when it's this player's move. Return the chosen move.
-   *
-   * For human players, this promise resolves when the player interacts with the board.
-   * For AI players, this promise resolves when the algorithm produces a move.
-   * For remote players, this promise resolves when the move arrives over the network.
+   * The match gives a program an explorer at the game's position when it
+   * has a simulator to build one from (playMatch always does), and null
+   * otherwise.
    */
   chooseMove(
     view: QCEngineView,
@@ -478,10 +495,10 @@ export interface QCGameDiagnostics {
   /** Fine-grained failure classification. */
   failureClass?:
     | "player_exception"   // chooseMove threw (unknown cause)
-    | "search_oom"         // chooseMove threw with OOM
+    | "search_oom"         // chooseMove ran the simulator out of memory: no result
     | "quantum_divergence" // the engine's and the player's view of the position disagreed
     | "execution_failure"  // the move could not be played: the player returned no move or an illegal one, or the engine refused it
-    | "execution_oom"      // engine.executeMove threw with OOM
+    | "execution_oom"      // engine.executeMove ran the simulator out of memory: no result
     | "timeout";           // game timed out
   /** Error message from the thrown error. */
   errorMessage?: string;
@@ -496,11 +513,16 @@ export interface QCGameDiagnostics {
 /** Result of a completed game. */
 export interface QCGameResult {
   /**
-   * The result, in the words the game stores and QCEnv uses. Null for a
+   * The result, in the words the game stores and the explorer uses. Null for a
    * match stopped with the reason "abort" or "max_ply", which has no result:
    * its record's result is "*", and an experiment decides how to count it.
    */
   result: "white_win" | "black_win" | "draw" | null;
+  /**
+   * Why the match ended: every reason a match can end with. A game between
+   * people can also end by resignation, an agreed draw or a player leaving,
+   * which a server or the game's app decides, never a match.
+   */
   reason:
     /** The winning move captured the losing king (Rules 1.0, king capture). */
     | "king_capture"
@@ -508,7 +530,6 @@ export interface QCGameResult {
     | "measurement"
     /** Mutual annihilation: one measurement removed both kings. Draw. */
     | "annihilation"
-    | "resignation"
     | "timeout"
     /** The side to move had no legal move. Draw (Rules 1.0). */
     | "no_legal_move"
@@ -520,8 +541,6 @@ export interface QCGameResult {
     /** The same position a third time. Decided like fifty_move. */
     | "repetition"
     | "max_ply"
-    | "agreement"
-    | "disconnect"
     | "illegal_move"
     | "player_exception"
     | "abort";
@@ -607,11 +626,12 @@ export interface QCMatchConfig {
    */
   clocks?: { whiteMs: number; blackMs: number };
   /**
-   * Bot-run cap: once this match has played this many plies the runner ends
-   * the game with the reason "max_ply" and no result. It counts the plies played since the match
-   * started, not the FEN's move number or the history it replayed. Not a
-   * game rule. Unset means no cap, which is right for any game a person
-   * plays; bot-only runs pass BOT_MATCH_MAX_PLY or their own.
+   * Bot-run cap, a ply from the starting FEN: once the position's ply
+   * reaches it the runner ends the game with the reason "max_ply" and no
+   * result. A start at or past it ends before anyone moves. A cap of N
+   * plies of play from the start is positionPly(start) + N. Not a game
+   * rule. Unset means no cap, which is right for any game a person plays;
+   * bot-only runs pass one.
    */
   maxPly?: number;
   /** Custom starting position. Default: classical start. */
@@ -673,9 +693,8 @@ export interface QCMatchMoveEvent {
   color: "white" | "black";
   moveRecord: QCMoveRecord;
   gameData: QChessGameData;
-  legalMoveCount?: { standard: number; splits: number; merges: number; total: number };
-  /** The mover's `choice.meta`, when its player supplied one. */
-  choiceMeta?: QCMoveMeta;
+  /** How many legal moves the mover had: the length of its view's list. */
+  legalMoveCount?: number;
   /** Wall ms from the runner asking the player to move until it answered. */
   turnMs?: number;
 }

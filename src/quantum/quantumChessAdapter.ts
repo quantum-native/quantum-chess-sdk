@@ -45,6 +45,12 @@ export interface QuantumChessAdapter {
   stateSizeBound(move: QChessMove): number;
   /** The simulator's cap on basis states in one entangled component. */
   maxStateSize(): number;
+  /**
+   * The qudits of the entangled component holding the square's piece, 0 for
+   * a square with none. Each of the component's basis states stores one value
+   * per qudit, so its size times this is what the component costs in memory.
+   */
+  componentQudits(square: number): number;
   getExistenceProbability(square: number): number;
   /**
    * Measure one square, with no projection after it. `requested` (0 or 1)

@@ -57,8 +57,9 @@ const fmt = (x: number) => {
 };
 const games = s.pairs.reduce((a, p) => a + p.wins + p.draws + p.losses, 0);
 if (!s.reasons) throw new Error(`${run} has no count of how its games ended`);
-// measure.ts passes plyCap as the runner's maxPly, which counts the plies
-// played after the opening it replays: a capped game is opening + cap long.
+// measure.ts passes the opening's ply plus plyCap as the runner's maxPly, so
+// the cap counts the plies played after the opening: a capped game is
+// opening + cap long.
 const capped = s.reasons.max_ply ?? 0;
 const cap = `the cap of ${s.method.plyCap} plies after the opening`;
 const cappedText = capped === 0

@@ -49,12 +49,13 @@ function castleMeasuredSquares(move: QChessMove): number[] {
  *   en passant capture                   M[n_s=1]          the source
  *   slide capture                        M[n_s=1 ∧ E(s,t)] the source or the path
  *
- * A square that is neither empty nor full makes the outcome uncertain. For
- * the conditions over several squares this can only overstate: entangled
- * squares may make a joint condition certain, and then the search forces an
- * outcome that cannot happen, which the engine answers by drawing the other.
+ * Whether a square the measurement reads is neither empty nor full. With
+ * one such square the outcome can go either way. With several, entanglement
+ * can make their joint condition certain, so this says only that the
+ * outcome may be uncertain: a search that forces both outcomes has the
+ * impossible one refused.
  */
-export function measurementOutcomeUncertain(gameData: QChessGameData, move: QChessMove): boolean {
+export function measurementReadsSuperposition(gameData: QChessGameData, move: QChessMove): boolean {
   if (!moveHasMeasurement(move)) return false;
   const probs = gameData.board.probabilities;  const superposed = (sq: number) => isSuperposed(probs[sq] ?? 0);
   if (move.variant === MoveVariant.Excluded) {

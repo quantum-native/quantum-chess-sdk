@@ -111,29 +111,29 @@ export function referencePosition(engine: QCEngine, nextMove: string | null, dec
   const sq = indexToSquareName;
   // Promotion letters in the records' case: uppercase for White.
   const white = b.ply % 2 === 0;
-  const standard = legal.standard
-    .flatMap((m) =>
-      m.promotionChoices
-        ? m.promotionChoices.map((c) => `${sq(m.from)}-${sq(m.to)}${white ? c.toUpperCase() : c.toLowerCase()}`)
-        : [`${sq(m.from)}-${sq(m.to)}`],
-    )
-    .sort();
+  const standard: string[] = [];
+  const splits = new Set<string>();
+  const merges = new Set<string>();
   // The SDK lists both orders of each split and merge; the file lists each pair once, in board order.
-  const splits = [
-    ...new Set(legal.splits.map((m) => `${sq(m.from)}^${sq(Math.min(m.targetA, m.targetB))}${sq(Math.max(m.targetA, m.targetB))}`)),
-  ].sort();
-  const merges = [
-    ...new Set(legal.merges.map((m) => `${sq(Math.min(m.sourceA, m.sourceB))}${sq(Math.max(m.sourceA, m.sourceB))}^${sq(m.to)}`)),
-  ].sort();
+  for (const m of legal) {
+    if (m.type === "standard") {
+      const promotion = m.promotion === undefined ? "" : white ? m.promotion.toUpperCase() : m.promotion.toLowerCase();
+      standard.push(`${sq(m.from)}-${sq(m.to)}${promotion}`);
+    } else if (m.type === "split") {
+      splits.add(`${sq(m.from)}^${sq(Math.min(m.targetA, m.targetB))}${sq(Math.max(m.targetA, m.targetB))}`);
+    } else {
+      merges.add(`${sq(Math.min(m.sourceA, m.sourceB))}${sq(Math.max(m.sourceA, m.sourceB))}^${sq(m.to)}`);
+    }
+  }
   return {
     sideToMove: white ? "w" : "b",
     squares,
     castling: castling(b.castleFlags),
     enPassant: b.enPassantSquare >= 0 ? sq(b.enPassantSquare) : "-",
     fiftyCounter: b.fiftyCount,
-    legal: { standard, splits, merges },
-    result: verdict(engine, b, legal.count),
-    endingReached: engine.measuredEndingRule() ?? (legal.count === 0 && engine.checkWinCondition() === null ? "no_legal_move" : null),
+    legal: { standard: standard.sort(), splits: [...splits].sort(), merges: [...merges].sort() },
+    result: verdict(engine, b, legal.length),
+    endingReached: engine.measuredEndingRule() ?? (legal.length === 0 && engine.checkWinCondition() === null ? "no_legal_move" : null),
     nextMove,
   };
 }

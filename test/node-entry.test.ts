@@ -17,7 +17,7 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SDK_SPEC, QCEnv, RandomPlayer, createGameRunner } from "../dist/index.js";
+import { SDK_SPEC, RandomPlayer, createGameRunner, readRecord } from "../dist/index.js";
 import { REFERENCE_BOT_BUILD, createReferenceBot, playMatchesInParallel } from "../dist/node.js";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -64,7 +64,7 @@ async function main() {
     assert(played.moveHistory.length > 0, `the bot played (${played.moveHistory.length} plies, ${played.reason})`);
     assert(played.reason !== "player_exception", `no player exception (${played.reason})`);
     let checked = true;
-    try { (await QCEnv.fromRecord(played.pgn)).env.dispose(); } catch { checked = false; }
+    try { (await readRecord(played.pgn)).explorer.dispose(); } catch { checked = false; }
     assert(checked, "its record reads back");
   } finally {
     runner.dispose();

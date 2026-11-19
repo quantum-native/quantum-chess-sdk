@@ -30,7 +30,6 @@ const PIECE_VALUE: Record<string, number> = {
  */
 const materialAI: QCPlayer = {
   name: "Material Counter",
-  control: "ai",
   author: "You",
   description: "Picks the move with the best immediate material outcome",
 
@@ -42,15 +41,15 @@ const materialAI: QCPlayer = {
     const { legalMoves, gameData, sideToMove } = view;
     const sign = sideToMove === "white" ? 1 : -1;
 
-    // choices holds every legal move as a move object, a promotion once per piece.
-    let bestChoice: QCMoveChoice = legalMoves.choices[0];
+    // legalMoves holds every legal move as a move object, a promotion once per piece.
+    let bestChoice: QCMoveChoice = legalMoves[0];
     let bestScore = -Infinity;
 
-    for (const choice of legalMoves.choices) {
+    for (const choice of legalMoves) {
       if (explorer) {
         // Score the position after the move. A measuring move (every capture)
         // has two outcomes, so weight each by the move's pass probability.
-        const pass = explorer.chance(choice)?.pass;
+        const pass = explorer.chance(choice).measurementPassProbability;
         const outcomes = pass === undefined
           ? [{ outcome: undefined, weight: 1 }]
           : [{ outcome: "m1" as const, weight: pass }, { outcome: "m0" as const, weight: 1 - pass }];
@@ -68,7 +67,8 @@ const materialAI: QCPlayer = {
           bestChoice = choice;
         }
       } else if (choice.type === "standard") {
-        // No explorer: prefer the capture of the most valuable piece
+        // No explorer, as when code outside a match asks for a move:
+        // prefer the capture of the most valuable piece
         const victim = gameData.board.pieces[choice.to];
         const victimValue = Math.abs(PIECE_VALUE[victim] ?? 0);
         if (victimValue > bestScore) {

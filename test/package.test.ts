@@ -20,7 +20,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  QCEnv, RandomPlayer, SDK_SPEC, createGameRunner, checkReferenceGames, parsePgn,
+  RandomPlayer, SDK_SPEC, createGameRunner, checkReferenceGames, parsePgn, readRecord,
   type ReferenceGamesFile,
 } from "../dist/index.js";
 import { checkTestVectors, type TestVectorsFile } from "../dist/node.js";
@@ -143,15 +143,17 @@ async function main() {
     });
     const game = parsePgn(result.pgn);
     assert(game !== null && game.headers.QCRules === SDK_SPEC.rulesVersion, "record reads back with its QCRules tag");
-    // Stepping the record's moves with their outcomes, the last with the
-    // ending, replays the game; fromRecord refuses a record that isn't valid.
-    const read = await QCEnv.fromRecord(result.pgn);
-    read.moves.forEach((m, i) => read.env.step(m.choice, {
+    // Applying the record's moves with their outcomes, the last with the
+    // ending outcomes, replays the game; readRecord refuses a record that
+    // isn't valid.
+    const read = await readRecord(result.pgn);
+    const refused = read.moves.map((m, i) => read.explorer.apply(m.choice, {
       ...(m.outcome ? { outcome: m.outcome } : {}),
-      ...(i === read.moves.length - 1 && read.ending ? { ending: read.ending } : {}),
-    }));
-    const b = read.env.view.gameData.board;
-    read.env.dispose();
+      ...(i === read.moves.length - 1 && read.endingMeasurement ? { endingMeasurement: read.endingMeasurement } : {}),
+    })).filter((r) => !r.success);
+    assert(refused.length === 0, `record ${k + 1}'s moves all apply (${refused.map((r) => r.refusal).join(", ")})`);
+    const b = read.explorer.view.gameData.board;
+    read.explorer.dispose();
     const same = b.pieces.join("") === seen.board!.pieces.join("")
       && b.probabilities.every((p, i) => Math.abs(p - seen.board!.probabilities[i]) < 1e-9);
     assert(same, `record ${k + 1} replays to the final board`);

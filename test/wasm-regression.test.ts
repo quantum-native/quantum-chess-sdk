@@ -10,7 +10,7 @@
  *   - setupMoves (splits) are reflected in the engine state
  * plus basic move/undo and sampling on the WASM adapter.
  */
-import { createPositionExplorer, parsePositionString, toMoveChoice } from "../src/index";
+import { createPositionExplorer, parsePositionString } from "../src/index";
 // The engine underneath the SDK, which the published entries don't export.
 import { QCEngine, QuantumChessQuantumAdapterWasm, createStackExplorer, loadQCGameModule } from "../src/app";
 import { DEFAULT_RULES } from "../src/rules-presets";
@@ -66,7 +66,7 @@ async function main() {
     const probs = view.gameData.board.probabilities;
     assert(probs[sq("d8")] < 0.99, "rook split off d8 (prob < 1)");
     assert(probs[sq("d7")] > 0.01, "rook present on d7");
-    const froms = new Set(view.legalMoves.standard.map((m) => m.from));
+    const froms = new Set(view.legalMoves.filter((m) => m.type === "standard").map((m) => m.from));
     assert(froms.has(sq("d7")) || froms.has(sq("g8")), "legal moves originate from split squares");
   }
 
@@ -90,10 +90,11 @@ async function main() {
     );
     const probs = ex.view.gameData.board.probabilities;
     assert(probs[sq("d8")] < 0.99, "string with setup: rook split off d8");
-    assert(ex.view.legalMoves.standard.length > 0, "legal moves available");
-    // toMoveChoice makes a legal-move option directly apply()-able.
-    const applied = ex.apply(toMoveChoice(ex.view.legalMoves.standard[0]));
-    assert(applied.success, "toMoveChoice(option) applies successfully");
+    const standard = ex.view.legalMoves.filter((m) => m.type === "standard");
+    assert(standard.length > 0, "legal moves available");
+    // A legal move is a move object that apply() takes as it is.
+    const applied = ex.apply(standard[0]);
+    assert(applied.success, "a legal move applies as it is");
   }
 
   // --- 6: parsePositionString is exported ---

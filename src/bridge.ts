@@ -1,16 +1,17 @@
 // The SDK as a line protocol on stdin and stdout, for programs in other
 // languages: the Python package starts `node` on this file and drives
-// QCEnv through it. One JSON request per line, one JSON reply per line, in
-// order:
+// explorers (QCExplorer) through it. One JSON request per line, one JSON
+// reply per line, in order:
 //
-//   -> {"id": 1, "op": "env.new", "args": {"ruleset": "split merge"}}
-//   <- {"id": 1, "ok": true, "result": {"env": 1}}
-//   <- {"id": 2, "ok": false, "error": {"code": "unknown_env", "message": "env 9 does not exist"}}
+//   -> {"id": 1, "op": "explorer.new", "args": {"ruleset": "split merge"}}
+//   <- {"id": 1, "ok": true, "result": {"explorer": 1}}
+//   <- {"id": 2, "ok": false, "error": {"code": "unknown_explorer", "message": "explorer 9 does not exist"}}
 //
-// Ops: hello, env.new, env.reset, env.state, env.legal, env.observe,
-// env.chance, env.step, env.undo, env.clone, env.pairs, env.record,
-// env.close, action.encode, action.decode, record.read. A
-// move is an action index or a move string ("e2-e4", "g1^f3h3").
+// Ops: hello, explorer.new, explorer.state, explorer.legal,
+// explorer.observe, explorer.chance, explorer.apply, explorer.undo,
+// explorer.fork, explorer.pairs, explorer.record, explorer.close,
+// action.encode, action.decode, record.read. A move is an action index or
+// a move string ("e2-e4", "g1^f3h3").
 // Observations travel as base64 of OBSERVATION_SIZE little-endian float32s.
 // Nothing else is written to stdout; diagnostics go to stderr.
 //
@@ -23,13 +24,13 @@ import {
   gameDataToPositionString,
   parseMoveString,
   positionToString,
-  promotionInMoversCase,
   rulesetTagValue,
+  EndingNumbersError,
   type EndingMeasurement,
 } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 
-import { moveStringToChoice } from "./move-choice";
+import { moveStringToChoice, spellsMoveOn } from "./move-choice";
 import {
   ACTION_COUNT,
   OBSERVATION_LABELS,
@@ -38,11 +39,11 @@ import {
   decodeAction,
   encodeAction,
 } from "./research/encoding";
-import { QCEnv, readRecord, type QCStepResult } from "./research/env";
 import { QCRefusalError } from "./refusal";
 import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
+import { createExplorerAt, readRecordOn } from "./stack-explorer";
 import { BRIDGE_PROTOCOL, SDK_SPEC } from "./spec";
-import type { QCForcedOutcome, QCMoveChoice, QCRefusal } from "./types";
+import type { QCApplyOptions, QCExplorer, QCExplorerEnding, QCExplorerResult, QCForcedOutcome, QCMoveChoice, QCRefusal } from "./types";
 
 export { BRIDGE_PROTOCOL };
 
@@ -51,20 +52,20 @@ export { BRIDGE_PROTOCOL };
  *
  *   bad_request   the line is not a JSON object, or a field is missing or of the wrong type
  *   unknown_op    the op is not one of the protocol's
- *   unknown_env   no open environment has that handle
+ *   unknown_explorer  no open explorer has that handle
  *   bad_ruleset   the ruleset is not one the record format names
  *   bad_start     the start position doesn't read, or its moves don't replay
  *   bad_move      a move string that doesn't read as a move or that ends in an
  *                 outcome mark, a move the action index can't spell, or an
  *                 index that is no move
  *   game_over, illegal_move, no_measurement, impossible_outcome, size_limit
- *                 the environment refused the move (QCRefusal)
- *   internal      the bridge itself failed; the environment may be unusable
+ *                 the explorer refused the move (QCRefusal)
+ *   internal      the bridge itself failed; the explorer may be unusable
  */
 export type BridgeErrorCode =
   | "bad_request"
   | "unknown_op"
-  | "unknown_env"
+  | "unknown_explorer"
   | "bad_ruleset"
   | "bad_move"
   | QCRefusal
@@ -90,8 +91,8 @@ type Args = Record<string, unknown>;
 
 /** The bridge's state and its ops, apart from the stream, so a test can drive it directly. */
 export class BridgeSession {
-  private readonly envs = new Map<number, QCEnv>();
-  private nextEnv = 1;
+  private readonly explorers = new Map<number, QCExplorer>();
+  private nextExplorer = 1;
 
   constructor(private readonly quantumFactory: () => QuantumChessQuantumAdapterWasm) {}
 
@@ -127,7 +128,7 @@ export class BridgeSession {
     }
   }
 
-  /** One op's result. A request the bridge refuses throws a BridgeRequestError or the environment's QCRefusalError. */
+  /** One op's result. A request the bridge refuses throws a BridgeRequestError or a QCRefusalError. */
   handle(op: string, args: Args): unknown {
     switch (op) {
       case "hello":
@@ -137,56 +138,67 @@ export class BridgeSession {
           observation: { planes: OBSERVATION_PLANES, size: OBSERVATION_SIZE, labels: OBSERVATION_LABELS },
           action: { count: ACTION_COUNT },
         };
-      case "env.new": {
+      case "explorer.new": {
         const maxPly = args.maxPly === undefined || args.maxPly === null ? undefined : int(args.maxPly, "maxPly");
         if (maxPly !== undefined && maxPly < 1) throw new BridgeRequestError("bad_request", "maxPly must be 1 or more");
-        const env = new QCEnv({
-          quantumFactory: this.quantumFactory,
-          ruleset: rulesetOf(args.ruleset),
-          ...(args.start !== undefined && args.start !== null ? { start: str(args.start, "start") } : {}),
-          ...(maxPly !== undefined ? { maxPly } : {}),
-        });
-        return { env: this.add(env) };
+        const rules = rulesForRuleset(rulesetOf(args.ruleset))!;
+        const start = args.start === undefined || args.start === null ? undefined : str(args.start, "start");
+        return { explorer: this.add(createExplorerAt(start, rules, this.quantumFactory, maxPly)) };
       }
-      case "env.reset": {
-        const env = this.env(args);
-        env.reset(args.start === undefined || args.start === null ? undefined : str(args.start, "start"));
-        return this.state(env);
+      case "explorer.state": {
+        const explorer = this.explorer(args);
+        const view = explorer.view;
+        return {
+          ply: explorer.ply,
+          sideToMove: view.sideToMove,
+          ending: endingReply(explorer.ending),
+          truncated: explorer.truncated,
+          position: gameDataToPositionString(view.gameData as Parameters<typeof gameDataToPositionString>[0]),
+        };
       }
-      case "env.state":
-        return this.state(this.env(args));
-      case "env.legal":
-        return { actions: Array.from(this.env(args).legalActions()) };
-      case "env.observe":
-        return { planes: littleEndianFloat32(this.env(args).observe()).toString("base64") };
-      case "env.chance": {
-        const env = this.env(args);
+      case "explorer.legal":
+        return { actions: Array.from(this.explorer(args).legalActions()) };
+      case "explorer.observe":
+        return { planes: littleEndianFloat32(this.explorer(args).observe()).toString("base64") };
+      case "explorer.chance": {
+        const explorer = this.explorer(args);
         const move = moveOf(args.move);
-        spellsTheBoardsMove(env, args.move);
-        return env.chance(move);
+        spellsTheBoardsMove(explorer, args.move);
+        const chance = explorer.chance(move);
+        if (!chance.success) throw new QCRefusalError(chance.refusal!, refusalMessage(chance.refusal!, args.move));
+        return { measurementPassProbability: chance.measurementPassProbability ?? null };
       }
-      case "env.step": {
-        const env = this.env(args);
+      case "explorer.apply": {
+        const explorer = this.explorer(args);
         const outcome = args.outcome === undefined || args.outcome === null ? undefined : outcomeOf(args.outcome);
-        const ending = args.ending === undefined || args.ending === null ? undefined : endingOf(args.ending);
+        const measure = args.endingMeasurement === undefined || args.endingMeasurement === null ? undefined : endingMeasurementArg(args.endingMeasurement);
         const move = moveOf(args.move);
-        spellsTheBoardsMove(env, args.move);
-        return stepResult(env.step(move, { ...(outcome ? { outcome } : {}), ...(ending ? { ending } : {}) }));
+        spellsTheBoardsMove(explorer, args.move);
+        const options: QCApplyOptions = { ...(outcome ? { outcome } : {}), ...(measure ? { endingMeasurement: measure } : {}) };
+        let applied: QCExplorerResult;
+        try {
+          applied = explorer.apply(move, options);
+        } catch (e) {
+          // Ending numbers out of range, or fewer than the ending's squares: nothing was played.
+          if (e instanceof EndingNumbersError) throw new BridgeRequestError("bad_request", e.message);
+          throw e;
+        }
+        return applyReply(explorer, applied, args.move);
       }
-      case "env.undo":
-        return { undone: this.env(args).undo() };
-      case "env.clone":
-        return { env: this.add(this.env(args).clone()) };
-      case "env.pairs":
-        return { pairs: this.env(args).view.pairs };
-      case "env.record": {
-        const env = this.env(args);
+      case "explorer.undo":
+        return { undone: this.explorer(args).undo() };
+      case "explorer.fork":
+        return { explorer: this.add(this.explorer(args).fork()) };
+      case "explorer.pairs":
+        return { pairs: this.explorer(args).view.pairs };
+      case "explorer.record": {
+        const explorer = this.explorer(args);
         for (const what of ["white", "black", "event"]) {
           const v = args[what];
           if (typeof v === "string" && /[\r\n]/.test(v)) throw new BridgeRequestError("bad_request", `${what} must not hold a line break`);
         }
         return {
-          pgn: env.record(
+          pgn: explorer.record(
             {
               ...(args.white !== undefined && args.white !== null ? { white: str(args.white, "white") } : {}),
               ...(args.black !== undefined && args.black !== null ? { black: str(args.black, "black") } : {}),
@@ -195,12 +207,12 @@ export class BridgeSession {
           ),
         };
       }
-      case "env.close": {
-        const id = int(args.env, "env");
-        const env = this.env(args);
-        // The handle goes first: if the release throws, no handle is left naming a released environment.
-        this.envs.delete(id);
-        env.dispose();
+      case "explorer.close": {
+        const id = int(args.explorer, "explorer");
+        const explorer = this.explorer(args);
+        // The handle goes first: if the release throws, no handle is left naming a released explorer.
+        this.explorers.delete(id);
+        explorer.dispose();
         return { closed: true };
       }
       case "action.encode": {
@@ -221,27 +233,24 @@ export class BridgeSession {
         }
       }
       case "record.read": {
-        const read = readRecord(str(args.pgn, "pgn"), { quantumFactory: this.quantumFactory });
-        // Each move as a step writes it, read off a copy that plays the record.
-        let copy: QCEnv | null = null;
+        const read = readRecordOn(str(args.pgn, "pgn"), this.quantumFactory);
+        // Each move as apply writes it, read off the explorer as it plays the record.
         try {
-          copy = read.env.clone();
-          return {
-            start: positionToString(read.env.position()),
-            ruleset: read.env.view.ruleset,
-            moves: read.moves.map((m, i) => {
-              const last = i === read.moves.length - 1;
-              const step = copy!.step(m.choice, {
-                ...(m.outcome ? { outcome: m.outcome } : {}),
-                ...(last && read.ending ? { ending: read.ending } : {}),
-              });
-              return { move: step.move.moveString.replace(/\.m[01]/, ""), action: m.action, outcome: m.outcome ?? null };
-            }),
-            ending: read.ending,
-          };
+          const start = read.explorer.view;
+          const startPosition = positionToString(start.gameData.position);
+          const moves = read.moves.map((m, i) => {
+            const last = i === read.moves.length - 1;
+            const played = read.explorer.apply(m.choice, {
+              ...(m.outcome ? { outcome: m.outcome } : {}),
+              ...(last && read.endingMeasurement ? { endingMeasurement: read.endingMeasurement } : {}),
+            });
+            // A valid record plays: its check replayed it.
+            if (!played.success) throw new Error(`record.read: the record's move ${i + 1} was refused (${played.refusal})`);
+            return { move: played.moveString!.replace(/\.m[01]/, ""), action: m.action, outcome: m.outcome ?? null };
+          });
+          return { start: startPosition, ruleset: start.ruleset, moves, endingMeasurement: read.endingMeasurement };
         } finally {
-          copy?.dispose();
-          read.env.dispose();
+          read.explorer.dispose();
         }
       }
       default:
@@ -250,45 +259,45 @@ export class BridgeSession {
   }
 
   dispose(): void {
-    for (const env of this.envs.values()) env.dispose();
-    this.envs.clear();
+    for (const explorer of this.explorers.values()) explorer.dispose();
+    this.explorers.clear();
   }
 
-  private add(env: QCEnv): number {
-    const id = this.nextEnv++;
-    this.envs.set(id, env);
+  private add(explorer: QCExplorer): number {
+    const id = this.nextExplorer++;
+    this.explorers.set(id, explorer);
     return id;
   }
 
-  private env(args: Args): QCEnv {
-    const id = int(args.env, "env");
-    const env = this.envs.get(id);
-    if (!env) throw new BridgeRequestError("unknown_env", `env ${id} does not exist`);
-    return env;
-  }
-
-  private state(env: QCEnv) {
-    return {
-      pliesPlayed: env.pliesPlayed,
-      sideToMove: env.sideToMove,
-      done: env.done,
-      result: env.result,
-      reason: env.reason,
-      position: gameDataToPositionString(env.gameData as Parameters<typeof gameDataToPositionString>[0]),
-    };
+  private explorer(args: Args): QCExplorer {
+    const id = int(args.explorer, "explorer");
+    const explorer = this.explorers.get(id);
+    if (!explorer) throw new BridgeRequestError("unknown_explorer", `explorer ${id} does not exist`);
+    return explorer;
   }
 }
 
 /**
- * A failure's message as the protocol states it: the environment and the
- * record reader write theirs for a TypeScript caller, with the name of the
- * function that failed in front and calls like reset() in the text. A bridge
- * client has ops, not functions, so those come off.
+ * A failure's message as the protocol states it: the engine and the
+ * encoders write theirs for a TypeScript caller, with the name of the
+ * function that failed in front. A bridge client has ops, not functions,
+ * so that comes off.
  */
 function protocolMessage(message: string): string {
-  return message
-    .replace(/\b(?:QCEnv|QCEngine|readRecord|encodeAction|decodeAction|encodeObservation)(?:\.\w+)?: /g, "")
-    .replace("reset() or undo() first", "env.reset or env.undo first");
+  return message.replace(/\b(?:QCEngine|readRecord|createPositionExplorer|encodeAction|decodeAction|encodeObservation)(?:\.\w+)?: /g, "");
+}
+
+/** The error message for a refusal the explorer returned for `move` (the request's move argument). */
+function refusalMessage(refusal: QCRefusal, move: unknown): string {
+  const named = typeof move === "number" ? `action ${move}` : `move "${String(move)}"`;
+  switch (refusal) {
+    case "game_over": return "the game is over; explorer.undo first, or open a new explorer";
+    case "illegal_move": return `${named} is not a legal move`;
+    case "no_measurement": return `${named} doesn't measure, or doesn't end the game by measurement, so no outcome can be given for it`;
+    case "impossible_outcome": return `the outcome given for ${named} cannot happen`;
+    case "size_limit": return `the engine's move size limit refuses ${named}`;
+    case "bad_start": return "the start position doesn't read or doesn't replay";
+  }
 }
 
 function str(v: unknown, what: string): string {
@@ -311,37 +320,51 @@ function rulesetOf(v: unknown): string {
   return name;
 }
 
-/** A move from an action index or a move string. A string that ends in an outcome mark is no move here: the outcome is step's argument. */
+/** A move from an action index or a move string. A string that ends in an outcome mark is no move here: the outcome is explorer.apply's argument. */
 function moveOf(v: unknown): QCMoveChoice | number {
   if (typeof v === "number") return int(v, "move");
   const choice = moveStringToChoice(str(v, "move"));
   if (!choice) throw new BridgeRequestError("bad_move", `move "${String(v)}" does not read as a move`);
   if (parseMoveString(String(v))?.doesMeasurement) {
-    throw new BridgeRequestError("bad_move", `move "${String(v)}" ends in an outcome; the outcome is the outcome argument of env.step`);
+    throw new BridgeRequestError("bad_move", `move "${String(v)}" ends in an outcome; the outcome is the outcome argument of explorer.apply`);
   }
   return choice;
 }
 
 /**
- * A move string given to an environment spells the move the board makes, as a
+ * A move string given to an explorer spells the move the board makes, as a
  * record's move does: a piece letter, x, w or ep the position contradicts
  * names no legal move there. The squares alone would play, so the string is
  * read on the board before they do. A finished game is left to the
- * environment, which refuses with game_over first.
+ * explorer, which refuses with game_over first.
  */
-function spellsTheBoardsMove(env: QCEnv, v: unknown): void {
-  if (typeof v !== "string" || env.done) return;
-  const gameData = env.gameData;
-  if (!parseMoveString(promotionInMoversCase(gameData, v), gameData)) {
+function spellsTheBoardsMove(explorer: QCExplorer, v: unknown): void {
+  if (typeof v !== "string" || explorer.ending || explorer.truncated) return;
+  if (!spellsMoveOn(explorer.view.gameData, v)) {
     throw new QCRefusalError("illegal_move", `move "${v}" is not a legal move: its piece letter, x, w, ep or promotion disagrees with the position`);
   }
 }
 
-/** An ending measurement as env.step's `ending` gives it: a list of {square, outcome}, outcome 0 or 1. */
-function endingOf(v: unknown): EndingMeasurement[] {
-  if (!Array.isArray(v)) throw new BridgeRequestError("bad_request", "ending must be a list of {square, outcome}");
-  return v.map((m: unknown) => {
-    if (typeof m !== "object" || m === null || Array.isArray(m)) throw new BridgeRequestError("bad_request", "ending must be a list of {square, outcome}");
+const ENDING_MEASUREMENT_FORMS = `endingMeasurement must be "random", {"numbers": [...]} or a list of {square, outcome}`;
+
+/**
+ * explorer.apply's `endingMeasurement`: "random"; {"numbers": [...]}, a list
+ * of numbers that draw the ending (the explorer checks their range and count
+ * when the move ends the game by measurement, and ignores them otherwise);
+ * or the ending's outcomes as a list of {square, outcome}, outcome 0 or 1.
+ */
+function endingMeasurementArg(v: unknown): NonNullable<QCApplyOptions["endingMeasurement"]> {
+  if (v === "random") return v;
+  if (typeof v === "object" && v !== null && !Array.isArray(v) && "numbers" in v) {
+    const { numbers } = v as { numbers: unknown };
+    if (!Array.isArray(numbers) || numbers.some((n) => typeof n !== "number")) {
+      throw new BridgeRequestError("bad_request", "endingMeasurement's numbers must be a list of numbers");
+    }
+    return { numbers };
+  }
+  if (!Array.isArray(v)) throw new BridgeRequestError("bad_request", ENDING_MEASUREMENT_FORMS);
+  return v.map((m: unknown): EndingMeasurement => {
+    if (typeof m !== "object" || m === null || Array.isArray(m)) throw new BridgeRequestError("bad_request", ENDING_MEASUREMENT_FORMS);
     const { square, outcome } = m as { square?: unknown; outcome?: unknown };
     const sq = int(square, "an ending's square");
     if (sq < 0 || sq > 63) throw new BridgeRequestError("bad_request", "an ending's square is a number from 0 to 63");
@@ -356,18 +379,23 @@ function outcomeOf(v: unknown): QCForcedOutcome {
   throw new BridgeRequestError("bad_request", `outcome must be "m1" (passes) or "m0" (fails)`);
 }
 
-function stepResult(r: QCStepResult) {
+/** An ending as the protocol sends it: its reason, its odds, and its result, null until it is decided. */
+function endingReply(ending: QCExplorerEnding | null) {
+  return ending ? { reason: ending.reason, odds: ending.odds, result: ending.result ?? null } : null;
+}
+
+/** explorer.apply's reply, or its refusal as an error. */
+function applyReply(explorer: QCExplorer, r: QCExplorerResult, move: unknown) {
+  if (!r.success) throw new QCRefusalError(r.refusal!, refusalMessage(r.refusal!, move));
+  const drawn = r.ending?.result !== undefined && (r.ending.reason === "fifty_move" || r.ending.reason === "repetition");
   return {
-    move: r.move.moveString,
-    wasMeasurement: r.move.wasMeasurement,
-    measurementPassed: r.move.measurementPassed ?? null,
-    measurementPassProbability: r.move.measurementPassProbability ?? null,
-    terminated: r.terminated,
-    truncated: r.truncated,
-    result: r.result,
-    reason: r.reason,
-    reward: r.reward,
-    endingMeasurement: r.endingMeasurement ?? null,
+    move: r.moveString!,
+    wasMeasurement: r.wasMeasurement,
+    measurementPassed: r.measurementPassed ?? null,
+    measurementPassProbability: r.measurementPassProbability ?? null,
+    ending: endingReply(r.ending ?? null),
+    truncated: explorer.truncated,
+    endingMeasurement: drawn ? [...(explorer.view.gameData.position.endingMeasurement ?? [])] : null,
   };
 }
 

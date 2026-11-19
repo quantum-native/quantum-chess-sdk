@@ -10,7 +10,7 @@
  *   console.log(result.result);
  */
 
-import { QC_RULES_VERSION, parsePositionString, type QChessPosition } from "./core";
+import { QC_RULES_VERSION, parsePositionString, positionPly, type QChessPosition } from "./core";
 import { startFenReads } from "./start-fen";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
@@ -25,8 +25,7 @@ import type {
   QCForcedOutcome,
   QCMatchConfig,
   QCMatchEvent,
-  QCMoveChoice,
-  QCMoveMeta
+  QCMoveChoice
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -46,7 +45,13 @@ export interface PlayMatchOptions {
    * refused with the QCRefusalError "bad_start".
    */
   start?: string | QChessPosition;
-  /** Plies the match plays before it stops with the reason "max_ply" and no result. A whole number of 1 or more; any other value throws a RangeError. Default 500. */
+  /**
+   * The ply, from the starting FEN, at which the match stops with the reason
+   * "max_ply" and no result; a start at or past it stops before anyone
+   * moves. N plies of play from the start is positionPly(start) + N. A whole
+   * number of 1 or more; any other value throws a RangeError. Default 500
+   * plies of play: positionPly(start) + 500.
+   */
   maxPly?: number;
   /**
    * Measurement outcomes the caller fixes, for a run that replays outcomes
@@ -77,11 +82,12 @@ export interface PlayedMatch extends QCGameResult {
    */
   pgn: string;
   /**
-   * What each move's player said about it (`QCMoveChoice.meta`), by ply from
-   * the match's first move, null where it said nothing. For a bot: which path
-   * produced the move (its search, its king guard, a fallback) and why.
+   * The ply of the match's start, from the starting FEN: the start's history
+   * holds the moves below it, and the match played totalPly - startPly.
+   * What each of the match's moves' players said about it is on its record,
+   * as `meta`.
    */
-  moveMeta: (QCMoveMeta | null)[];
+  startPly: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +164,7 @@ export async function createGameRunner(): Promise<GameRunner> {
         white,
         black,
         rules,
-        maxPly: options.maxPly ?? BOT_MATCH_MAX_PLY,
+        maxPly: options.maxPly ?? (start ? positionPly(start) : 0) + BOT_MATCH_MAX_PLY,
         timeControl: options.timeControl,
         forcedOutcome: options.forcedOutcome,
         // The record says Rules 1.0, so the start is replayed under them: an
@@ -189,12 +195,6 @@ export async function createGameRunner(): Promise<GameRunner> {
       const adapterFactory = track;
       const runner = new QCMatchRunner(config);
 
-      // Move events arrive once per move played, in order.
-      const moveMeta: (QCMoveMeta | null)[] = [];
-      const onEvent = (event: QCMatchEvent) => {
-        if (event.type === "move") moveMeta.push(event.choiceMeta ?? null);
-        return options.onEvent?.(event);
-      };
       const stop = () => runner.abort();
       try {
          // Set up first, as run() does, so a signal that was already aborted
@@ -205,6 +205,7 @@ export async function createGameRunner(): Promise<GameRunner> {
            if (e instanceof ReplayRefusedError) throw new QCRefusalError("bad_start", `playMatch: the start position doesn't replay: ${e.message}`);
            throw e;
          }
+         const startPly = runner.getEngine()!.getGameData().board.ply;
          // A recorded ending measurement belongs to a start whose moves reach a measured ending.
          if (start?.endingMeasurement) {
            const engine = runner.getEngine()!;
@@ -217,7 +218,7 @@ export async function createGameRunner(): Promise<GameRunner> {
          else options.signal?.addEventListener("abort", stop, { once: true });
          let result: QCGameResult;
          try {
-           result = await runner.runLoop(onEvent, adapterFactory);
+           result = await runner.runLoop(options.onEvent, adapterFactory);
          } catch (e) {
            if (isRecordedEndingRefusal(e)) throw new QCRefusalError("bad_start", `playMatch: the start's ending measurement doesn't fit its position: ${e.message}`);
            throw e;
@@ -231,7 +232,7 @@ export async function createGameRunner(): Promise<GameRunner> {
          return {
            ...result,
            pgn: matchRecordPgn(recorded, result, options.record),
-           moveMeta,
+           startPly,
          };
       } finally {
          options.signal?.removeEventListener("abort", stop);

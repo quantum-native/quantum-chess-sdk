@@ -1,28 +1,22 @@
 /**
- * One-call helpers for driving the engine standalone (position explorers,
- * analysis tools, test harnesses) without wiring up the module, adapter,
- * and engine by hand.
+ * One-call helpers for driving the engine standalone (explorers for search
+ * and episodes, record replays, analysis tools, test harnesses) without
+ * wiring up the module, adapter, and engine by hand.
  *
  *   const explorer = await createPositionExplorer(
  *     "position fen 2KR2k1/5ppp/8/8/3q4/8/8/8 w - - 0 1"
  *   );
- *   const result = explorer.apply(explorer.view.legalMoves.standard[0]);
+ *   const result = explorer.apply(explorer.view.legalMoves[0]);
  *
  * For full games with two players, use createGameRunner() instead.
  */
-
-import {
-  parsePositionString,
-  type QChessPosition,
-} from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { QCEngine } from "./engine";
-import { createStackExplorer } from "./stack-explorer";
+import { createExplorerAt, readPosition, readRecordOn, type PositionInput, type QCRecord } from "./stack-explorer";
 import { DEFAULT_RULES, rulesForRuleset } from "./rules-presets";
 import type { QCExplorer } from "./types";
 
-/** A position as a QChessPosition, or a position/FEN string to parse. */
-export type PositionInput = string | QChessPosition;
+export type { PositionInput };
 
 export interface StandaloneOptions {
   /**
@@ -33,28 +27,22 @@ export interface StandaloneOptions {
   ruleset?: string;
 }
 
+/** What createPositionExplorer takes beside the position. */
+export interface QCExplorerOptions extends StandaloneOptions {
+  /**
+   * The ply, from the starting FEN, at which the game is cut off (truncated,
+   * record result "*") when it hasn't ended: a start at or past it is
+   * truncated at once. Not a rule: the rules have no ply limit. A whole
+   * number of 1 or more; any other value throws a RangeError. Default none.
+   */
+  maxPly?: number;
+}
+
 function rulesOf(options: StandaloneOptions) {
   if (options.ruleset === undefined) return DEFAULT_RULES;
   const rules = rulesForRuleset(options.ruleset);
   if (!rules) throw new Error(`"${options.ruleset}" is not a ruleset`);
   return rules;
-}
-
-/**
- * The published SDK documents these helpers as taking "a position/FEN
- * string", so a FEN alone is read as the classical position it describes,
- * with no moves. That is never a quantum position: a FEN can't say a piece
- * is partly there, and a quantum start is written as a position string
- * with its setup moves.
- */
-function toPosition(input: PositionInput): QChessPosition {
-  if (typeof input !== "string") return input;
-  const parsed = parsePositionString(input);
-  if (parsed) return parsed;
-  throw new Error(
-    `could not read the position "${input}". ` +
-      `Expected a classical FEN or "position fen <fen> [setup ...] [moves ...]".`,
-  );
 }
 
 /**
@@ -69,23 +57,33 @@ export async function createAnalysisEngine(
   const mod = await loadQCGameModule();
   const rules = rulesOf(options);
   const engine = new QCEngine(new QuantumChessQuantumAdapterWasm(mod), rules);
-  engine.initializeFromPosition(toPosition(position));
+  engine.initializeFromPosition(readPosition(position));
   return engine;
 }
 
 /**
- * Load a sandboxed explorer (engine + do/undo lookahead) for a position
- * in a single await. The explorer's isolated simulations share the loaded
- * module. Accepts a QChessPosition or a position/FEN string.
+ * An explorer at a position, on the engine shipped with the SDK, in a
+ * single await: a search's sandbox, or a whole episode. Without a position,
+ * the classical start. A position that doesn't read or doesn't replay
+ * throws the QCRefusalError "bad_start". The explorer's simulations, its
+ * forks' included, share the loaded module.
  */
 export async function createPositionExplorer(
-  position: PositionInput,
-  options: StandaloneOptions = {},
+  position?: PositionInput,
+  options: QCExplorerOptions = {},
 ): Promise<QCExplorer> {
   const mod = await loadQCGameModule();
-  const rules = rulesOf(options);
-  const adapterFactory = () => new QuantumChessQuantumAdapterWasm(mod);
-  const engine = new QCEngine(adapterFactory(), rules);
-  engine.initializeFromPosition(toPosition(position));
-  return createStackExplorer(engine, adapterFactory);
+  return createExplorerAt(position, rulesOf(options), () => new QuantumChessQuantumAdapterWasm(mod), options.maxPly);
+}
+
+/**
+ * Read a PGN record: an explorer at its start, under its ruleset, with its
+ * moves and its ending measurement, so that applying each move with its
+ * outcome, and the last with the record's endingMeasurement, plays the
+ * recorded game. A record that isn't valid by the PGN format's rule throws
+ * the QCRefusalError "bad_start".
+ */
+export async function readRecord(pgn: string, options: Pick<QCExplorerOptions, "maxPly"> = {}): Promise<QCRecord> {
+  const mod = await loadQCGameModule();
+  return readRecordOn(pgn, () => new QuantumChessQuantumAdapterWasm(mod), options.maxPly);
 }

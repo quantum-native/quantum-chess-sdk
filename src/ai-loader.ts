@@ -12,7 +12,7 @@ import { validatePlayerShape } from "./ai-validation";
 export type AISource =
   | { type: "module"; url: string; name?: string; runInWorker?: boolean }
   | { type: "http"; url: string; name: string; authToken?: string; timeoutMs?: number }
-  | { type: "websocket"; url: string; name: string }
+  | { type: "websocket"; url: string; name: string; timeoutMs?: number }
   | { type: "worker"; url: string; name: string }
   | { type: "aqaqaq"; ai: EnginePort; options?: AqaqaqOptions };
 
@@ -22,8 +22,10 @@ export type AISource =
  * - `module`: Loads an ES module that default-exports a QCPlayer. In browsers,
  *   this runs in a dedicated Web Worker by default so AI search does not block
  *   timers or UI interaction.
- * - `http`: Creates an HttpPlayerAdapter that POSTs to the given URL.
- * - `websocket`: Creates a WebSocketPlayerAdapter with persistent connection.
+ * - `http`: Creates an HttpPlayerAdapter that POSTs each turn to the given
+ *   URL, in the bot protocol (adapters/bot-protocol.ts).
+ * - `websocket`: Creates a WebSocketPlayerAdapter, a persistent connection
+ *   in the same protocol, and connects it.
  * - `worker`: Creates a WorkerPlayerAdapter running in a Web Worker.
  * - `aqaqaq`: Wraps a EnginePort-compatible aqaqaq engine as a QCPlayer.
  */
@@ -44,11 +46,6 @@ export async function loadCustomAI(source: AISource): Promise<QCPlayer> {
         throw new Error(`Invalid AI module at ${source.url}: ${error}`);
       }
 
-      // Ensure control is set to 'ai' if not specified
-      if (!player.control) {
-        player.control = "ai";
-      }
-
       return player as QCPlayer;
     }
 
@@ -64,7 +61,8 @@ export async function loadCustomAI(source: AISource): Promise<QCPlayer> {
     case "websocket": {
       const adapter = new WebSocketPlayerAdapter({
         url: source.url,
-        name: source.name
+        name: source.name,
+        timeoutMs: source.timeoutMs
       });
       await adapter.initialize();
       return adapter;

@@ -38,10 +38,11 @@ import { fileURLToPath } from "node:url";
 
 import { playMatchesInParallel, type MatchJob, type MatchJobResult } from "../../src/parallel-matches";
 import { REFERENCE_BOT_BUILD, REFERENCE_BOT_DEPTHS, REFERENCE_BOT_POLICY } from "../../src/reference-bot";
-import { CLASSICAL_START_FEN as START_FEN, positionToString } from "../../src/core";
+import { CLASSICAL_START_FEN as START_FEN, positionPly, positionToString } from "../../src/core";
 
 import { SDK_SPEC } from "../../src/spec";
 import { eloFromMatches } from "../../src/research/stats";
+import type { QCGameResult } from "../../src/types";
 
 function flag(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -92,8 +93,9 @@ interface GuardRow {
   position: string;
 }
 
-// Endings that mean the match failed, not that a player lost or drew.
-const FAILED = new Set(["illegal_move", "player_exception", "abort", "disconnect", "timeout"]);
+// Endings that mean the match failed, not that a player lost or drew. Typed
+// by the result's reasons, so a reason the SDK drops is a compile error here.
+const FAILED = new Set<QCGameResult["reason"]>(["illegal_move", "player_exception", "abort", "timeout"]);
 
 /** Why a job's game is not a result, or null when it is one. */
 function failure(r: MatchJobResult): string | null {
@@ -130,7 +132,8 @@ for (let a = 0; a < depths.length; a++) {
         black: `d${black}:s${blackSeed}`,
         options: {
           start: { startingFen: START_FEN, history: opening.moves },
-          maxPly: plyCap,
+          // The cap counts the plies played after the opening.
+          maxPly: positionPly({ startingFen: START_FEN, history: opening.moves }) + plyCap,
           record: { headers: { Event: `aqaqaq-${REFERENCE_BOT_BUILD.build} depth round robin`, Round: String(round) } },
         },
         meta: { round, opening: opening.id, white, black, whiteSeed, blackSeed },
@@ -164,14 +167,11 @@ function guardRows(r: MatchJobResult): GuardRow[] {
   const p = r.played;
   if (!p) return [];
   const meta = jobs[r.index].meta;
-  // The history starts with the opening; moveMeta covers the moves played after it.
-  const start = jobs[r.index].options!.start as { history: string[] };
-  const from = start.history.length;
+  // The history starts with the opening; the moves the match played carry their player's meta.
   const out: GuardRow[] = [];
-  p.moveMeta.forEach((m, j) => {
+  p.moveHistory.forEach((record, i) => {
+    const m = record.meta;
     if (!m || (m.source !== "king_guard" && m.source !== "certain_capture")) return;
-    const i = from + j;
-    const record = p.moveHistory[i];
     const side = i % 2 === 0 ? "white" : "black";
     const before = p.moveHistory.slice(0, i).map((h) => h.moveString);
     out.push({

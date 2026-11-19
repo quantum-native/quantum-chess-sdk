@@ -3,49 +3,56 @@ import {
   getSplitTargets,
   getMergeTargets,
   indexToSquareName,
-  parseMoveString,
   buildStandardMoveFromSquares,
   isCurrentTurnPiece,
   isEmptyProbability,
   isSquareEmpty,
+  isWhitePiece,
   MoveType,
   reachesLastRank,
   type QChessGameData,
   type LegalTargetOptions
 } from "./core";
-import { measurementOutcomeUncertain, moveHasMeasurement } from "./measurement";
-import { PROMOTION_CHOICES, toMoveChoice } from "./move-choice";
-import type { QCLegalMoveSet, QCMoveChoice, QCMoveOption, QCSplitOption, QCMergeOption } from "./types";
+import { measurementReadsSuperposition, moveHasMeasurement } from "./measurement";
+import type { QCLegalMove, QCMoveChoice } from "./types";
+
+/** The pieces a pawn reaching its last rank may become, in the order the legal list offers them. */
+export const PROMOTION_CHOICES: readonly string[] = ["q", "r", "b", "n"];
+
+/** A position's legal moves when there are none: the game is over. */
+export const NO_LEGAL_MOVES: readonly QCLegalMove[] = Object.freeze([]);
 
 /**
- * Build the complete set of legal moves for the current side to move: every
- * distinct move once. Its targets are qc-core's getLegalTargets,
+ * Every legal move for the current side to move, once each: the standard
+ * moves, a promotion once for each of PROMOTION_CHOICES, then the splits,
+ * then the merges. Its targets are qc-core's getLegalTargets,
  * getSplitTargets and getMergeTargets, the same generators isLegalMove
  * checks a move against.
  */
-export function buildLegalMoveSet(
+export function buildLegalMoves(
   gameData: QChessGameData,
   options?: LegalTargetOptions
-): QCLegalMoveSet {
-  const standard = buildStandardMoves(gameData, options);
-  const splits = buildSplitMoves(gameData, options);
-  const merges = buildMergeMoves(gameData, options);
-  return legalMoveSet(standard, splits, merges);
+): QCLegalMove[] {
+  const moves: QCLegalMove[] = [];
+  pushStandardMoves(moves, gameData, options);
+  pushSplitMoves(moves, gameData, options);
+  pushMergeMoves(moves, gameData, options);
+  return moves;
 }
 
-/** A legal move set from its three lists, with its count and its choices. */
-export function legalMoveSet(standard: QCMoveOption[], splits: QCSplitOption[], merges: QCMergeOption[]): QCLegalMoveSet {
-  const choices: QCMoveChoice[] = [];
-  for (const m of standard) {
-    if (m.promotionChoices?.length) {
-      for (const piece of m.promotionChoices) choices.push({ type: "standard", from: m.from, to: m.to, promotion: piece });
-    } else {
-      choices.push({ type: "standard", from: m.from, to: m.to });
-    }
-  }
-  for (const m of splits) choices.push(toMoveChoice(m));
-  for (const m of merges) choices.push(toMoveChoice(m));
-  return { standard, splits, merges, count: standard.length + splits.length + merges.length, choices };
+/** The standard moves of a legal list in its order: the list up to its first split or merge. */
+export function standardMoves(legal: readonly QCLegalMove[]): readonly QCLegalMove[] {
+  const end = legal.findIndex((m) => m.type !== "standard");
+  return end < 0 ? legal : legal.slice(0, end);
+}
+
+/**
+ * Whether a move promotes to a piece other than a queen. A search that
+ * tries each pair of squares once skips these: the list's first promotion
+ * for a pair of squares is the queen.
+ */
+export function isUnderpromotion(move: QCMoveChoice): boolean {
+  return move.type === "standard" && move.promotion !== undefined && move.promotion !== PROMOTION_CHOICES[0];
 }
 
 /** A square that holds a piece of the side the options let move. */
@@ -56,11 +63,11 @@ function isMovableSource(gameData: QChessGameData, square: number, options?: Leg
   return !!options?.ignoreTurnOrder || isCurrentTurnPiece(piece, ply, probabilities[square]);
 }
 
-function buildStandardMoves(
+function pushStandardMoves(
+  moves: QCLegalMove[],
   gameData: QChessGameData,
   options?: LegalTargetOptions
-): QCMoveOption[] {
-  const moves: QCMoveOption[] = [];
+): void {
   const pieces = gameData.board.pieces;
 
   for (let source = 0; source < 64; source++) {
@@ -69,27 +76,26 @@ function buildStandardMoves(
 
     for (const target of getLegalTargets(gameData, source, options)) {
       const parsed = buildStandardMoveFromSquares(source, target, gameData);
-
-      const move: QCMoveOption = {
-        from: source,
-        to: target,
-        type: parsed.type,
-        variant: parsed.variant,
-        measures: moveHasMeasurement(parsed),
-        outcomeUncertain: measurementOutcomeUncertain(gameData, parsed),
-        piece,
-        notation: `${indexToSquareName(source)}-${indexToSquareName(target)}`
-      };
+      const measures = moveHasMeasurement(parsed);
+      const measuresSuperposition = measurementReadsSuperposition(gameData, parsed);
+      // The canonical move string: ep after an en passant's squares, a
+      // promotion letter in the mover's case.
+      const squares = `${indexToSquareName(source)}-${indexToSquareName(target)}`;
 
       if (reachesLastRank(piece, target)) {
-        move.promotionChoices = [...PROMOTION_CHOICES];
+        const white = isWhitePiece(piece);
+        for (const promotion of PROMOTION_CHOICES) {
+          moves.push({
+            type: "standard", from: source, to: target, promotion,
+            piece, notation: squares + (white ? promotion.toUpperCase() : promotion), measures, measuresSuperposition
+          });
+        }
+      } else {
+        const notation = parsed.type === MoveType.PawnEnPassant ? `${squares}ep` : squares;
+        moves.push({ type: "standard", from: source, to: target, piece, notation, measures, measuresSuperposition });
       }
-
-      moves.push(move);
     }
   }
-
-  return moves;
 }
 
 /**
@@ -98,24 +104,15 @@ function buildStandardMoves(
  * b1^c3a3 are different moves. With both targets empty the standard split's
  * two orders are the same move (Table 1 at share 0.5), and it is listed once.
  */
-function buildSplitMoves(
+function pushSplitMoves(
+  moves: QCLegalMove[],
   gameData: QChessGameData,
   options?: LegalTargetOptions
-): QCSplitOption[] {
-  const splits: QCSplitOption[] = [];
-
+): void {
+  // A split never measures.
   const push = (source: number, piece: string, targetA: number, targetB: number) => {
     const notation = `${indexToSquareName(source)}^${indexToSquareName(targetA)}${indexToSquareName(targetB)}`;
-    const parsed = parseMoveString(notation, gameData);
-    if (!parsed) return;
-    splits.push({
-      from: source,
-      targetA,
-      targetB,
-      type: parsed.type as MoveType.SplitJump | MoveType.SplitSlide,
-      piece,
-      notation
-    });
+    moves.push({ type: "split", from: source, targetA, targetB, piece, notation, measures: false, measuresSuperposition: false });
   };
 
   for (let source = 0; source < 64; source++) {
@@ -136,8 +133,6 @@ function buildSplitMoves(
       }
     }
   }
-
-  return splits;
 }
 
 /**
@@ -145,12 +140,11 @@ function buildSplitMoves(
  * c3a3^b1 inverts b1^c3a3; the probabilities alone cannot tell when the two
  * leave the same position, so both are always listed.
  */
-function buildMergeMoves(
+function pushMergeMoves(
+  moves: QCLegalMove[],
   gameData: QChessGameData,
   options?: LegalTargetOptions
-): QCMergeOption[] {
-  const merges: QCMergeOption[] = [];
-
+): void {
   // Group the mover's occupied squares by piece. getMergeTargets decides
   // which pairs may merge: any two of one non-pawn type, except two that
   // are both fully present.
@@ -169,18 +163,10 @@ function buildMergeMoves(
     }
   }
 
+  // A merge never measures.
   const push = (piece: string, sourceA: number, sourceB: number, target: number) => {
     const notation = `${indexToSquareName(sourceA)}${indexToSquareName(sourceB)}^${indexToSquareName(target)}`;
-    const parsed = parseMoveString(notation, gameData);
-    if (!parsed) return;
-    merges.push({
-      sourceA,
-      sourceB,
-      to: target,
-      type: parsed.type as MoveType.MergeJump | MoveType.MergeSlide,
-      piece,
-      notation
-    });
+    moves.push({ type: "merge", sourceA, sourceB, to: target, piece, notation, measures: false, measuresSuperposition: false });
   };
 
   for (const [piece, sources] of pieceSources) {
@@ -195,6 +181,4 @@ function buildMergeMoves(
       }
     }
   }
-
-  return merges;
 }

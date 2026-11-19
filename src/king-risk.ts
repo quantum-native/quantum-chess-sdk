@@ -22,12 +22,13 @@ import {
   isWhitePiece,
   MoveVariant,
   reachesLastRank,
+  standardMoveVariant,
   PROBABILITY_EPSILON as EPS,
   type QChessBoardState
 } from "./core";
 import { measurementPassProbability, squaresBetween } from "./measurement";
-import { legalChoices, PROMOTION_CHOICES, standardChoice } from "./move-choice";
-import type { QCEngineView, QCExplorer, QCForcedOutcome, QCMoveChoice } from "./types";
+import { isUnderpromotion, PROMOTION_CHOICES } from "./legal-moves";
+import type { QCEngineView, QCExplorer, QCForcedOutcome, QCLegalMove, QCMoveChoice } from "./types";
 
 /**
  * The king guard's one margin. A move whose king risk is below it is safe,
@@ -207,7 +208,8 @@ function threat(explorer: QCExplorer, victimWhite: boolean): KingRisk {
   }
 
   const gameData = explorer.view.gameData;
-  const attacks: Array<{ from: number; to: number; promotionChoices?: readonly string[] }> = [];
+  // A promoting attacker becomes a queen: the piece it becomes doesn't change what it captures.
+  const attacks: QCMoveChoice[] = [];
   for (let from = 0; from < 64; from++) {
     const piece = board.pieces[from];
     if (piece === "." || isEmptyProbability(board.probabilities[from])) continue;
@@ -216,14 +218,14 @@ function threat(explorer: QCExplorer, victimWhite: boolean): KingRisk {
     for (const to of getLegalTargets(gameData, from, { ignoreTurnOrder: true })) {
       if (!kingSquares.has(to)) continue;
       if (classicallyCertain(board, from, to, before)) return { lo: 1, hi: 1 };
-      attacks.push({ from, to, ...(reachesLastRank(piece, to) ? { promotionChoices: PROMOTION_CHOICES } : {}) });
+      attacks.push({ type: "standard", from, to, ...(reachesLastRank(piece, to) ? { promotion: PROMOTION_CHOICES[0] } : {}) });
     }
   }
   if (attacks.length === 0) return { lo: 0, hi: 0 };
 
   let best: KingRisk = { lo: 0, hi: 0 };
   for (const attack of attacks) {
-    const list = branches(explorer, standardChoice(attack), () => {
+    const list = branches(explorer, attack, () => {
       const loss = (before - kingTotal(explorer.view.gameData.board, victimWhite)) / before;
       return { lo: loss, hi: loss };
     });
@@ -294,19 +296,26 @@ export function findCertainKingCapture(view: QCEngineView, explorer: QCExplorer 
   const enemyTotal = kingTotal(board, !moverWhite);
   if (enemyTotal <= EPS) return null;
 
-  const captures = view.legalMoves.standard.filter(
-    (m) => board.pieces[m.to] === enemy && !isEmptyProbability(board.probabilities[m.to]) && m.variant === MoveVariant.Capture
-  );
+  // Each pair of squares once: a promotion captures as a queen.
+  const captures = view.legalMoves.filter(
+    (m) => m.type === "standard" && !isUnderpromotion(m)
+      && board.pieces[m.to] === enemy && !isEmptyProbability(board.probabilities[m.to])
+      && standardMoveVariant(view.gameData, m.from, m.to) === MoveVariant.Capture
+  ) as Array<QCLegalMove & { type: "standard" }>;
   for (const m of captures) {
-    if (classicallyCertain(board, m.from, m.to, enemyTotal)) return standardChoice(m);
+    if (classicallyCertain(board, m.from, m.to, enemyTotal)) return plainChoice(m);
   }
   if (!explorer) return null;
   for (const m of captures) {
-    const choice = standardChoice(m);
-    const list = branches(explorer, choice, () => kingTotal(explorer.view.gameData.board, !moverWhite));
-    if (list && list.every((b) => b.weight === 0 || b.value <= EPS)) return choice;
+    const list = branches(explorer, m, () => kingTotal(explorer.view.gameData.board, !moverWhite));
+    if (list && list.every((b) => b.weight === 0 || b.value <= EPS)) return plainChoice(m);
   }
   return null;
+}
+
+/** A standard legal move as the bare choice, without the list's description of it. */
+function plainChoice(m: QCLegalMove & { type: "standard" }): QCMoveChoice {
+  return { type: "standard", from: m.from, to: m.to, ...(m.promotion !== undefined ? { promotion: m.promotion } : {}) };
 }
 
 export interface KingGuardResult {
@@ -366,7 +375,9 @@ export function guardKingSafety(
 
   let best: { choice: QCMoveChoice; risk: number; score: number } | null = null;
   let timedOut = false;
-  for (const choice of legalChoices(view.legalMoves)) {
+  // Each pair of squares once: a promotion is scanned as a queen.
+  for (const choice of view.legalMoves) {
+    if (isUnderpromotion(choice)) continue;
     if (Date.now() >= deadline) { timedOut = true; break; }
     const a = assess(explorer, choice, moverWhite);
     if (!a || a.risk.hi >= KING_SAFE) continue;

@@ -3,7 +3,7 @@
  * a game.
  *
  * Reaching either rule does not draw on the spot. Every square still in
- * superposition is measured, each a free random draw, and the kings left on the board decide it: both
+ * superposition is measured, each a random draw, and the kings left on the board decide it: both
  * kings standing is a draw, one king standing wins for that side, and neither
  * is a draw.
  *
@@ -72,6 +72,35 @@ export class EndingOutcomeImpossibleError extends Error {
 }
 
 /**
+ * Numbers that draw an ending's outcomes in place of the simulator's own
+ * draw, so a seeded caller fixes them: one number in [0, 1) for each square
+ * the ending measures, in the order the squares are measured. Numbers past
+ * the last square are not used.
+ */
+export interface EndingNumbers {
+  readonly numbers: readonly number[];
+}
+
+/** Ending numbers that can't draw the ending: one isn't finite and in [0, 1), or there are fewer than the squares it measures. */
+export class EndingNumbersError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = "EndingNumbersError";
+  }
+}
+
+/** Throws EndingNumbersError unless every number is finite and in [0, 1). */
+export function checkEndingNumbers(numbers: readonly number[]): void {
+  if (!Array.isArray(numbers)) throw new EndingNumbersError("the ending's numbers must be a list of numbers in [0, 1)");
+  for (let i = 0; i < numbers.length; i++) {
+    const n = numbers[i];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n >= 1) {
+      throw new EndingNumbersError(`the ending's number ${i} is ${String(n)}; each must be a number in [0, 1)`);
+    }
+  }
+}
+
+/**
  * Measure every square that is not classical (0 < P < 1) when the ending
  * begins, in order a1, b1, ..., h8, then return the board read back from it.
  * The set is fixed before the first draw: a square the earlier draws leave
@@ -79,25 +108,39 @@ export class EndingOutcomeImpossibleError extends Error {
  * between the draws (rules 1.0, Ending by measurement). Pure apart from the
  * simulator: `gameData` is not touched.
  *
- * With no `recorded`, each square is a free random draw. With `recorded`
- * (a replay), each square is forced to its recorded outcome; the recorded
- * squares must be exactly the squares measured here, or this throws
- * EndingMeasurementMismatchError. A recorded outcome whose chance was at or
+ * With no `given`, each square is a free random draw. With numbers
+ * (EndingNumbers), the i-th measured square is found occupied when the
+ * i-th number is below its probability of being occupied, read after the
+ * squares before it were measured, and empty otherwise; fewer numbers than
+ * squares, or a number not finite and in [0, 1), throws EndingNumbersError
+ * before anything is measured. With recorded outcomes (a replay), each
+ * square is forced to its recorded outcome; the recorded squares must be
+ * exactly the squares measured here, or this throws
+ * EndingMeasurementMismatchError. A forced outcome whose chance was at or
  * below epsilon gives the other one. A record from rules 1.0 on is then not
  * a record of a game (rules 1.0, A move's own measurement): with
  * `checked` this throws EndingOutcomeImpossibleError. Unchecked (an older
- * record), the result holds the outcome as measured.
+ * record), the result holds the outcome as measured. `checked` applies to
+ * recorded outcomes only.
  */
 export function measureWholeBoard(
   gameData: QChessGameData,
   simulator: BoardMeasurer,
-  recorded?: readonly EndingMeasurement[],
+  given?: readonly EndingMeasurement[] | EndingNumbers,
   checked = false
 ): QChessGameData {
   const uncertain: number[] = [];
   for (let sq = 0; sq < 64; sq++) {
     const p = simulator.getExistenceProbability(sq);
     if (isSuperposed(p)) uncertain.push(sq);
+  }
+  const numbers = given !== undefined && "numbers" in given ? given.numbers : undefined;
+  const recorded = given !== undefined && !("numbers" in given) ? given : undefined;
+  if (numbers) {
+    checkEndingNumbers(numbers);
+    if (numbers.length < uncertain.length) {
+      throw new EndingNumbersError(`the ending measures ${uncertain.length} squares, but ${numbers.length} numbers were given`);
+    }
   }
   if (recorded) {
     const recordedSquares = recorded.map((m) => m.square);
@@ -106,7 +149,12 @@ export function measureWholeBoard(
     }
   }
   const endingMeasurement: EndingMeasurement[] = uncertain.map((square, i) => {
-    const outcome = simulator.measureSquare(square, recorded ? recorded[i].outcome : -1) === 1 ? 1 : 0;
+    const requested = recorded
+      ? recorded[i].outcome
+      : numbers
+        ? (numbers[i] < simulator.getExistenceProbability(square) ? 1 : 0)
+        : -1;
+    const outcome = simulator.measureSquare(square, requested) === 1 ? 1 : 0;
     if (checked && recorded && outcome !== recorded[i].outcome) {
       throw new EndingOutcomeImpossibleError(square, recorded[i].outcome);
     }

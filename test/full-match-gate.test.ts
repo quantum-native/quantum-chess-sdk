@@ -18,7 +18,7 @@ import { createGameRunner, type QCExplorer, type QCMoveChoice, type QCPlayer } f
 // The value for `side` of a move: each outcome weighed by its pass
 // probability, and below the top ply the opponent's best reply.
 function value(explorer: QCExplorer, side: number, move: QCMoveChoice, plies: number): number {
-  const p = explorer.chance(move)?.pass;
+  const p = explorer.chance(move).measurementPassProbability;
   if (p === undefined) return after(explorer, side, move, undefined, plies);
   return (p > 0 ? p * after(explorer, side, move, "m1", plies) : 0)
     + (p < 1 ? (1 - p) * after(explorer, side, move, "m0", plies) : 0);
@@ -27,7 +27,7 @@ function value(explorer: QCExplorer, side: number, move: QCMoveChoice, plies: nu
 function after(explorer: QCExplorer, side: number, move: QCMoveChoice, outcome: "m0" | "m1" | undefined, plies: number): number {
   if (!explorer.apply(move, { outcome }).success) return -Infinity;
   try {
-    const replies = explorer.view.legalMoves.choices;
+    const replies = explorer.view.legalMoves;
     if (plies === 1 || explorer.ending || replies.length === 0) return side * explorer.evaluate().score;
     let worst = Infinity;
     for (const reply of replies) worst = Math.min(worst, -value(explorer, -side, reply, plies - 1));
@@ -39,11 +39,10 @@ function after(explorer: QCExplorer, side: number, move: QCMoveChoice, outcome: 
 
 const search: QCPlayer = {
   name: "Two-ply search",
-  control: "ai",
   async chooseMove(view, explorer) {
     const side = view.sideToMove === "white" ? 1 : -1;
-    let best = view.legalMoves.choices[0], bestValue = -Infinity;
-    for (const move of view.legalMoves.choices) {
+    let best: QCMoveChoice = view.legalMoves[0], bestValue = -Infinity;
+    for (const move of view.legalMoves) {
       const v = value(explorer!, side, move, 2);
       if (v > bestValue) { best = move; bestValue = v; }
     }
@@ -55,9 +54,8 @@ async function main() {
   const runner = await createGameRunner();
   const firstLegal: QCPlayer = {
     name: "FirstLegal",
-    control: "ai",
     async chooseMove(view) {
-      return view.legalMoves.choices[0];
+      return view.legalMoves[0];
     },
   };
 

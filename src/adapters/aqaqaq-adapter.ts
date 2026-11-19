@@ -8,15 +8,15 @@ import type {
   QCMoveSource,
   QCClock,
   QCGameResult,
-  QCLegalMoveSet
+  QCLegalMove
 } from "../types";
-import { isLegalChoice, legalChoices, legalMoveStrings, moveStringToChoice } from "../move-choice";
+import { isLegalChoice, moveStringToChoice } from "../move-choice";
 import { budgetMs, BUDGET_FLOOR_MS } from "../time-budget";
 import { findCertainKingCapture, guardKingSafety } from "../king-risk";
 import { UnreplayablePositionError } from "../engine-replay";
 import { PureSDKAdapter } from "./pure-sdk-ai";
-import { EngineCrashError, EngineDesyncError, EngineEndedGameError, UntranslatableHistoryError } from "./xboard-protocol";
-import { legalMoveSet } from "../legal-moves";
+import { EngineCrashError, EngineDesyncError, EngineEndedGameError, engineLegalMoves, UntranslatableHistoryError } from "./xboard-protocol";
+import { isUnderpromotion, standardMoves } from "../legal-moves";
 
 /**
  * What a bot values: aqaqaq's personality options, scored for the side the
@@ -237,7 +237,6 @@ interface Picked {
  */
 export class AqaqaqAdapter implements QCPlayer {
   readonly name: string;
-  readonly control = "ai" as const;
   readonly author = "Quantum Chess";
   readonly description = "Built-in Aqaqaq chess AI";
 
@@ -281,9 +280,8 @@ export class AqaqaqAdapter implements QCPlayer {
     // A bot without its own quantum moves is offered none, so neither the
     // engine's move check nor any fallback below can play one. Unless it has
     // no other move: a bot's taste never decides that the game is over.
-    const view = this.options.taste?.ownQuantum === false && gameView.legalMoves.standard.length > 0
-      ? withoutQuantumMoves(gameView)
-      : gameView;
+    const standard = this.options.taste?.ownQuantum === false ? standardMoves(gameView.legalMoves) : null;
+    const view = standard && standard.length > 0 ? { ...gameView, legalMoves: standard } : gameView;
     // Telemetry is per move: no path may report the previous move's lines.
     this.lastTelemetry = [];
     const startedAt = Date.now();
@@ -371,7 +369,7 @@ export class AqaqaqAdapter implements QCPlayer {
       taste: this.options.taste,
       // The engine's board can hold probabilities the game's simulator does
       // not (tiny ghosts, drift), and a move built on them gets refused.
-      legalMoves: legalMoveStrings(view.legalMoves)
+      legalMoves: engineLegalMoves(view.legalMoves)
     };
   }
 
@@ -594,14 +592,9 @@ function alternativesOf(result: EngineResult, view: QCEngineView, played: QCMove
   return out;
 }
 
-/** `view` with its splits and merges removed. */
-function withoutQuantumMoves(view: QCEngineView): QCEngineView {
-  const { standard } = view.legalMoves;
-  return { ...view, legalMoves: legalMoveSet(standard, [], []) };
-}
-
-function pickRandomLegalMove(legalMoves: QCLegalMoveSet): QCMoveChoice | null {
-  const all = legalChoices(legalMoves);
+/** A random legal move, each pair of squares once: a promotion becomes a queen. */
+function pickRandomLegalMove(legalMoves: readonly QCLegalMove[]): QCMoveChoice | null {
+  const all = legalMoves.filter((m) => !isUnderpromotion(m));
   if (all.length === 0) return null;
   return all[Math.floor(Math.random() * all.length)];
 }
@@ -620,8 +613,8 @@ function parseEngineMove(moveString: string, view: QCEngineView): QCMoveChoice |
   const choice = moveStringToChoice(moveString.trim());
   if (!choice) return null;
   if (choice.type === "standard" && !choice.promotion) {
-    const option = view.legalMoves.standard.find((m) => m.from === choice.from && m.to === choice.to);
-    if (option?.promotionChoices?.length) return null;
+    const option = view.legalMoves.find((m) => m.type === "standard" && m.from === choice.from && m.to === choice.to);
+    if (option?.type === "standard" && option.promotion !== undefined) return null;
   }
   return choice;
 }

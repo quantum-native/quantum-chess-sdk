@@ -18,15 +18,16 @@ export {
 export { MatchBridge, type MatchBridgeCallbacks } from "./adapters/match-bridge";
 export { LocalHumanPlayer } from "./adapters/local-human";
 export { RemoteHumanPlayer, type GameConnection } from "./adapters/remote-human";
+export { HUMAN_SEAT, humanSeat, type HumanPlayer } from "./human-player";
 export { ReplayRefusedError } from "./engine";
 export { budgetMs } from "./time-budget";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
 export { matchRecordPgn } from "./record";
 export type { QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
 
-// Legal moves and the converters between a move and its option
-export { buildLegalMoveSet } from "./legal-moves";
-export { isLegalChoice, legalMoveStrings, moveToChoice } from "./move-choice";
+// Legal moves, and the move object of a parsed move
+export { buildLegalMoves } from "./legal-moves";
+export { isLegalChoice, moveToChoice } from "./move-choice";
 
 // Measurement semantics, for UIs that show a measurement's effect
 export { measurementPassProbability, squaresBetween } from "./measurement";
@@ -74,6 +75,7 @@ export {
   EngineDesyncError,
   EngineEndedGameError,
   UntranslatableHistoryError,
+  engineLegalMoves,
   enginePositionOf,
   expectedSide,
   findUntranslatableMoves,

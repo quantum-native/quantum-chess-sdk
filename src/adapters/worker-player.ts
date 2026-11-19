@@ -18,7 +18,6 @@ import type {
  */
 export class WorkerPlayerAdapter implements QCPlayer {
   readonly name: string;
-  readonly control = "ai" as const;
   readonly author?: string;
   readonly description?: string;
 

@@ -48,8 +48,8 @@ export interface BridgeLine {
 }
 
 /**
- * A line of a session that checks an environment's record: the check sends
- * env.record with `record` as its arguments, compares the record's tag pairs
+ * A line of a session that checks an explorer's record: the check sends
+ * explorer.record with `record` as its arguments, compares the record's tag pairs
  * with `tags`, and compares record.read's result with `read`.
  */
 export interface BridgeRecordLine {
@@ -202,7 +202,7 @@ export function recordTags(pgn: string): [string, string][] {
 
 /** A record line's first difference, or null. */
 function checkRecordLine(session: BridgeSession, line: BridgeRecordLine, field: string): Difference | null {
-  const written = call(session, "env.record", line.record);
+  const written = call(session, "explorer.record", line.record);
   if (!written.ok) return { field: `${field}.record`, expected: "a record", actual: written.error };
   const pgn = (written.result as { pgn: string }).pgn;
   const tags = difference(line.tags, recordTags(pgn), BRIDGE_COMPARE, `${field}.tags`);
@@ -335,20 +335,20 @@ function checkPosition(
   result: (reply: Reply, field: string) => { result: unknown } | Difference,
 ): Difference | null {
   const made = result(
-    call(session, "env.new", { ...(v.start !== undefined ? { start: v.start } : {}), ...(v.ruleset !== undefined ? { ruleset: v.ruleset } : {}) }),
-    "env.new",
+    call(session, "explorer.new", { ...(v.start !== undefined ? { start: v.start } : {}), ...(v.ruleset !== undefined ? { ruleset: v.ruleset } : {}) }),
+    "explorer.new",
   );
   if (!("result" in made)) return made;
-  const env = (made.result as { env: number }).env;
+  const explorer = (made.result as { explorer: number }).explorer;
   try {
     if (v.state !== undefined) {
-      const r = result(call(session, "env.state", { env }), "state");
+      const r = result(call(session, "explorer.state", { explorer }), "state");
       if (!("result" in r)) return r;
       const d = difference(v.state, r.result, BRIDGE_COMPARE, "state");
       if (d) return d;
     }
     if (v.planes !== undefined) {
-      const r = result(call(session, "env.observe", { env }), "planes");
+      const r = result(call(session, "explorer.observe", { explorer }), "planes");
       if (!("result" in r)) return r;
       const bytes = Buffer.from((r.result as { planes: string }).planes, "base64");
       if (bytes.length !== 4 * OBSERVATION_SIZE) return { field: "planes", expected: `${4 * OBSERVATION_SIZE} bytes`, actual: `${bytes.length} bytes` };
@@ -368,7 +368,7 @@ function checkPosition(
       }
     }
     if (v.legal !== undefined || v.legalIncludes !== undefined || v.legalExcludes !== undefined) {
-      const r = result(call(session, "env.legal", { env }), "legal");
+      const r = result(call(session, "explorer.legal", { explorer }), "legal");
       if (!("result" in r)) return r;
       const actions = (r.result as { actions: number[] }).actions;
       if (v.legal !== undefined) {
@@ -380,14 +380,14 @@ function checkPosition(
       for (const a of v.legalExcludes ?? []) if (held.has(a)) return { field: "legalExcludes", expected: `no ${a}`, actual: a };
     }
     if (v.pairs !== undefined) {
-      const r = result(call(session, "env.pairs", { env }), "pairs");
+      const r = result(call(session, "explorer.pairs", { explorer }), "pairs");
       if (!("result" in r)) return r;
       const d = difference(v.pairs, (r.result as { pairs: unknown[] }).pairs, BRIDGE_COMPARE, "pairs");
       if (d) return d;
     }
     return null;
   } finally {
-    call(session, "env.close", { env });
+    call(session, "explorer.close", { explorer });
   }
 }
 

@@ -36,11 +36,12 @@ import {
   totalPieceCount,
   type MeasuredEndingRule,
   type EndingMeasurement,
+  type EndingNumbers,
   moveSizeLimitMessage,
   rulesetTagValue,
 } from "./core";
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
-import { buildLegalMoveSet } from "./legal-moves";
+import { buildLegalMoves } from "./legal-moves";
 import { choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
 import { viewWithPairs } from "./pairs";
 import type {
@@ -73,6 +74,23 @@ export type MeasurementForceMode = "random" | "m0" | "m1";
 function thrownText(err: unknown): string {
   if (err instanceof Error) return err.message;
   return typeof err === "number" ? `WebAssembly exception ${err}` : `exception ${String(err)}`;
+}
+
+const MOVE_FAILED = "QCEngine.executeMove: the simulator failed part way through the move";
+const UNDO_FAILED = "QCEngine.undoMove: the simulator failed undoing the move";
+
+/**
+ * Whether a throw is the simulator running out of memory: the engine's own
+ * failure part way through a move or an undo, the bare WebAssembly exception
+ * number a full heap throws from any other call, or a runtime's
+ * out-of-memory or out-of-bounds message. A RangeError from an argument
+ * check is the caller's mistake, not memory.
+ */
+export function isSimulatorMemoryFailure(err: unknown): boolean {
+  if (typeof err === "number") return true;
+  if (!(err instanceof Error)) return false;
+  const msg = err.message;
+  return msg.startsWith(MOVE_FAILED) || msg.startsWith(UNDO_FAILED) || /out ?of ?memory|memory access out of bounds/i.test(msg);
 }
 
 function applyMeasurementForcing(move: QChessMove, mode: MeasurementForceMode): void {
@@ -208,6 +226,7 @@ export class QCEngine {
 
   /** Undo stack. Each executeMove pushes an entry. */
   private undoStack: EngineUndoEntry[] = [];
+  private _lastMoveSizeBound = 0;
 
   constructor(quantum: QuantumChessAdapter, rules: RulesConfig) {
     this.quantum = quantum;
@@ -413,7 +432,7 @@ export class QCEngine {
     return viewWithPairs({
       gameData: this.gameData,
       sideToMove: this.gameData.board.ply % 2 === 0 ? "white" : "black",
-      legalMoves: buildLegalMoveSet(this.gameData, opts),
+      legalMoves: buildLegalMoves(this.gameData, opts),
       moveHistory: this.moveHistory,
       ruleset: rulesetTagValue(this.rules),
       quantumEnabled: this.rules.quantumEnabled,
@@ -475,16 +494,16 @@ export class QCEngine {
    * End the game the way the fifty-move and repetition rules do: measure
    * every square in superposition, then read the winner off the kings left.
    * The outcomes are random, so only the party that decides the game may
-   * call this, never a client whose server decides it.
+   * call this, never a client whose server decides it. `given` draws them
+   * from the caller's numbers or fixes them to recorded outcomes
+   * (measureWholeBoard).
    */
-  measureForEnding(recorded?: readonly EndingMeasurement[]): "white_win" | "black_win" | "draw" {
+  measureForEnding(given?: readonly EndingMeasurement[] | EndingNumbers): "white_win" | "black_win" | "draw" {
     // A position replayed with its recorded ending is measured already.
     if (!this.gameData.position.endingMeasurement) {
       // Recorded outcomes are a record's, so they are held to it: one the
       // position can't give is refused, not redrawn.
-      this.gameData = recorded
-        ? measureWholeBoard(this.gameData, this.quantum, recorded, true)
-        : measureWholeBoard(this.gameData, this.quantum);
+      this.gameData = measureWholeBoard(this.gameData, this.quantum, given, given !== undefined && !("numbers" in given));
     }
     return measuredEndingResult(this.gameData);
   }
@@ -563,6 +582,7 @@ export class QCEngine {
    * This is the primary move execution method used by QCMatchRunner.
    */
   executeMove(choice: QCMoveChoice): QCMoveExecutionResult {
+    this._lastMoveSizeBound = 0;
     const ruleError = this.rulesetRefusal(choice);
     if (ruleError) {
       return {
@@ -618,14 +638,14 @@ export class QCEngine {
         this.quantum.rollbackFrame(undoEntry.frame);
       } catch (undoErr) {
         throw new Error(
-          `QCEngine.executeMove: the simulator failed part way through the move (${thrownText(err)}), and undoing it failed too (${thrownText(undoErr)}); the simulator no longer holds the game's position`,
+          `${MOVE_FAILED} (${thrownText(err)}), and undoing it failed too (${thrownText(undoErr)}); the simulator no longer holds the game's position`,
           { cause: undoErr },
         );
       }
       this.gameData = undoEntry.gameData;
       this.moveHistory.length = undoEntry.moveHistoryLength;
       if (err instanceof Error) throw err;
-      throw new Error(`QCEngine.executeMove: the simulator failed part way through the move (${thrownText(err)}); the move was undone`, { cause: err });
+      throw new Error(`${MOVE_FAILED} (${thrownText(err)}); the move was undone`, { cause: err });
     }
 
     if (result.success) {
@@ -663,7 +683,7 @@ export class QCEngine {
       this.quantum.rollbackFrame(entry.frame);
     } catch (err) {
       throw new Error(
-        `QCEngine.undoMove: the simulator failed undoing the move (${thrownText(err)}); it no longer holds the game's position`,
+        `${UNDO_FAILED} (${thrownText(err)}); it no longer holds the game's position`,
         { cause: err },
       );
     }
@@ -673,6 +693,15 @@ export class QCEngine {
     this.moveHistory.length = entry.moveHistoryLength;
 
     return true;
+  }
+
+  /**
+   * The size bound of the last move executeMove played or refused: at most
+   * the basis states of the entangled group it left. 0 for a move refused
+   * before the bound was taken.
+   */
+  get lastMoveSizeBound(): number {
+    return this._lastMoveSizeBound;
   }
 
   /** Number of moves that can be undone. */
@@ -719,7 +748,8 @@ export class QCEngine {
    */
   private stateSizeRefusal(move: QChessMove): string | null {
     const cap = this.quantum.maxStateSize();
-    if (this.quantum.stateSizeBound(move) <= cap) return null;
+    this._lastMoveSizeBound = this.quantum.stateSizeBound(move);
+    if (this._lastMoveSizeBound <= cap) return null;
     return moveSizeLimitMessage(cap);
   }
 

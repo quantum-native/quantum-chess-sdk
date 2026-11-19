@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional, Sequence, Union
 
 if TYPE_CHECKING:
-    from .env import Env, Record
+    from .explorer import Explorer, Record
 
 PROTOCOL = 1
 PACKAGE = "@quantum-native/quantum-chess-sdk"
@@ -53,7 +53,7 @@ class BridgeError(RuntimeError):
     """The SDK refused a request, or the bridge could not be started.
 
     ``code`` is the error code the bridge sent with a refused request:
-    ``bad_request``, ``unknown_op``, ``unknown_env``, ``bad_ruleset``,
+    ``bad_request``, ``unknown_op``, ``unknown_explorer``, ``bad_ruleset``,
     ``bad_start``, ``bad_move``, ``game_over``, ``illegal_move``,
     ``no_measurement``, ``impossible_outcome``, ``size_limit`` or
     ``internal``. It is ``None`` when the failure is this client's own: the
@@ -148,7 +148,7 @@ class Bridge:
         self._unread: Optional[int] = None
         # Set when a request may have been sent in part: the bridge's input is no longer a clean sequence of lines.
         self._broken: Optional[str] = None
-        # Handles of Envs that were garbage-collected; closed by the next call.
+        # Handles of Explorers that were garbage-collected; closed by the next call.
         self._abandoned: Deque[int] = deque()
         # A failed start leaves no Bridge for the caller to close, so the
         # process is ended here whatever went wrong.
@@ -175,14 +175,14 @@ class Bridge:
         with self._lock:
             while self._abandoned:
                 try:
-                    self._request("env.close", {"env": self._abandoned.popleft()})
+                    self._request("explorer.close", {"explorer": self._abandoned.popleft()})
                 except BridgeError:
                     pass  # already closed, or the bridge is gone: the request below says so
             return self._request(op, args)
 
-    def _release(self, env_id: int) -> None:
+    def _release(self, explorer_id: int) -> None:
         """Queue a handle for closing. A garbage collector can run anywhere, even inside a call, so it only queues."""
-        self._abandoned.append(env_id)
+        self._abandoned.append(explorer_id)
 
     def _request(self, op: str, args: Dict[str, Any]) -> Any:
         if self._broken is not None:
@@ -233,9 +233,15 @@ class Bridge:
             raise BridgeError(error.get("message", "unknown error"), error.get("code"))
         return reply.get("result")
 
-    def env(self, ruleset: Optional[str] = None, start: Optional[str] = None, max_ply: Optional[int] = None) -> "Env":
-        """A new environment. See :class:`quantum_chess_sdk.Env`."""
-        from .env import Env
+    def explorer(self, ruleset: Optional[str] = None, start: Optional[str] = None, max_ply: Optional[int] = None) -> "Explorer":
+        """A new explorer at ``start``, the standard starting position when not given. See :class:`quantum_chess_sdk.Explorer`.
+
+        ``start`` is a position string (a FEN alone is one); ``ruleset`` is
+        named as a record's QCRuleset tag names it. ``max_ply`` is a ply from
+        the starting FEN: once the position's ply reaches it the explorer is
+        truncated, at once for a start at or past it.
+        """
+        from .explorer import Explorer
 
         args: Dict[str, Any] = {}
         if ruleset is not None:
@@ -244,7 +250,7 @@ class Bridge:
             args["start"] = start
         if max_ply is not None:
             args["maxPly"] = max_ply
-        return Env(self, self.call("env.new", **args)["env"])
+        return Explorer(self, self.call("explorer.new", **args)["explorer"])
 
     def check_record(self, pgn: str) -> Optional[str]:
         """None if the PGN record has the format's tags and replays under its rules; else why not."""
@@ -257,12 +263,12 @@ class Bridge:
         return None
 
     def read_record(self, pgn: str) -> "Record":
-        """A valid PGN record's start, ruleset, moves and ending. A record that isn't valid raises ``bad_start``."""
-        from .env import Record, RecordMove
+        """A valid PGN record's start, ruleset, moves and ending measurement. A record that isn't valid raises ``bad_start``."""
+        from .explorer import Record, RecordMove
 
         r = self.call("record.read", pgn=pgn)
         moves = [RecordMove(m["move"], m["action"], m["outcome"]) for m in r["moves"]]
-        return Record(r["start"], r["ruleset"], moves, r["ending"])
+        return Record(r["start"], r["ruleset"], moves, r["endingMeasurement"])
 
     def close(self) -> None:
         if self._proc.poll() is None:

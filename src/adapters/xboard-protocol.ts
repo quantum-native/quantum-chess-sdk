@@ -4,6 +4,7 @@
 import { CLASSICAL_START_FEN, indexToSquareName, parseSan, type QChessBoardState, type QChessGameData } from "../core";
 
 import { engineReplayOf, UnreplayablePositionError } from "../engine-replay";
+import type { QCLegalMove } from "../types";
 
 /**
  * The engine refused part of the history it was given, so its board is no
@@ -323,6 +324,17 @@ export function moveToEngine(moveString: string): string {
   const kept = suffixes.filter(isEngineSuffix).join("");
   if (base.includes("^")) return base + kept;
   return casePromotion(base.replace(/-/g, "")) + kept;
+}
+
+/**
+ * The legal moves as the drivers hand them to an engine's `legal` command,
+ * before moveToEngine: a standard move as its squares and its promotion
+ * letter, with no ep ("e5-d6", "e7-e8q"), a split or merge as its notation.
+ */
+export function engineLegalMoves(legal: readonly QCLegalMove[]): string[] {
+  return legal.map((m) =>
+    m.type === "standard" ? `${indexToSquareName(m.from)}-${indexToSquareName(m.to)}${m.promotion ?? ""}` : m.notation
+  );
 }
 
 /**

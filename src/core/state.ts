@@ -276,6 +276,27 @@ function fenEnPassantSquare(field: string, activeColor: string, pieces: readonly
     : null;
 }
 
+/**
+ * The ply a FEN's side to move and fullmove fields give: White's move in
+ * fullmove n has ply 2(n-1), Black's one more. A missing or unreadable
+ * fullmove field reads as 1.
+ */
+function fenFieldsPly(activeColor: string, fullmoveField: string | undefined): number {
+  const fullmove = Number(fullmoveField) || 1;
+  return (fullmove - 1) * 2 + (activeColor === "b" ? 1 : 0);
+}
+
+/**
+ * A position's ply from its starting FEN: the FEN's ply plus one for each
+ * history move. Setup moves don't count (the board's ply goes back to the
+ * FEN's after them). This is the ply the position's next move gets, the
+ * board's `ply` once the position is replayed.
+ */
+export function positionPly(position: Pick<QChessPosition, "startingFen" | "history">): number {
+  const parts = position.startingFen.trim().split(/\s+/);
+  return fenFieldsPly(parts[1] ?? "w", parts[5]) + position.history.length;
+}
+
 export function fenToGameData(fen: string): QChessGameData | null {
   const parts = fen.trim().split(/\s+/);
   if (parts.length < 1) return null;
@@ -318,8 +339,7 @@ export function fenToGameData(fen: string): QChessGameData | null {
   if (enPassantSquare === null) return null;
 
   const fiftyCount = Number(parts[4]) || 0;
-  const fullmove = Number(parts[5]) || 1;
-  const computedPly = (fullmove - 1) * 2 + (activeColor === "b" ? 1 : 0);
+  const computedPly = fenFieldsPly(activeColor, parts[5]);
 
   const fiftyPieceCount = totalPieceCount(probabilities);
 

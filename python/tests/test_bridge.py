@@ -25,7 +25,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
-from quantum_chess_sdk import Bridge, BridgeError  # noqa: E402
+from quantum_chess_sdk import Bridge, BridgeError, Ending, Odds  # noqa: E402
 from quantum_chess_sdk.bridge import _find_command  # noqa: E402
 
 SDK = HERE.parent.parent  # packages/qc-sdk in the monorepo, the root of the SDK repo
@@ -196,117 +196,248 @@ class BridgeTest(unittest.TestCase):
     def test_random_games_record_and_undo(self) -> None:
         rng = random.Random(3)
         for _ in range(3):
-            env = self.sdk.env(ruleset="split merge", max_ply=80)
-            start = env.state()
-            obs = env.observe()
-            self.assertEqual(len(obs), env.observation_size)
+            explorer = self.sdk.explorer(ruleset="split merge", max_ply=80)
+            start = explorer.state()
+            obs = explorer.observe()
+            self.assertEqual(len(obs), explorer.observation_size)
             plies = 0
-            while not env.state().done:
-                legal = env.legal_actions()
+            state = start
+            while state.ending is None and not state.truncated:
+                legal = explorer.legal_actions()
                 self.assertEqual(legal, sorted(set(legal)))
                 action = rng.choice(legal)
-                odds = env.chance(action)
-                r = env.step(action)
+                odds = explorer.chance(action)
+                # An episode draws an ending by measurement as a game does.
+                r = explorer.apply(action, ending_measurement="random")
                 plies += 1
                 if odds is None:
                     self.assertFalse(r.was_measurement)
                 else:
                     self.assertEqual(r.measurement_pass_probability, odds)
-            self.assertIsNone(self.sdk.check_record(env.record(white="a", black="b")))
-            self.assertIn('[Event "?"]', env.record())
-            self.assertIn('[Event "Spring ladder"]', env.record(event="Spring ladder"))
+                state = explorer.state()
+                self.assertEqual((r.ending, r.truncated), (state.ending, state.truncated))
+                self.assertEqual(state.ply, start.ply + plies)
+            if state.ending is not None:
+                self.assertIsNotNone(state.ending.result)
+            self.assertEqual(explorer.legal_actions(), [])
+            self.assertIsNone(self.sdk.check_record(explorer.record(white="a", black="b")))
+            self.assertIn('[Event "?"]', explorer.record())
+            self.assertIn('[Event "Spring ladder"]', explorer.record(event="Spring ladder"))
             for _ in range(plies):
-                self.assertTrue(env.undo())
-            self.assertFalse(env.undo())
-            self.assertEqual(env.state().position, start.position)
-            env.close()
+                self.assertTrue(explorer.undo())
+            self.assertFalse(explorer.undo())
+            self.assertEqual(explorer.state(), start)
+            explorer.close()
 
     def test_fixed_outcome_and_refusals(self) -> None:
-        env = self.sdk.env(start="position fen r3k3/8/8/8/1N6/8/8/R3K3 w - - 0 1 setup b4^a2c2")
-        self.assertAlmostEqual(env.chance("a1-a8"), 0.5, places=12)
-        self.assertFalse(env.step("a1-a8", outcome="m0").measurement_passed)
-        env.undo()
-        self.assertTrue(env.step("a1-a8", outcome="m1").measurement_passed)
-        env.undo()
-        self.assertEqual(self.code(lambda: env.step("e1-d1", outcome="m1")), "no_measurement")
-        self.assertEqual(self.code(lambda: env.step("a1-h8")), "illegal_move")
-        self.assertEqual(self.code(lambda: env.chance("a1-h8")), "illegal_move")
-        self.assertEqual(self.code(lambda: env.step("a1-a8.m1")), "bad_move")
-        self.assertEqual(self.code(lambda: env.step("a1-a8.m1", outcome="m1")), "bad_move")
-        self.assertEqual(self.code(lambda: env.chance("a1-a8.m1")), "bad_move")
-        self.assertEqual(self.code(lambda: env.step("zz")), "bad_move")
-        self.assertEqual(env.state().plies_played, 0)
-        pairs = env.pairs()
+        explorer = self.sdk.explorer(start="position fen r3k3/8/8/8/1N6/8/8/R3K3 w - - 0 1 setup b4^a2c2")
+        self.assertAlmostEqual(explorer.chance("a1-a8"), 0.5, places=12)
+        self.assertIsNone(explorer.chance("e1-d1"))
+        self.assertFalse(explorer.apply("a1-a8", outcome="m0").measurement_passed)
+        explorer.undo()
+        self.assertTrue(explorer.apply("a1-a8", outcome="m1").measurement_passed)
+        explorer.undo()
+        self.assertEqual(self.code(lambda: explorer.apply("e1-d1", outcome="m1")), "no_measurement")
+        self.assertEqual(self.code(lambda: explorer.apply("a1-h8")), "illegal_move")
+        self.assertEqual(self.code(lambda: explorer.chance("a1-h8")), "illegal_move")
+        self.assertEqual(self.code(lambda: explorer.apply("a1-a8.m1")), "bad_move")
+        self.assertEqual(self.code(lambda: explorer.apply("a1-a8.m1", outcome="m1")), "bad_move")
+        self.assertEqual(self.code(lambda: explorer.chance("a1-a8.m1")), "bad_move")
+        self.assertEqual(self.code(lambda: explorer.apply("zz")), "bad_move")
+        self.assertEqual(explorer.state().ply, 0)
+        pairs = explorer.pairs()
         self.assertEqual(len(pairs), 1)
         self.assertAlmostEqual(pairs[0]["p11"], 0.0, places=12)
-        copy = env.clone()
-        copy.step("e1-d1")
-        self.assertEqual(env.state().plies_played, 0)
-        self.assertEqual(copy.state().plies_played, 1)
+        explorer.apply("e1-d1")
+        # A fork has its parent's state and can't undo past where it was made.
+        copy = explorer.fork()
+        self.assertEqual(copy.state(), explorer.state())
+        copy.apply("e8-d8")
+        self.assertEqual(explorer.state().ply, 1)
+        self.assertEqual(copy.state().ply, 2)
+        self.assertTrue(copy.undo())
+        self.assertFalse(copy.undo())
+        self.assertEqual(copy.state().position, explorer.state().position)
         copy.close()
-        env.close()
-        env.close()  # a second close does nothing
-        self.assertEqual(self.code(lambda: env.state()), "unknown_env")
+        explorer.close()
+        explorer.close()  # a second close does nothing
+        self.assertEqual(self.code(lambda: explorer.state()), "unknown_explorer")
 
-    def test_certain_capture_and_game_over(self) -> None:
-        env = self.sdk.env(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1", max_ply=1)
-        self.assertEqual(env.chance("a1-a2"), 1.0)
-        self.assertEqual(self.code(lambda: env.step("a1-a2", outcome="m0")), "impossible_outcome")
-        r = env.step("a1-a2")
-        self.assertEqual((r.move, r.was_measurement, r.measurement_passed, r.truncated, r.reason), ("a1-a2.m1", True, True, True, "max_ply"))
-        self.assertEqual(self.code(lambda: env.step("e8-e7")), "game_over")
-        self.assertEqual(self.code(lambda: env.chance("e8-e7")), "game_over")
-        env.close()
+    def test_certain_capture_and_the_ply_limit(self) -> None:
+        explorer = self.sdk.explorer(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1", max_ply=2)
+        self.assertEqual(explorer.chance("a1-a2"), 1.0)
+        self.assertEqual(self.code(lambda: explorer.apply("a1-a2", outcome="m0")), "impossible_outcome")
+        r = explorer.apply("a1-a2")
+        self.assertEqual((r.move, r.was_measurement, r.measurement_passed, r.ending, r.truncated), ("a1-a2.m1", True, True, None, False))
+        # A fork keeps its parent's ply limit, 2: one move from here.
+        copy = explorer.fork()
+        self.assertTrue(copy.apply("e8-e7").truncated)
+        self.assertEqual(self.code(lambda: copy.apply("a2-a3")), "game_over")
+        copy.close()
+        r = explorer.apply("e8-e7")
+        self.assertEqual((r.ending, r.truncated), (None, True))
+        state = explorer.state()
+        self.assertEqual((state.ply, state.ending, state.truncated), (2, None, True))
+        self.assertEqual(explorer.legal_actions(), [])
+        self.assertEqual(self.code(lambda: explorer.apply("a2-a3")), "game_over")
+        self.assertEqual(self.code(lambda: explorer.chance("a2-a3")), "game_over")
+        self.assertIn('[Result "*"]', explorer.record())
+        # Undo takes the explorer back under the limit.
+        self.assertTrue(explorer.undo())
+        self.assertFalse(explorer.state().truncated)
+        explorer.close()
+
+    def test_a_decided_ending(self) -> None:
+        explorer = self.sdk.explorer(start="position fen 4k3/8/8/8/8/8/8/K3R3 w - - 0 1")
+        r = explorer.apply("e1-e8")
+        self.assertEqual(r.ending, Ending("king_capture", Odds(1.0, 0.0, 0.0), "white_win"))
+        self.assertIs(type(r.ending.odds.black_win), float)
+        self.assertIsNone(r.ending_measurement)
+        self.assertEqual(explorer.state().ending, r.ending)
+        self.assertEqual(self.code(lambda: explorer.apply("e8-e7")), "game_over")
+        explorer.close()
+
+    # Repetition measures the half king left on f3; the outcome 0 loses it.
+    REPETITION = "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1"
+    F3 = 21
+
+    def test_an_ending_by_measurement_left_undrawn(self) -> None:
+        # Without `ending_measurement`, the move ends the game with its odds and no result.
+        explorer = self.sdk.explorer(start=self.REPETITION)
+        r = explorer.apply("d8-e8")
+        self.assertIsNotNone(r.ending)
+        assert r.ending is not None
+        self.assertEqual((r.ending.reason, r.ending.result, r.ending_measurement), ("repetition", None, None))
+        odds = r.ending.odds
+        self.assertEqual(odds.white_win, 0.0)
+        self.assertAlmostEqual(odds.black_win + odds.draw, 1.0, places=12)
+        self.assertTrue(0.0 < odds.black_win < 1.0)
+        self.assertEqual(explorer.state().ending, r.ending)
+        self.assertEqual(explorer.legal_actions(), [])
+        self.assertEqual(self.code(lambda: explorer.apply("e2-e3")), "game_over")
+        # The format requires the ending's outcomes, so there is no record until it is drawn.
+        self.assertEqual(self.code(explorer.record), "no_measurement")
+        self.assertTrue(explorer.undo())
+        self.assertIsNone(explorer.state().ending)
+        explorer.close()
+        # A start whose moves reach the ending stands at it, undrawn.
+        with self.sdk.explorer(start=self.REPETITION + " d8-e8") as standing:
+            self.assertEqual(standing.state().ending, r.ending)
+            self.assertEqual(standing.legal_actions(), [])
+
+    def test_an_ending_drawn_by_the_engine(self) -> None:
+        explorer = self.sdk.explorer(start=self.REPETITION)
+        r = explorer.apply("d8-e8", ending_measurement="random")
+        assert r.ending is not None and r.ending_measurement is not None
+        self.assertEqual(r.ending.reason, "repetition")
+        self.assertEqual([m["square"] for m in r.ending_measurement], [self.F3])
+        lost = r.ending_measurement[0]["outcome"] == 0
+        self.assertEqual(r.ending.result, "black_win" if lost else "draw")
+        # Undo takes back the move and the ending's measurement.
+        self.assertTrue(explorer.undo())
+        self.assertIsNone(explorer.state().ending)
+        self.assertEqual(explorer.state().position, self.REPETITION)
+        # "random" on a move that reaches no ending by measurement does nothing.
+        self.assertIsNone(explorer.apply("d8-d7", ending_measurement="random").ending)
+        explorer.close()
+
+    # A knight split over a3 and c3, and the fifty-move counter ten plies from 100.
+    NEAR_FIFTY = "position fen 4k3/8/8/8/8/8/8/1N2KN2 w - - 90 80 moves b1^a3c3"
+
+    def seeded_episode(self, seed: int):
+        """The paper's seeded example, from NEAR_FIFTY: every outcome and the ending drawn from one generator."""
+        rng = random.Random(seed)
+        played = []
+        with self.sdk.explorer(start=self.NEAR_FIFTY) as explorer:
+            state = explorer.state()
+            while state.ending is None and not state.truncated:
+                action = rng.choice(explorer.legal_actions())
+                p = explorer.chance(action)
+                outcome = None if p is None else "m1" if rng.random() < p else "m0"
+                ending = {"numbers": [rng.random() for _ in range(64)]}
+                try:
+                    played.append(explorer.apply(action, outcome=outcome, ending_measurement=ending))
+                except BridgeError as refusal:
+                    if refusal.code != "size_limit":
+                        raise
+                state = explorer.state()
+            record = "\n".join(line for line in explorer.record(white="a", black="b").splitlines() if not line.startswith("[Date "))
+        return state, played, record
+
+    def test_a_seeded_episode_repeats_its_ending(self) -> None:
+        first = self.seeded_episode(1)
+        self.assertEqual(self.seeded_episode(1), first)
+        state, played, record = first
+        assert state.ending is not None
+        self.assertEqual(state.ending.reason, "fifty_move")
+        measured = played[-1].ending_measurement
+        assert measured is not None
+        self.assertGreater(len(measured), 1)
+        self.assertIn('[QCEnding "', record)
+        # On the move that ends the game, too few numbers, or one outside
+        # [0, 1), is a bad_request and plays nothing.
+        with self.sdk.explorer(start="position fen 4k3/8/8/8/8/8/8/1N2KN2 w - - 98 80 moves b1^a3c3") as explorer:
+            before = explorer.state()
+            for numbers in ([0.5], [1.0, 0.5], []):
+                self.assertEqual(self.code(lambda: explorer.apply("e8-d8", ending_measurement={"numbers": numbers})), "bad_request")
+                self.assertEqual(explorer.state(), before)
+            self.assertEqual(explorer.apply("e8-d8", ending_measurement={"numbers": [0.5, 0.5]}).ending.reason, "fifty_move")
+        # On a move that ends nothing they do nothing.
+        with self.sdk.explorer(start=self.NEAR_FIFTY) as explorer:
+            self.assertIsNone(explorer.apply("e8-d8", ending_measurement={"numbers": [1.0]}).ending)
 
     def test_ending_given_and_record_read(self) -> None:
-        # Repetition measures the half king left on f3; the outcome 0 loses it.
-        start = "position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1 moves e2^d3f3 a3-d3.m1 h1-g3 e8-d8 g3-h1 d8-e8 h1-g3 e8-d8 g3-h1"
-        f3 = 21
-        env = self.sdk.env(start=start)
-        self.assertEqual(self.code(lambda: env.step("d8-e8", ending=[{"square": 20, "outcome": 0}])), "impossible_outcome")
-        self.assertEqual(self.code(lambda: env.step("d8-d7", ending=[])), "no_measurement")
-        r = env.step("d8-e8", ending=[{"square": f3, "outcome": 0}])
-        self.assertEqual((r.result, r.reward, r.ending_measurement), ("black_win", 1, [{"square": f3, "outcome": 0}]))
-        record = self.sdk.read_record(env.record())
+        f3 = self.F3
+        explorer = self.sdk.explorer(start=self.REPETITION)
+        self.assertEqual(self.code(lambda: explorer.apply("d8-e8", ending_measurement=[{"square": 20, "outcome": 0}])), "impossible_outcome")
+        self.assertEqual(self.code(lambda: explorer.apply("d8-d7", ending_measurement=[])), "no_measurement")
+        self.assertEqual(explorer.state().ply, 9)
+        r = explorer.apply("d8-e8", ending_measurement=[{"square": f3, "outcome": 0}])
+        assert r.ending is not None
+        self.assertEqual((r.ending.reason, r.ending.result, r.ending_measurement), ("repetition", "black_win", [{"square": f3, "outcome": 0}]))
+        record = self.sdk.read_record(explorer.record())
         self.assertEqual((record.start, record.ruleset), ("position fen 4k3/8/8/8/8/r7/4K3/7N w - - 0 1", "split merge"))
         self.assertEqual(record.moves[1].move, "a3-d3")
         self.assertEqual(record.moves[1].outcome, "m1")
-        self.assertEqual(record.ending, [{"square": f3, "outcome": 0}])
-        env.close()
+        self.assertEqual(record.ending_measurement, [{"square": f3, "outcome": 0}])
+        explorer.close()
         # Played back from what read_record gives, the record ends as it says.
-        replay = self.sdk.env(start=record.start, ruleset=record.ruleset)
+        replay = self.sdk.explorer(start=record.start, ruleset=record.ruleset)
         for i, m in enumerate(record.moves):
             last = i == len(record.moves) - 1
-            r = replay.step(m.action if m.action is not None else m.move, outcome=m.outcome, ending=record.ending if last else None)
-        self.assertEqual(r.result, "black_win")
+            r = replay.apply(m.action if m.action is not None else m.move, outcome=m.outcome, ending_measurement=record.ending_measurement if last else None)
+        assert r.ending is not None
+        self.assertEqual(r.ending.result, "black_win")
         replay.close()
         self.assertEqual(self.code(lambda: self.sdk.read_record("garbage")), "bad_start")
 
-    def test_bad_ruleset_and_unknown_env(self) -> None:
-        self.assertEqual(self.code(lambda: self.sdk.env(ruleset="merge split")), "bad_ruleset")
-        self.assertEqual(self.code(lambda: self.sdk.env(start="position fen nonsense")), "bad_start")
-        self.assertEqual(self.code(lambda: self.sdk.call("env.state", env=999)), "unknown_env")
-        self.assertEqual(self.code(lambda: self.sdk.call("env.close", env=999)), "unknown_env")
+    def test_bad_ruleset_and_unknown_explorer(self) -> None:
+        self.assertEqual(self.code(lambda: self.sdk.explorer(ruleset="merge split")), "bad_ruleset")
+        self.assertEqual(self.code(lambda: self.sdk.explorer(start="position fen nonsense")), "bad_start")
+        self.assertEqual(self.code(lambda: self.sdk.explorer(max_ply=0)), "bad_request")
+        self.assertEqual(self.code(lambda: self.sdk.call("explorer.state", explorer=999)), "unknown_explorer")
+        self.assertEqual(self.code(lambda: self.sdk.call("explorer.close", explorer=999)), "unknown_explorer")
+        self.assertEqual(self.code(lambda: self.sdk.call("env.reset", explorer=1)), "unknown_op")
         self.assertEqual(self.code(lambda: self.sdk.call("nope")), "unknown_op")
-        self.assertEqual(self.code(lambda: self.sdk.call("env.state")), "bad_request")
+        self.assertEqual(self.code(lambda: self.sdk.call("explorer.state")), "bad_request")
         self.assertIsNotNone(self.sdk.check_record("garbage"))
 
-    def test_env_with_and_garbage_collection(self) -> None:
-        with self.sdk.env() as env:
-            handle = env._id
-            self.assertEqual(env.state().plies_played, 0)
-            with env.clone() as copy:
+    def test_explorer_with_and_garbage_collection(self) -> None:
+        with self.sdk.explorer() as explorer:
+            handle = explorer._id
+            self.assertEqual(explorer.state().ply, 0)
+            with explorer.fork() as copy:
                 self.assertNotEqual(copy._id, handle)
-            self.assertEqual(self.code(lambda: copy.state()), "unknown_env")
-        self.assertEqual(self.code(lambda: env.state()), "unknown_env")
-        # An Env (a clone too) dropped without close() is closed by the next call.
-        lost = self.sdk.env()
-        lost_clone = lost.clone()
-        ids = (lost._id, lost_clone._id)
-        del lost, lost_clone
+            self.assertEqual(self.code(lambda: copy.state()), "unknown_explorer")
+        self.assertEqual(self.code(lambda: explorer.state()), "unknown_explorer")
+        # An Explorer (a fork too) dropped without close() is closed by the next call.
+        lost = self.sdk.explorer()
+        lost_fork = lost.fork()
+        ids = (lost._id, lost_fork._id)
+        del lost, lost_fork
         gc.collect()
         for i in ids:
-            self.assertEqual(self.code(lambda: self.sdk.call("env.state", env=i)), "unknown_env")
+            self.assertEqual(self.code(lambda: self.sdk.call("explorer.state", explorer=i)), "unknown_explorer")
 
     def test_actions_with_index(self) -> None:
         class Index:
@@ -316,33 +447,42 @@ class BridgeTest(unittest.TestCase):
             def __index__(self) -> int:
                 return self.n
 
-        env = self.sdk.env(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1")
-        action = env.legal_actions()[0]
-        self.assertEqual(env.chance(Index(action)), env.chance(action))
-        by_index = env.step(Index(action))
-        env.undo()
-        self.assertEqual(env.step(action), by_index)
-        self.assertEqual(env.decode(Index(3314)), env.decode(3314))
+        explorer = self.sdk.explorer(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1")
+        action = explorer.legal_actions()[0]
+        self.assertEqual(explorer.chance(Index(action)), explorer.chance(action))
+        by_index = explorer.apply(Index(action))
+        explorer.undo()
+        self.assertEqual(explorer.apply(action), by_index)
+        self.assertEqual(explorer.decode(Index(3314)), explorer.decode(3314))
         with self.assertRaises(TypeError):
-            env.step(1.5)  # type: ignore[arg-type]
-        env.close()
+            explorer.apply(1.5)  # type: ignore[arg-type]
+        explorer.close()
 
     def test_decode_and_labels(self) -> None:
-        env = self.sdk.env()
-        self.assertEqual(env.decode(3314), {"type": "standard", "from": 51, "to": 50})
-        self.assertEqual(self.code(lambda: env.decode(self.sdk.hello["action"]["count"])), "bad_move")
-        self.assertEqual("".join(env.observation_labels), "PNBRQKpnbrqk")
-        from quantum_chess_sdk.env import OBSERVATION_LABELS
+        explorer = self.sdk.explorer()
+        self.assertEqual(explorer.decode(3314), {"type": "standard", "from": 51, "to": 50})
+        self.assertEqual(self.code(lambda: explorer.decode(self.sdk.hello["action"]["count"])), "bad_move")
+        # encode mirrors decode: the index of e2-e4 decodes to e2-e4 and is one of the legal actions.
+        e4 = explorer.encode("e2-e4")
+        self.assertEqual(explorer.decode(e4), {"type": "standard", "from": 12, "to": 28})
+        self.assertIn(e4, explorer.legal_actions())
+        self.assertEqual(explorer.encode(e4), e4)
+        self.assertEqual(explorer.encode(explorer.legal_actions()[-1]), explorer.legal_actions()[-1])
+        self.assertEqual(explorer.decode(explorer.encode("g1^f3h3")), {"type": "split", "from": 6, "targetA": 21, "targetB": 23})
+        self.assertEqual(self.code(lambda: explorer.encode("nonsense")), "bad_move")
+        self.assertEqual(self.code(lambda: explorer.encode("e2-e4.m1")), "bad_move")
+        self.assertEqual("".join(explorer.observation_labels), "PNBRQKpnbrqk")
+        from quantum_chess_sdk.explorer import OBSERVATION_LABELS
 
-        self.assertEqual(tuple(env.observation_labels), OBSERVATION_LABELS)
-        env.close()
+        self.assertEqual(tuple(explorer.observation_labels), OBSERVATION_LABELS)
+        explorer.close()
 
-    def test_step_numbers_are_floats(self) -> None:
-        env = self.sdk.env(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1")
-        r = env.step("a1-a2")
+    def test_apply_numbers_are_floats(self) -> None:
+        explorer = self.sdk.explorer(start="position fen 4k3/8/8/8/8/8/p7/R3K3 w - - 0 1")
+        self.assertIs(type(explorer.chance("a1-a2")), float)
+        r = explorer.apply("a1-a2")
         self.assertIs(type(r.measurement_pass_probability), float)
-        self.assertIs(type(r.reward), float)
-        env.close()
+        explorer.close()
 
     def code(self, call) -> str:  # type: ignore[no-untyped-def]
         with self.assertRaises(BridgeError) as raised:

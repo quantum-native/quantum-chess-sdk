@@ -1,6 +1,6 @@
 import { CLASSICAL_START_FEN, clockAfterMove, type EndingMeasurement, type GameEnding } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
-import { QCEngine } from "./engine";
+import { isSimulatorMemoryFailure, QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
 import { isLegalChoice } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
@@ -14,16 +14,20 @@ import type {
   QCEngineView,
   QCExplorer,
   QCForcedOutcome,
-  QCMoveExecutionResult
+  QCMoveExecutionResult,
+  QCMoveMeta
 } from "./types";
-import { legalMoveSet } from "./legal-moves";
+import { standardMoves } from "./legal-moves";
+import { humanSeat } from "./human-player";
+import { QCBotError } from "./adapters/bot-protocol";
 
 /**
  * Ply cap for games with no human in them (bot-vs-bot runs, tournaments, AI
  * vs AI in the app), which have no player to stop a game that wanders. It is
  * not a rule of quantum chess: a game a person plays has no cap, and the
- * runner applies one only when the config asks for it. It counts the plies
- * the match plays, from its first turn.
+ * runner applies one only when the config asks for it. Like every ply the
+ * SDK takes, it is a ply from the starting FEN: playMatch's default cap,
+ * and the plies of play a caller adds to its start's ply (positionPly).
  */
 export const BOT_MATCH_MAX_PLY = 500;
 
@@ -72,10 +76,15 @@ export class QCMatchRunner {
    * standing ending is measured to it instead of drawn again.
    */
   private startEndingMeasurement: readonly EndingMeasurement[] | undefined;
-  /** The board's ply at the match's first turn: the ply cap counts from here. */
-  private startPly = 0;
   /** Outcomes the match's owner fixed with forceOutcomeAt, by ply. */
   private ownerOutcomes = new Map<number, QCForcedOutcome>();
+  /**
+   * What the match's players said about their moves, by the move's place in
+   * the engine's history. The engine's records stay without it, so a
+   * player's view never shows its opponent's; the move events and the
+   * result's history carry it.
+   */
+  private moveMeta = new Map<number, QCMoveMeta>();
 
   // Time tracking
   private whiteMs = 0;
@@ -134,8 +143,8 @@ export class QCMatchRunner {
     // starts from: a start with no king, or with the fifty-move counter at
     // 100 or more, ends before anyone moves.
     this.standingEndingCheck = true;
-    this.startPly = engine.getGameData().board.ply;
     this.ownerOutcomes.clear();
+    this.moveMeta.clear();
     this.applySandboxToEngine();
 
     if (config.timeControl) {
@@ -157,8 +166,26 @@ export class QCMatchRunner {
 
     const white = config.white;
     const black = config.black;
-    if (white.initialize) await white.initialize();
-    if (black.initialize) await black.initialize();
+    // A player that can't start (a bot server that won't greet, an engine
+    // that won't load) loses as one that throws on its turn does, so a
+    // match always ends with a result.
+    for (const [player, color] of [[white, "white"], [black, "black"]] as const) {
+      if (!player.initialize) continue;
+      try {
+        await player.initialize();
+      } catch (err) {
+        if (this.aborted) return this.endGame(null, "abort", onEvent);
+        const msg = (err as Error)?.message ?? String(err);
+        console.error(`[QCMatchRunner] Player "${player.name}" threw during initialize:`, msg);
+        onEvent?.({ type: "error", ply: engine.getGameData().board.ply, message: `${player.name}: ${msg}` });
+        return this.endGame(color === "white" ? "black_win" : "white_win", "player_exception", onEvent, {
+          faultPlayer: color,
+          failureClass: "player_exception",
+          errorMessage: msg,
+          errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
+        });
+      }
+    }
 
     const maxPly = config.maxPly ?? Number.POSITIVE_INFINITY;
 
@@ -171,12 +198,10 @@ export class QCMatchRunner {
       const gameData = engine.getGameData();
       const ply = gameData.board.ply;
 
-      if (ply - this.startPly >= maxPly) {
-        return this.endGame(null, "max_ply", onEvent);
-      }
-
       const isWhiteTurn = ply % 2 === 0;
       const activePlayer = isWhiteTurn ? white : black;
+      // A person the app plays (human-player.ts), or null for a program.
+      const seat = humanSeat(activePlayer);
       const inactivePlayer = isWhiteTurn ? black : white;
       const color: "white" | "black" = isWhiteTurn ? "white" : "black";
       const faultColor: "white" | "black" = color; // player whose turn it is
@@ -194,6 +219,12 @@ export class QCMatchRunner {
         this.standingEndingCheck = false;
         const standing = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
         if (standing) return this.endOnEnding(standing, onEvent, this.startEndingMeasurement);
+      }
+
+      // The ply cap, after the start's own ending: a start that is over has
+      // its ending even when it is at or past the cap, as an explorer's has.
+      if (ply >= maxPly) {
+        return this.endGame(null, "max_ply", onEvent);
       }
 
       // A position with no legal move is over before anyone moves. With the
@@ -218,11 +249,11 @@ export class QCMatchRunner {
       const clock = config.clockSource ? config.clockSource(color) : this.buildClock(isWhiteTurn);
       this.turnStartedAt = Date.now();
 
-      // An explorer for AI players. Lazy: the replay into its simulation
+      // An explorer for a program. Lazy: the replay into its simulation
       // runs only if the player touches it, so engines that search on their
       // own board don't pay for it on their clock.
       let explorer: QCExplorer | null = null;
-      if (activePlayer.control === "ai" && adapterFactory) {
+      if (seat === null && adapterFactory) {
         explorer = createLazyStackExplorer(engine, view.rules, adapterFactory);
       }
 
@@ -245,16 +276,25 @@ export class QCMatchRunner {
         // lost.
         if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
-        const isOOM = msg.includes("OutOfMemory") || msg.includes("out of memory") || msg.includes("memory access out of bounds") || err instanceof RangeError;
-        const failureClass = isOOM ? "search_oom" as const : "player_exception" as const;
-        console.error(`[QCMatchRunner] Player "${activePlayer.name}" threw during chooseMove (${failureClass}):`, msg);
-        onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
-        const winner = isWhiteTurn ? "black_win" : "white_win";
-        return this.endGame(winner, "player_exception", onEvent, {
+        const diagnostics = {
           faultPlayer: faultColor,
-          failureClass,
           errorMessage: msg,
           errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
+        };
+        onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
+        // A lookahead that ran the simulator out of memory ends the match
+        // with no result (Chris, 2026-11-19): both players share one heap,
+        // so the memory may be the other player's. A bot server's error is
+        // the server's text, never this process's memory, whatever it says;
+        // a RangeError from an argument check is the player's own mistake.
+        if (!(err instanceof QCBotError) && isSimulatorMemoryFailure(err)) {
+          console.error(`[QCMatchRunner] Player "${activePlayer.name}" ran the simulator out of memory during chooseMove:`, msg);
+          return this.endGame(null, "abort", onEvent, { ...diagnostics, failureClass: "search_oom" });
+        }
+        console.error(`[QCMatchRunner] Player "${activePlayer.name}" threw during chooseMove:`, msg);
+        return this.endGame(isWhiteTurn ? "black_win" : "white_win", "player_exception", onEvent, {
+          ...diagnostics,
+          failureClass: "player_exception",
         });
       } finally {
         explorer?.dispose();
@@ -339,13 +379,13 @@ export class QCMatchRunner {
       // outcome and the opponent commits the server's outcome, silently
       // forking their simulations on every measurement.
       let forced: QCForcedOutcome | null;
-      if (config.serverAuthority && activePlayer.control !== "human_remote") {
+      if (config.serverAuthority && seat !== "remote") {
         const verdict = await config.serverAuthority.resolveServerOutcome(choice, ply);
         if (!verdict) {
-          // Same rule as an engine refusal below: a human picks again, an AI
-          // may resubmit the same move forever, so its rejections count.
+          // Same rule as an engine refusal below: a person picks again, a
+          // program may resubmit the same move forever, so its rejections count.
           onEvent?.({ type: "error", ply, message: "Server rejected move" });
-          if (activePlayer.control === "ai" && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
               faultPlayer: faultColor,
               failureClass: "player_exception",
@@ -381,7 +421,7 @@ export class QCMatchRunner {
       } catch (err) {
         consecutiveErrors++;
         const msg = (err as Error)?.message ?? String(err);
-        const isOOM = msg.includes("OutOfMemory") || msg.includes("out of memory") || msg.includes("memory access out of bounds") || err instanceof RangeError;
+        const isOOM = isSimulatorMemoryFailure(err);
         console.error(`[QCMatchRunner] executeMove threw for ${activePlayer.name} at ply ${ply} (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}${isOOM ? ", OOM" : ""}):`, msg);
         onEvent?.({ type: "error", ply, message: `Move execution error: ${msg}` });
         if (forced) {
@@ -410,10 +450,10 @@ export class QCMatchRunner {
         if (result.error) {
           // The engine refused the move (an impossible forced measurement, or
           // the move size limit): let the player try again. A
-          // human picks another move; an AI may pick the same one forever,
-          // so its refusals count toward the error limit.
+          // person picks another move; a program may pick the same one
+          // forever, so its refusals count toward the error limit.
           onEvent?.({ type: "error", ply, message: result.error });
-          if (activePlayer.control === "ai" && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
               faultPlayer: faultColor,
               failureClass: "player_exception",
@@ -435,6 +475,7 @@ export class QCMatchRunner {
 
       consecutiveErrors = 0;
       this.ownerOutcomes.delete(ply);
+      if (choiceMeta) this.moveMeta.set(engine.getMoveHistory().length - 1, choiceMeta);
 
       // The move is now part of the game and can't be taken back (undo
       // rebuilds the position from scratch instead). Release the adapter's
@@ -446,15 +487,9 @@ export class QCMatchRunner {
         type: "move",
         ply,
         color,
-        moveRecord: result.moveRecord,
+        moveRecord: choiceMeta ? { ...result.moveRecord, meta: choiceMeta } : result.moveRecord,
         gameData: result.gameData,
-        legalMoveCount: {
-          standard: view.legalMoves.standard.length,
-          splits: view.legalMoves.splits.length,
-          merges: view.legalMoves.merges.length,
-          total: view.legalMoves.count,
-        },
-        ...(choiceMeta ? { choiceMeta } : {}),
+        legalMoveCount: view.legalMoves.length,
         turnMs,
       });
 
@@ -531,9 +566,10 @@ export class QCMatchRunner {
    */
   private turnView(player: QCMatchConfig["white"]): QCEngineView {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
-    const playerQuantum = player.quantumEnabled ?? true;
-    if (!playerQuantum && view.legalMoves.standard.length > 0) {
-      view.legalMoves = legalMoveSet(view.legalMoves.standard, [], []);
+    if (player.quantumEnabled ?? true) return view;
+    const standard = standardMoves(view.legalMoves);
+    if (standard.length > 0) {
+      view.legalMoves = standard;
       view.quantumEnabled = false;
     }
     return view;
@@ -644,7 +680,10 @@ export class QCMatchRunner {
       result: gameResult,
       reason,
       totalPly: engine.getGameData().board.ply,
-      moveHistory: [...engine.getMoveHistory()],
+      moveHistory: engine.getMoveHistory().map((record, i) => {
+        const meta = this.moveMeta.get(i);
+        return meta ? { ...record, meta } : record;
+      }),
       ...(endingMeasurement ? { endingMeasurement: endingMeasurement.map((m) => ({ ...m })) } : {}),
       ...(diagnostics ? { diagnostics } : {}),
     };

@@ -108,7 +108,6 @@ export function verifyReferenceBotBuild(wasmDir: string = DEFAULT_WASM_DIR): voi
 
 class ReferenceBot implements QCPlayer {
   readonly name: string;
-  readonly control = "ai" as const;
   readonly author = "Quantum Chess";
   readonly description: string;
   private readonly inner: AqaqaqAdapter;

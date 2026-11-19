@@ -5,21 +5,25 @@ import type {
   QCMoveChoice,
   QCClock
 } from "../types";
+import {
+  DEFAULT_BOT_TIMEOUT_MS,
+  QCBotError,
+  botErrorOf,
+  readMoveReply,
+  turnRequest
+} from "./bot-protocol";
 
 /**
- * AI player that communicates via HTTP POST.
+ * A bot server reached over HTTP, speaking the bot protocol (bot-protocol.ts).
  *
- * Each turn, POSTs { view, clock } to the endpoint and expects
- * a QCMoveChoice response. The AI server can be written in any language.
- *
- * HTTP API contract:
- *   POST /move
- *   Body: { view: QCEngineView, clock: QCClock | null }
- *   Response: QCMoveChoice
+ * Each turn POSTs the turn request to the endpoint as JSON and reads the
+ * answer, { "move": "<move string>" }. The server may be written in any
+ * language and keeps no state between turns: the request's position string
+ * says everything about the game. An answer that is no move throws a
+ * QCBotError, which the match counts as the player's error.
  */
 export class HttpPlayerAdapter implements QCPlayer {
   readonly name: string;
-  readonly control = "ai" as const;
   readonly author?: string;
   readonly description?: string;
 
@@ -41,7 +45,7 @@ export class HttpPlayerAdapter implements QCPlayer {
     this.author = options.author;
     this.description = options.description;
     this.authToken = options.authToken;
-    this.timeoutMs = options.timeoutMs ?? 30000;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_BOT_TIMEOUT_MS;
   }
 
   async chooseMove(
@@ -49,12 +53,16 @@ export class HttpPlayerAdapter implements QCPlayer {
     _explorer: QCExplorer | null,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
-    this.abortController = new AbortController();
-
+    const controller = new AbortController();
+    this.abortController = controller;
+    let timedOut = false;
     const timeoutId = setTimeout(() => {
-      this.abortController?.abort();
+      timedOut = true;
+      controller.abort();
     }, this.timeoutMs);
 
+    let response: Response;
+    let text: string;
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json"
@@ -62,24 +70,33 @@ export class HttpPlayerAdapter implements QCPlayer {
       if (this.authToken) {
         headers["Authorization"] = `Bearer ${this.authToken}`;
       }
-
-      const response = await fetch(this.endpoint, {
+      response = await fetch(this.endpoint, {
         method: "POST",
         headers,
-        body: JSON.stringify({ view, clock }),
-        signal: this.abortController.signal
+        body: JSON.stringify(turnRequest(view, clock)),
+        signal: controller.signal
       });
-
-      if (!response.ok) {
-        throw new Error(`AI server error: ${response.status} ${response.statusText}`);
-      }
-
-      const choice: QCMoveChoice = await response.json();
-      return choice;
+      text = await response.text();
+    } catch (err) {
+      if (timedOut) throw new QCBotError("bot_timeout", `no answer from ${this.endpoint} in ${this.timeoutMs} ms`);
+      if (controller.signal.aborted) throw new QCBotError("bot_disconnected", "the player was disposed before the answer came");
+      throw new QCBotError("bot_unreachable", `${this.endpoint}: ${(err as Error)?.message ?? String(err)}`);
     } finally {
       clearTimeout(timeoutId);
-      this.abortController = null;
+      if (this.abortController === controller) this.abortController = null;
     }
+
+    let reply: unknown;
+    try {
+      reply = JSON.parse(text);
+    } catch {
+      if (!response.ok) throw new QCBotError("bot_http_status", `${response.status} ${response.statusText}`.trim());
+      throw new QCBotError("bot_bad_reply", `the answer isn't JSON: ${text.slice(0, 200)}`);
+    }
+    const error = botErrorOf(reply);
+    if (error) throw error;
+    if (!response.ok) throw new QCBotError("bot_http_status", `${response.status} ${response.statusText}`.trim());
+    return readMoveReply(reply, view.gameData);
   }
 
   dispose(): void {

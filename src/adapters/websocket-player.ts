@@ -1,67 +1,182 @@
+import type { QChessGameData } from "../core";
 import type {
   QCPlayer,
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
+  QCMoveRecord,
   QCClock,
   QCGameResult
 } from "../types";
+import {
+  DEFAULT_BOT_TIMEOUT_MS,
+  QCBotError,
+  botErrorOf,
+  gameOverMessage,
+  hello,
+  opponentMoveMessage,
+  readHelloReply,
+  readMoveReply,
+  turnRequest,
+  type BotSocketTurnRequest
+} from "./bot-protocol";
+
+interface PendingTurn {
+  /** The position the turn was asked on, which its answer is read against. */
+  gameData: QChessGameData;
+  resolve(choice: QCMoveChoice): void;
+  reject(error: QCBotError): void;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 /**
- * AI player with a persistent WebSocket connection.
- * Lower latency than HTTP for repeated interactions.
- * Supports pondering (server can pre-compute during opponent's turn).
+ * A bot server over one WebSocket, speaking the bot protocol
+ * (bot-protocol.ts). The socket opens with a hello each way; then each turn
+ * sends the turn request with a requestId and waits for the answer that
+ * names it. The adapter also tells the server each opponent move and the
+ * game's end, so it can think on the opponent's time.
  *
- * Protocol:
- *   Client → Server: { type: "chooseMove", requestId: number, view, clock }
- *   Server → Client: { requestId: number, choice: QCMoveChoice }
- *
- *   Client → Server: { type: "opponentMove", move, view }
- *   Client → Server: { type: "gameOver", result }
+ * A turn that gets no answer within the timeout rejects with bot_timeout,
+ * and every turn still waiting when the socket closes rejects with
+ * bot_disconnected. dispose() is final: it closes the socket, an opening
+ * one included, and the turns waiting and any later initialize() or turn
+ * reject with bot_disconnected.
  */
 export class WebSocketPlayerAdapter implements QCPlayer {
   readonly name: string;
-  readonly control = "ai" as const;
   readonly author?: string;
   readonly description?: string;
 
-  private ws: WebSocket | null = null;
   private readonly url: string;
-  private pending = new Map<number, (choice: QCMoveChoice) => void>();
-  private requestId = 0;
+  private readonly timeoutMs: number;
+  private ws: WebSocket | null = null;
+  private connecting: Promise<void> | null = null;
+  /** Gives up the connection that is opening, while one is. */
+  private cancelOpening: ((error: QCBotError) => void) | null = null;
+  private disposed = false;
+  private readonly pending = new Map<number, PendingTurn>();
+  private nextRequestId = 1;
 
   constructor(options: {
     url: string;
     name: string;
     author?: string;
     description?: string;
+    timeoutMs?: number;
   }) {
     this.url = options.url;
     this.name = options.name;
     this.author = options.author;
     this.description = options.description;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_BOT_TIMEOUT_MS;
   }
 
-  async initialize(): Promise<void> {
-    this.ws = new WebSocket(this.url);
+  /** Connect and exchange hellos. Called again, it waits for the same connection. */
+  initialize(): Promise<void> {
+    if (this.disposed) return Promise.reject(disposedError());
+    if (!this.connecting) {
+      this.connecting = this.connect();
+      // A failed connection may be tried again.
+      this.connecting.catch(() => { this.connecting = null; });
+    }
+    return this.connecting;
+  }
 
-    this.ws.onmessage = (event) => {
+  private connect(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let ws: WebSocket;
       try {
-        const msg = JSON.parse(event.data);
-        const resolve = this.pending.get(msg.requestId);
-        if (resolve) {
-          this.pending.delete(msg.requestId);
-          resolve(msg.choice);
-        }
-      } catch {
-        // Ignore malformed messages
+        ws = new WebSocket(this.url);
+      } catch (err) {
+        reject(new QCBotError("bot_unreachable", `${this.url}: ${(err as Error)?.message ?? String(err)}`));
+        return;
       }
-    };
+      let opened = false;
+      // Settled once the hello came or the connection failed. Afterwards only
+      // the live socket (this.ws) touches the waiting turns: a failed socket's
+      // late close or message must not reach the turns of the one that
+      // replaced it.
+      let settled = false;
+      const fail = (error: QCBotError) => {
+        if (settled) return;
+        settled = true;
+        this.cancelOpening = null;
+        clearTimeout(timer);
+        ws.close();
+        reject(error);
+      };
+      this.cancelOpening = fail;
+      const timer = setTimeout(() => fail(new QCBotError("bot_timeout", `no hello from ${this.url} in ${this.timeoutMs} ms`)), this.timeoutMs);
 
-    await new Promise<void>((resolve, reject) => {
-      this.ws!.onopen = () => resolve();
-      this.ws!.onerror = () => reject(new Error(`WebSocket connection failed: ${this.url}`));
+      ws.onopen = () => {
+        opened = true;
+        ws.send(JSON.stringify(hello()));
+      };
+      // A failed socket closes too, and the close says what failed.
+      ws.onerror = () => {};
+      ws.onclose = () => {
+        if (!settled) {
+          fail(opened
+            ? new QCBotError("bot_disconnected", `${this.url} closed before its hello`)
+            : new QCBotError("bot_unreachable", `could not connect to ${this.url}`));
+          return;
+        }
+        if (this.ws !== ws) return;
+        this.ws = null;
+        this.rejectAll(new QCBotError("bot_disconnected", `${this.url} closed`));
+      };
+      ws.onmessage = (event) => {
+        if (settled) {
+          if (this.ws === ws) this.receive(event.data);
+          return;
+        }
+        try {
+          readHelloReply(JSON.parse(String(event.data)));
+        } catch (err) {
+          fail(err instanceof QCBotError ? err : new QCBotError("bot_bad_reply", `the hello isn't JSON: ${String(event.data).slice(0, 200)}`));
+          return;
+        }
+        settled = true;
+        this.cancelOpening = null;
+        clearTimeout(timer);
+        this.ws = ws;
+        resolve();
+      };
     });
+  }
+
+  /** A message after the hello: the answer to the turn it names. */
+  private receive(data: unknown): void {
+    let msg: unknown;
+    try {
+      msg = JSON.parse(String(data));
+    } catch {
+      this.rejectAll(new QCBotError("bot_bad_reply", `a message isn't JSON: ${String(data).slice(0, 200)}`));
+      return;
+    }
+    const requestId = typeof msg === "object" && msg !== null ? (msg as { requestId?: unknown }).requestId : undefined;
+    if (typeof requestId !== "number") {
+      this.rejectAll(botErrorOf(msg) ?? new QCBotError("bot_bad_reply", `a message names no requestId: ${JSON.stringify(msg)}`));
+      return;
+    }
+    // An answer to a turn that timed out, or that never was, is dropped.
+    const turn = this.pending.get(requestId);
+    if (!turn) return;
+    this.pending.delete(requestId);
+    clearTimeout(turn.timer);
+    try {
+      turn.resolve(readMoveReply(msg, turn.gameData));
+    } catch (err) {
+      turn.reject(err as QCBotError);
+    }
+  }
+
+  private rejectAll(error: QCBotError): void {
+    for (const turn of this.pending.values()) {
+      clearTimeout(turn.timer);
+      turn.reject(error);
+    }
+    this.pending.clear();
   }
 
   async chooseMove(
@@ -69,32 +184,48 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     _explorer: QCExplorer | null,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error("WebSocket not connected");
+    await this.initialize();
+    if (this.disposed) throw disposedError();
+    // A closed socket is gone: its close handler clears it.
+    const ws = this.ws;
+    if (!ws) {
+      throw new QCBotError("bot_disconnected", `${this.url} is not connected`);
     }
 
-    const id = this.requestId++;
-    return new Promise<QCMoveChoice>((resolve) => {
-      this.pending.set(id, resolve);
-      this.ws!.send(JSON.stringify({ type: "chooseMove", requestId: id, view, clock }));
+    const requestId = this.nextRequestId++;
+    return new Promise<QCMoveChoice>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId);
+        reject(new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`));
+      }, this.timeoutMs);
+      this.pending.set(requestId, { gameData: view.gameData, resolve, reject, timer });
+      const request: BotSocketTurnRequest = { ...turnRequest(view, clock), requestId };
+      ws.send(JSON.stringify(request));
     });
   }
 
-  onOpponentMove(move: import("../types").QCMoveRecord, view: QCEngineView): void {
+  onOpponentMove(move: QCMoveRecord, view: QCEngineView): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: "opponentMove", move, view }));
+      this.ws.send(JSON.stringify(opponentMoveMessage(move, view)));
     }
   }
 
   onGameOver(result: QCGameResult): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: "gameOver", result }));
+      this.ws.send(JSON.stringify(gameOverMessage(result)));
     }
   }
 
   dispose(): void {
-    this.pending.clear();
-    this.ws?.close();
+    this.disposed = true;
+    this.cancelOpening?.(disposedError());
+    this.rejectAll(disposedError());
+    const ws = this.ws;
     this.ws = null;
+    ws?.close();
   }
+}
+
+function disposedError(): QCBotError {
+  return new QCBotError("bot_disconnected", "the player was disposed");
 }

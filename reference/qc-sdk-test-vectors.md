@@ -58,18 +58,18 @@ read as a move. The check expects `action.encode` to fail with the code
 
 ### `positions`
 
-Each entry starts an environment and reads it.
+Each entry starts an explorer with `explorer.new` and reads it.
 
 ```
 {
   "start": "<position string>",          // left out for the usual start
   "ruleset": "split merge",              // left out for the default
-  "state": {...},                        // optional, the whole result of env.state
+  "state": {...},                        // optional, the whole result of explorer.state
   "planes": {"1": {"6": 1, "16": 0.5, "18": 0.5}, "13": 0, "14": 1, ...},
-  "legal": [...],                        // optional, the whole result list of env.legal
+  "legal": [...],                        // optional, the whole result list of explorer.legal
   "legalIncludes": [...],                // optional, indices the list holds
   "legalExcludes": [...],                // optional, indices the list doesn't hold
-  "pairs": [...]                         // optional, the whole list of env.pairs
+  "pairs": [...]                         // optional, the whole list of explorer.pairs
 }
 ```
 
@@ -77,7 +77,18 @@ Each entry starts an environment and reads it.
 of the plane holds it. An object as the value maps a square number to its
 value, and the plane's other squares hold 0. A plane the entry leaves out
 isn't checked, so an entry that means to check all 21 planes lists all 21. An
-entry without `planes` doesn't check the observation.
+entry without `planes` doesn't check the observation, which `explorer.observe`
+gives.
+
+A `state` is `{"ply", "sideToMove", "ending", "truncated", "position"}`.
+`ply` is the position's ply from the starting FEN: the FEN's ply, from its
+side to move and move number, plus the start's moves, setup moves left out.
+`ending` is `null` while the game goes on, and otherwise `{"reason", "odds",
+"result"}`. `result` is `null` only for a fifty-move or repetition ending with
+a square in superposition whose measurement no apply has drawn. With nothing
+in superposition the ending measures no square, and the kings decide the
+result at once. A start that is already over has its ending before any move is applied, and a
+fork of a finished game has the same ending, its result included.
 
 ### `bridge`
 
@@ -86,17 +97,29 @@ Each entry is one session on a fresh bridge, `{"lines": [{"send", "expect"}, ...
 string the check sends as it is, for a line that isn't JSON. `expect` is the
 whole reply, and `null` for a blank line, which the bridge skips.
 
-A line may instead check an environment's record:
+A line may instead check an explorer's record:
 `{"record", "tags", "read"}`. `record` is the argument object of an
-`env.record` request. The check sends that request, then compares the
+`explorer.record` request. The check sends that request, then compares the
 record's tag pairs, in order, with `tags`, a list of `[tag, value]`. A record's
 tag pairs are the lines before its movetext that read `[Tag "value"]`. It then
-sends `record.read` with the record and expects `read` as the result. The value of
-`Date` is written `"<any>"`, since a record carries the day it was written.
+sends `record.read` with the record and expects `read` as the result, which
+is `{"start", "ruleset", "moves", "endingMeasurement"}`. The value of `Date` is
+written `"<any>"`, since a record carries the day it was written. A record line
+takes a request id of its own: the ids of a session's requests count its lines
+from 1, the record lines included, except in session 3, whose ids are what it
+tests.
 
 The check compares a reply with `expect` value by value. The string `"<any>"`
 in `expect` matches any value, and every error `message` is written that way.
 An object matches when it has the same keys and every value matches.
+
+`"<any>"` stands for a value only where the specification leaves it open: an
+error `message`; the outcomes the engine draws for an apply given
+`"endingMeasurement": "random"` on a game with a square in superposition, with
+the result and record tags that follow from them (the reply must still name
+the squares the ending measures); the error code of a request that fails in two
+of the bridge's own ways, since the reply may carry either; and the hello
+reply's engine hash.
 
 ### `statistics`
 
@@ -120,13 +143,20 @@ paper. Bridge sessions are counted from 0 in the file's order, and a
 session's lines from 0.
 
 - Sessions 27 to 29, every line: "a decisive ending by measurement, its
-  outcome given", "ending outcomes a step refuses" and "record.read and a
+  outcome given", "ending outcomes an apply refuses" and "record.read and a
   record played to its end".
 - Session 13, "an ending by measurement that measures two squares", line 3:
-  the `ending` argument and the reply's `endingMeasurement`. The rest of the
-  line was written by hand.
+  the `endingMeasurement` argument and the reply's `endingMeasurement`. The
+  rest of the line was written by hand.
 - The record lines (`{"record", "tags", "read"}`): session 10 lines 19 to 22,
   session 22 line 5, session 23 lines 10, 31 and 38, and session 25 line 10.
+
+These lines were written for the bridge's earlier protocol, whose ops were
+`env.*`, and were then translated to the explorer's ops and reply
+shapes, keeping every number. Where a reply gained a field, such as an
+ending's `odds`, its value was worked out from the documents. Every other line,
+including every line of sessions 30 to 33, was written from the documents
+alone.
 
 ## Tolerances
 

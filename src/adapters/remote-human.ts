@@ -1,11 +1,11 @@
 import type {
-  QCPlayer,
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
   QCClock,
   QCGameResult
 } from "../types";
+import { HUMAN_SEAT, type HumanPlayer } from "../human-player";
 
 /**
  * Abstraction over the network transport for remote game connections.
@@ -26,9 +26,9 @@ export interface GameConnection {
  * A remote human player. The chooseMove() promise resolves when the
  * opponent's move arrives over the network.
  */
-export class RemoteHumanPlayer implements QCPlayer {
+export class RemoteHumanPlayer implements HumanPlayer {
   readonly name: string;
-  readonly control = "human_remote" as const;
+  readonly [HUMAN_SEAT] = "remote" as const;
 
   private readonly connection: GameConnection;
 

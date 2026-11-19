@@ -17,13 +17,14 @@ export {
   parsePgn,
   parsePositionString,
   pgnPosition,
+  positionPly,
   type EndingMeasurement,
+  type EndingNumbers,
   type ObjectiveType,
   type PgnGame,
   type PgnHeaders,
   type PgnMoveEntry,
   type PgnResult,
-  type PlayerControl,
   type QChessBoardState,
   type QChessGameData,
   type QChessPosition,
@@ -38,10 +39,7 @@ export type {
   QCMoveChoice,
   QCMoveMeta,
   QCMoveSource,
-  QCLegalMoveSet,
-  QCMoveOption,
-  QCSplitOption,
-  QCMergeOption,
+  QCLegalMove,
   QCMoveRecord,
   QCClock,
   QCGameResult,
@@ -55,7 +53,10 @@ export type {
   QCForcedOutcome,
   QCExplorer,
   QCExplorerResult,
+  QCApplyOptions,
+  QCChanceResult,
   QCRefusal,
+  QCMoveRefusal,
   QCExplorerEnding,
   QCPositionEval,
   QCSample
@@ -78,19 +79,7 @@ export {
 export { SDK_SPEC, type SdkSpec } from "./spec";
 export type { MatchRecordOptions } from "./record";
 
-// Research: a step-at-a-time environment, fixed-size encodings of positions
-// and moves, and match statistics.
-export {
-  QCEnv,
-  type QCChance,
-  type QCEnvEndReason,
-  type QCEnvOptions,
-  type QCEnvResult,
-  type QCRecord,
-  type QCRecordMove,
-  type QCStepOptions,
-  type QCStepResult,
-} from "./research/env";
+// Research: fixed-size encodings of positions and moves, and match statistics.
 export {
   ACTION_COUNT,
   ACTION_VERSION,
@@ -115,11 +104,11 @@ export {
   type RatedMatch,
 } from "./research/stats";
 
-// An explorer on a position, and the
-// converters between a legal-move entry and the move that plays it.
-export { createPositionExplorer } from "./standalone";
-export type { PositionInput, StandaloneOptions } from "./standalone";
-export { moveStringToChoice, toMoveChoice } from "./move-choice";
+// An explorer on a position or a record, and the reader of a move string.
+export { createPositionExplorer, readRecord } from "./standalone";
+export type { PositionInput, QCExplorerOptions, StandaloneOptions } from "./standalone";
+export type { QCRecord, QCRecordMove } from "./stack-explorer";
+export { moveStringToChoice } from "./move-choice";
 
 // Game runner (high-level API for community AI development)
 export { createGameRunner } from "./game-runner";
@@ -127,3 +116,7 @@ export type { GameRunner, PlayMatchOptions, PlayedMatch } from "./game-runner";
 
 // Players
 export { RandomPlayer } from "./adapters/random-player";
+// Bot servers in any language, reached over HTTP or one WebSocket through the bot protocol.
+export { HttpPlayerAdapter } from "./adapters/http-player";
+export { WebSocketPlayerAdapter } from "./adapters/websocket-player";
+export { BOT_PROTOCOL, QCBotError, type QCBotErrorCode } from "./adapters/bot-protocol";

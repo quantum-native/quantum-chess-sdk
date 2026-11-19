@@ -26,7 +26,7 @@ import { parseMoveString, parsePgnGames, pgnPosition } from "../src/core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "../src/quantum";
 
 import { QCEngine } from "../src/engine";
-import { legalMoveStrings, moveStringToChoice } from "../src/move-choice";
+import { moveStringToChoice } from "../src/move-choice";
 import { REFERENCE_BOT_BUILD } from "../src/reference-bot";
 import { DEFAULT_RULES } from "../src/rules-presets";
 
@@ -75,7 +75,7 @@ for (const [g, game] of games.entries()) {
     engine.initializeFromPosition({ startingFen: position.startingFen, ...(position.setupMoves ? { setupMoves: position.setupMoves } : {}), history: [] });
     for (const [i, ms] of position.history.entries()) {
       positions++;
-      for (const candidate of legalMoveStrings(engine.getView().legalMoves)) {
+      for (const { notation: candidate } of engine.getView().legalMoves) {
         const bound = boundOf(engine, quantum, candidate);
         legalMoves++;
         if (bound > limit) refused++;

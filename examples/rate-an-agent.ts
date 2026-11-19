@@ -1,14 +1,14 @@
 /**
- * Rate a bot against the reference bot, the way the specification's
- * "Reporting a result" asks: openings from the strength run, each played from
- * both sides, a new search seed per game, a ply limit, and the paired Elo with
- * its interval. Writes the games to games.pgn.
+ * Rate a bot against the reference bot, the way the rating paper's
+ * "Measuring and reporting a result" asks: openings from the strength run,
+ * each played from both sides, a new search seed per game, a ply limit, and
+ * the paired Elo with its interval. Writes the games to games.pgn.
  *
  * Usage (from a clone of this repository):
  *   npx tsx examples/rate-an-agent.ts
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { SDK_SPEC, createGameRunner, eloFromMatches, type PlayedMatch, type QCPlayer } from "../src";
+import { SDK_SPEC, createGameRunner, eloFromMatches, positionPly, type PlayedMatch, type QCPlayer } from "../src";
 import { REFERENCE_BOT_BUILD, createReferenceBot } from "../src/node";
 
 /**
@@ -17,9 +17,8 @@ import { REFERENCE_BOT_BUILD, createReferenceBot } from "../src/node";
  */
 const myBot: QCPlayer = {
   name: "two-ply",
-  control: "ai",
   async chooseMove(view, explorer) {
-    const moves = view.legalMoves.choices;
+    const moves = view.legalMoves;
     if (!explorer) return moves[0];
     const sign = view.sideToMove === "white" ? 1 : -1;
     let best = moves[0];
@@ -27,7 +26,7 @@ const myBot: QCPlayer = {
     for (const move of moves) {
       if (!explorer.apply(move).success) continue;
       let score = Infinity;
-      for (const reply of explorer.view.legalMoves.choices) {
+      for (const reply of explorer.view.legalMoves) {
         if (!explorer.apply(reply).success) continue;
         score = Math.min(score, sign * explorer.evaluate().score);
         explorer.undo();
@@ -45,7 +44,7 @@ const myBot: QCPlayer = {
 
 const DEPTH = 1;
 const OPENINGS = 10; // the strength run used all 50
-const PLY_LIMIT = 300;
+const PLY_LIMIT = 300; // plies of play after the opening
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const { openings } = JSON.parse(
   readFileSync(new URL("../research/reference-bot/openings.json", import.meta.url), "utf8"),
@@ -61,7 +60,8 @@ for (const opening of openings.slice(0, OPENINGS)) {
     try {
       const match = await runner.playMatch(myBotIsWhite ? myBot : reference, myBotIsWhite ? reference : myBot, {
         start: `position fen ${START} moves ${opening.moves.join(" ")}`,
-        maxPly: PLY_LIMIT,
+        // maxPly is a ply from the starting FEN, so the limit counts from the opening's end, ply 8.
+        maxPly: positionPly({ startingFen: START, history: opening.moves }) + PLY_LIMIT,
       });
       if (match.reason === "abort") aborted++; // a failed game, which eloFromMatches refuses
       else matches.push(match);

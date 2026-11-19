@@ -136,10 +136,10 @@ function endingResult(engine: QCEngine, measured: boolean): "white_win" | "black
 
 /**
  * Why a PGN text isn't a valid record of the format, or null when it is one:
- * the bridge's record.check, and the check QCEnv.fromRecord makes before it
- * reads a record. On top of checkGameRecord, a record must carry QCFormat,
- * say its Variant is Quantum, and name a rules version this SDK checks
- * (first number 1). `quantum` is a fresh adapter the check may use up; the
+ * the check readRecord makes before it reads a record, the bridge's
+ * record.read included. On top of checkGameRecord, a record must carry
+ * QCFormat, say its Variant is Quantum, and name a rules version this SDK
+ * checks (first number 1). `quantum` is a fresh adapter the check may use up; the
  * caller disposes of it.
  */
 export function recordProblem(pgn: string, quantum: QuantumChessAdapter): string | null {

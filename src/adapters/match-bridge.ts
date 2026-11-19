@@ -66,11 +66,12 @@ export class MatchBridge {
    * without touching the quantum adapter directly.
    */
   start(quantum: QuantumChessAdapter, adapterFactory?: QuantumAdapterFactory): QChessGameData | null {
-    this.runner = new QCMatchRunner(this.config);
+    const runner = new QCMatchRunner(this.config);
+    this.runner = runner;
 
     // Initialize synchronously so we can return the initial board state
-    this.runner.initialize(quantum, this.config);
-    const initialState = this.runner.getEngine()?.getGameData() ?? null;
+    runner.initialize(quantum, this.config);
+    const initialState = runner.getEngine()?.getGameData() ?? null;
 
     const handler: QCMatchEventHandler = async (event) => {
       switch (event.type) {
@@ -89,12 +90,13 @@ export class MatchBridge {
       }
     };
 
-    this.runPromise = this.runner.runLoop(handler, adapterFactory).catch((err) => {
+    this.runPromise = runner.runLoop(handler, adapterFactory).catch((err) => {
       this.callbacks.onError(`Match error: ${err?.message ?? err}`);
       return {
         result: null,
         reason: "abort" as const,
-        totalPly: 0,
+        // The board's ply from the starting FEN, as every result gives it.
+        totalPly: runner.getEngine()?.getGameData().board.ply ?? 0,
         moveHistory: []
       };
     });

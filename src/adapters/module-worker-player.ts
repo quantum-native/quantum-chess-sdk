@@ -24,8 +24,6 @@ type WorkerResponse =
  * by its own QuantumForge port.
  */
 export class ModuleWorkerPlayer implements QCPlayer {
-  readonly control = "ai" as const;
-
   name: string;
   author?: string;
   description?: string;

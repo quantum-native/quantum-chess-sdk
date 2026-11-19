@@ -21,8 +21,9 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { QCEnv } from "../../src/research/env";
 import { decodeAction } from "../../src/research/encoding";
+import { createPositionExplorer } from "../../src/standalone";
+import type { QCExplorer } from "../../src/types";
 
 function flag(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -38,35 +39,50 @@ function lcg(s: number) {
   return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 }
 
+/** Whether the legal action measures; every action legalActions lists is legal, so chance never refuses it. */
+function measures(explorer: QCExplorer, action: number): boolean {
+  const chance = explorer.chance(action);
+  if (!chance.success) throw new Error(`openings: chance refused legal action ${action} (${chance.refusal})`);
+  return chance.measurementPassProbability !== undefined;
+}
+
 const rand = lcg(seed);
-const env = await QCEnv.create();
 const kept: { id: number; moves: string[] }[] = [];
 const seen = new Set<string>();
 let tried = 0;
 while (kept.length < count) {
   if (++tried > count * 100) throw new Error(`openings: only ${kept.length} of ${count} after ${tried - 1} tries`);
-  env.reset();
-  let ok = true;
-  for (let i = 0; i < plies && ok; i++) {
-    const quiet = Array.from(env.legalActions()).filter((a) => env.chance(a) === null);
-    if (quiet.length === 0) ok = false;
-    else ok = !env.step(quiet[Math.floor(rand() * quiet.length)]).terminated;
+  const explorer = await createPositionExplorer(undefined, { ruleset: "split merge" });
+  try {
+    let ok = true;
+    for (let i = 0; i < plies && ok; i++) {
+      const quiet = Array.from(explorer.legalActions()).filter((a) => !measures(explorer, a));
+      if (quiet.length === 0) ok = false;
+      else {
+        const played = explorer.apply(quiet[Math.floor(rand() * quiet.length)]!);
+        if (!played.success) throw new Error(`openings: apply refused a legal quiet move (${played.refusal})`);
+        // Any ending skips the opening, so a measured one needs no drawing.
+        ok = played.ending === undefined;
+      }
+    }
+    if (!ok) continue;
+    const { gameData, sideToMove } = explorer.view;
+    const board = gameData.board;
+    const enemyKing = sideToMove === "white" ? "k" : "K";
+    const kingHangs = Array.from(explorer.legalActions()).some((a) => {
+      const m = decodeAction(a);
+      return m.type === "standard" && board.pieces[m.to] === enemyKing && (board.probabilities[m.to] ?? 0) > 0;
+    });
+    if (kingHangs) continue;
+    const moves = [...gameData.position.history];
+    const key = moves.join(" ");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push({ id: kept.length + 1, moves });
+  } finally {
+    explorer.dispose();
   }
-  if (!ok) continue;
-  const board = env.gameData.board;
-  const enemyKing = env.sideToMove === "white" ? "k" : "K";
-  const kingHangs = Array.from(env.legalActions()).some((a) => {
-    const m = decodeAction(a);
-    return m.type === "standard" && board.pieces[m.to] === enemyKing && (board.probabilities[m.to] ?? 0) > 0;
-  });
-  if (kingHangs) continue;
-  const moves = [...env.gameData.position.history];
-  const key = moves.join(" ");
-  if (seen.has(key)) continue;
-  seen.add(key);
-  kept.push({ id: kept.length + 1, moves });
 }
-env.dispose();
 
 const out = resolve(new URL(".", import.meta.url).pathname, "openings.json");
 const file = {
