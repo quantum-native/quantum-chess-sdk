@@ -21,7 +21,7 @@ undone move no longer leaves the quantum state wider.
   `@quantum-native/quantum-chess-sdk/reference/qc-rules-1.0-reference-games.json`.
 - A match's record is PGN 1.0, with the `QCFormat`, `QCRules` and
   `QCRuleset` tags, every measurement outcome and the measured ending.
-  `QCEnv.fromRecord` replays a record and refuses one with an illegal move,
+  `readRecord` replays a record and refuses one with an illegal move,
   an impossible outcome or a wrong result.
 - Explorer `undo()` is now exact across measurements, so both branches of a
   measurement can be searched on one explorer.
@@ -31,13 +31,23 @@ undone move no longer leaves the quantum state wider.
   The ended position has no legal moves, and `undo()` reopens it.
 - 50-move and threefold repetition end the game by measuring the board, as
   the rules say, and the result comes from that measurement.
-- `QCEnv`, a step-at-a-time environment: legal actions as indices,
-  observations as 21 planes of 64 floats, the exact odds of a move's
-  measurement before it is drawn, undo across measurements and measured
-  endings, clone, and fixed outcomes for search. The encodings are
-  versioned (`OBSERVATION_VERSION`, `ACTION_VERSION`).
+- The explorer plays whole games as well as a lookahead. `legalActions()`
+  gives the legal moves as action indices, `observe()` gives observations
+  as 21 planes of 64 floats, `truncated` says the ply limit cut the game
+  off, and `record()` writes the game's PGN 1.0 record. `apply` and `chance`
+  take an action index or a move object. The encodings are versioned
+  (`OBSERVATION_VERSION`, `ACTION_VERSION`).
+- `explorer.ply` is the position's ply, counted from the starting FEN: 0 at
+  the usual start, and one more for each move applied and not undone.
+  `createPositionExplorer(start?, { ruleset?, maxPly? })` and
+  `readRecord(pgn, { maxPly? })` take a ply limit, a ply counted the same
+  way. `positionPly(position)` gives a position's ply.
 - Every measured move in a match's history carries
   `measurementPassProbability`, the exact odds it had.
+- A move object can carry `meta`, what its player says about it, and a
+  match keeps it on the move's record as `QCMoveRecord.meta`.
+  `PlayedMatch.startPly` is the ply of the match's start, so the match
+  played `totalPly - startPly` moves.
 - Statistics for comparing players: `eloFromGames` and `eloFromPairs` with
   adjusted Wald intervals that keep their width at a perfect score.
 - The confidence level is an options object, `{ confidence? }`, in
@@ -47,8 +57,10 @@ undone move no longer leaves the quantum state wider.
   0 or more, and `eloFromPairs` refuses anything but five counts.
 - The reference bot's 50 openings ship in the package as
   `reference/reference-bot-openings.json`.
-- `QCEnv` no longer runs the engine out of memory on long games; it used to
-  fail around ply 159.
+- An explorer keeps its undo copies of the quantum state within a weighed
+  memory limit, about 50 MB, and undoes past them by replaying the game, so
+  the copies don't use up the engine's heap in a long game played in one
+  process.
 - `view.pairs` gives a player the joint occupancy and relative phase of
   every pair of superposed squares.
 - `playMatch` returns the game's PGN 1.0 record and can start from setup
@@ -61,24 +73,22 @@ undone move no longer leaves the quantum state wider.
   measured strength at depths 1 to 4 in the rating paper's table; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
+- A parallel match job fixes outcomes with `options.forcedOutcomes`, a
+  record from ply to outcome, since a function can't cross to a worker
+  thread. A job that can't be sent is refused before any match starts.
 - `research/` in this repository holds the scripts and the 600-game strength
   run behind the measurements the SDK and rating papers report. The npm package doesn't
   ship it.
 - A Python package, `quantum-chess-sdk` on PyPI, drives the bridge. It
   carries no engine and is under the MIT License. Its `install` command
   installs an SDK 1 release.
-- The environment's `reset()` and `clone()` build the new game before
-  touching the old one, so a refused start leaves the environment as it
-  was. `legalActions()` lists a split to two empty squares once, with the
+- `legalActions()` lists a split to two empty squares once, with the
   lower-numbered target first.
 - `playMatch` checks its starting position under Rules 1.0, and the record
   it writes carries the setup the engine played.
 - Conformance never counts a NaN, infinite or out-of-range probability as a
   match. The bridge sends observations little-endian on any host.
-- `moveStringToChoice` reads a move string into a move object, and
-  `view.legalMoves.choices` lists every legal move as one, ready to return:
-  a promotion once for each piece it can become, so a bot that picks from it
-  never plays a promotion without its piece.
+- `moveStringToChoice` reads a move string into a move object.
 - The SDK specification's test vectors ship in the package as
   `reference/qc-sdk-1.0-test-vectors.json`, with a note on their layout
   beside them. They cover the action index, observation planes, legal moves
@@ -88,16 +98,21 @@ undone move no longer leaves the quantum state wider.
   the note lists. `checkTestVectors`, in the Node entry, runs them.
 - `SDK_SPEC` also names the SDK release (`sdkRelease`) and the versions of
   the observation planes, the action index and the bridge protocol.
-- A refused move says why. The environment, the explorer and the bridge
-  share five names: `game_over`, `illegal_move`, `no_measurement`,
-  `impossible_outcome` and `size_limit`. A rider the ruleset doesn't allow
-  is an `illegal_move` in all three, and `chance` refuses what `step`
-  refuses. An explorer's refused `apply` returns `success: false` with a
+- A refused move says why. The explorer and the bridge share five names:
+  `game_over`, `illegal_move`, `no_measurement`, `impossible_outcome` and
+  `size_limit`. A rider the ruleset doesn't allow is an `illegal_move` in
+  both, and `chance` refuses with `game_over` and `illegal_move`, as `apply`
+  does. An explorer's refused `apply` returns `success: false` with a
   `refusal`, and one that fixed an outcome the position can't give is
   refused instead of played.
+- A start that doesn't read, or doesn't replay, is refused with a
+  `QCRefusalError` of code `bad_start`, by `createPositionExplorer`,
+  `readRecord` and `playMatch`.
 - The bridge reads a move string against the board, so a string with the
   wrong piece letter is an `illegal_move`, and it accepts a start written
-  without the word `position`.
+  without the word `position`. It refuses a move string that carries an
+  outcome mark, `.m1` or `.m0`, with `bad_move`: a move's outcome is
+  `explorer.apply`'s `outcome`.
 - The bridge's `record.read` refuses a record with no `QCFormat` tag, one
   whose `Variant` isn't `Quantum`, and one played under a rules version
   whose first number isn't 1.
@@ -109,129 +124,124 @@ undone move no longer leaves the quantum state wider.
 - An explorer's view carries the game's history, followed by the moves
   applied on the explorer. A measuring move's record there has its
   `measurementPassProbability`.
-- A match releases every simulation it makes when a game
-  ends. A step whose ending measurement fails leaves the environment's game
-  as it was.
-- A step can fix the outcomes of an ending by measurement with `ending`, a
-  list of `{ square, outcome }` in square order, as a step reports them, so a
-  recorded game replays to its recorded end; the bridge's `env.step` and
-  Python's `Env.step` take it too.
-- `QCEnv.fromRecord(pgn)` and the bridge's `record.read` read a record into
-  its start, its moves with their action indices and outcomes, and its
-  ending. The specification now says what `env.record` writes.
-- `explorer.chance(choice)` gives a move's measurement odds before it is
-  played, as the environment's `chance` does.
+- A match releases every simulation it makes when a game ends.
+- `apply` draws the measurement of a fifty-move or repetition ending the
+  move reaches with `endingMeasurement`: `"random"` has the engine draw it,
+  `{ numbers }` draws it from the caller's numbers in [0, 1), and a list of
+  `{ square, outcome }` in square order fixes its outcomes, so a recorded
+  game replays to its recorded end. The bridge's `explorer.apply` and
+  Python's `Explorer.apply` take it too.
+- `readRecord(pgn)` and the bridge's `record.read` read a record into its
+  start, its moves with their action indices and outcomes, and its ending.
+  `readRecord` resolves to `{ explorer, moves, endingMeasurement }`, with
+  the explorer at the record's start under its ruleset. The specification
+  says what `record()` writes.
+- `explorer.chance(move)` gives a move's pass probability before it is
+  played, as `{ success, refusal?, measurementPassProbability? }`. A move
+  that doesn't measure has no `measurementPassProbability`.
 - `eloFromMatches(matches, player)` rates a player from played matches: its
   counts, and the Elo over the seat-swapped pairs its matches make.
 - A match no longer writes the board to the console when a king is captured.
 - The statistics refuse inputs that give no answer: `eloFromGames` and
   `eloFromPairs` for counts that sum to 0.
+- Bot protocol 1, which the specification defines, lets a bot written in
+  any language play matches as a server. `HttpPlayerAdapter` and
+  `WebSocketPlayerAdapter` speak it: each turn sends the position string,
+  the ruleset, the side to move, the board, the legal moves as move strings
+  and the clock, and the server answers with a move string. Both wait
+  `timeoutMs` for an answer, 30 seconds unless set.
+- A bot player that gets no move from its server throws a `QCBotError`,
+  whose `code` is `bot_timeout`, `bot_unreachable`, `bot_http_status`,
+  `bot_bad_reply`, `bot_error` or `bot_disconnected`, and the match ends
+  with `player_exception`. `BOT_PROTOCOL` is the protocol's version, 1. The
+  main entry exports both players, `QCBotError` and `BOT_PROTOCOL`.
 
 **Breaking:**
 
 - Node 22 or later.
 - A match's result is `result`, `"white_win"`, `"black_win"` or `"draw"`,
-  the words the environment and the explorer's odds use (was `winner`,
+  the words the explorer's odds use (was `winner`,
   `"white"`/`"black"`/`"draw"`). A match stopped with the reason `abort` or
   `max_ply` has `result: null`. An aborted match is a failed game; a
   ply-limit stop is one you count as you choose, and say how.
 - One measurement outcome: the explorer fixes one with `outcome: "m1"` or
-  `"m0"`, as a step does (was `forceMeasurement: "pass"`/`"fail"`), and its
+  `"m0"` (was `forceMeasurement: "pass"`/`"fail"`), and its
   result's `measured` is `wasMeasurement`, as on the move record. `QCMoveRecord.wasBlocked` is gone;
-  a failed move has `measurementPassed: false`. The explorer's ending odds
-  are `{ white_win, black_win, draw }`.
-- A step's result holds the move's record and no longer repeats it:
-  `measured`, `passed` and `passProbability` are gone, read
-  `move.wasMeasurement`, `move.measurementPassed` and
-  `move.measurementPassProbability`. The bridge's step reply uses those
-  three names too, and its state's `ply` is `pliesPlayed`, as is the
-  environment's getter.
-- One refusal type, `QCRefusal`, and one error, `QCRefusalError`, replace
-  `QCMoveRefusal`, `QCEnvRefusal` and `QCEnvError`. `playMatch` rejects an
-  unreadable start, or one that doesn't replay, with `QCRefusalError` of
-  code `bad_start`.
-- A record's `Site` is `chess.quantumnative.io`, and its `Event` is the
-  event the caller names, or PGN's `"?"` when none is given. The bridge's
-  `env.record` and Python's `Env.record` take an optional `event`.
+  a failed move has `measurementPassed: false`.
+- `view.legalMoves` is one list of move objects, `readonly QCLegalMove[]`
+  (was a `QCLegalMoveSet` of `standard`, `splits` and `merges` with
+  `count`). Each is ready to pass to `apply` or return from `chooseMove`,
+  and carries `piece`, `notation`, `measures` and `measuresSuperposition`.
+  A promotion is listed once for each piece it can become, and a promotion
+  without its piece is an illegal move. `QCLegalMoveSet`, `QCMoveOption`,
+  `QCSplitOption`, `QCMergeOption`, `buildLegalMoveSet` and `toMoveChoice`
+  are gone.
+- `QCPlayer` has no `control` field. A match gives an explorer to every
+  player each turn, where it gave one only to a player whose `control` was
+  `"ai"`.
+- `HttpPlayerAdapter` and `WebSocketPlayerAdapter` speak bot protocol 1. The
+  HTTP player used to post `{ view, clock }` and read a move object, and the
+  WebSocket player sent `{ type, requestId, view, clock }` and read
+  `{ requestId, choice }`. A server written for them needs the new messages.
+- A record's `Site` is `chess.quantumnative.io` (was `quantumchess.net`),
+  and its `Event` is the event the caller names, or PGN's `"?"` when none
+  is given (was `Quantum Chess Game`). The bridge's `explorer.record` and
+  Python's `Explorer.record` take an optional `event`.
 - A start's FEN is checked in every field, not only the board: six fields,
   side to move `w` or `b`, castling `-` or `KQkq` in that order, en passant
   `-` or a square on rank 3 or 6, and whole-number counters with the move
-  number 1 or more. Anything else is `bad_start`, in the environment, the
+  number 1 or more. Anything else is `bad_start`, in the explorer, the
   bridge and `playMatch`.
 - `playMatch` takes the ruleset by name, `ruleset: "split merge"`, in place
   of `rules` and `classicalOnly`, and one `start`, a position string or a
-  `QChessPosition`, in place of `startingFen`, `setupMoves` and `history`.
-  A start's recorded ending measurement is kept, not drawn again. `QCEnv`
-  takes `ruleset` by name too, and the view has `ruleset`.
-- A FEN alone is a position string. `parsePositionStringOrFen` is gone.
+  `QChessPosition`, in place of `startingFen` and `history`.
+  A start's recorded ending measurement is kept, not drawn again. The view
+  has `ruleset`.
+- A FEN alone is a position string, and `parsePositionString` reads one.
 - A ruleset name is written one way, its words in order with single spaces.
-  `" split  merge"` is refused, by `playMatch`, `QCEnv` and the bridge's
-  `bad_ruleset`. `createPositionExplorer` takes `ruleset`, a name, in place
-  of `rules`, and
+  `" split  merge"` is refused, by `playMatch`, `createPositionExplorer`
+  and the bridge's `bad_ruleset`. `createPositionExplorer` takes `ruleset`,
+  a name, in place of `rules`, and
   `CLASSICAL_RULES` is no longer exported.
 - The tournament runner is gone: `QCTournamentRunner`, its types,
   `computeStandings` and the pairing functions. Two of its four formats never
   ran. Play the games with `playMatchesInParallel` and rate each pair of
   players with `eloFromMatches`.
 - A player that throws while choosing ends the match `player_exception`,
-  whatever the error. The reason `oom` is gone; the match diagnostics still
-  say `search_oom` when the search ran out of memory.
-- `createReferenceBot` takes only `depth`, `seed` and `name`. `quantum`,
-  `maxTimeMs` and `wasmDir` made a bot that wasn't the reference bot.
+  whatever the error, unless the simulator ran out of memory. A match whose
+  simulator runs out of memory, in a move it plays or in a player's
+  lookahead, ends with the reason `abort` and no result. The reason `oom`
+  is gone; the match diagnostics still say `search_oom` or
+  `execution_oom`.
 - An explorer's `apply` result no longer has `explorer`: it was always the
   explorer you called. `evaluate()` no longer has `isCheckmate` and
   `isStalemate`; read the explorer's `ending`.
+- `fork()` returns one explorer (was `fork(count?)`, an array).
 - `QCMoveRecord.notation` is gone. It always equalled `moveString`.
-- `QCEnv.encodeAction` is gone; call `encodeAction`. `playMatch` no longer
-  takes `moveDelayMs`.
+- `playMatch` no longer takes `moveDelayMs`.
 - The main entry exports what the SDK specification's Appendix A lists, the
   helpers it names and the types their signatures use, and no longer
-  re-exports the core and quantum packages: 29 runtime names, down from 242.
-  Gone among others: `SDK_RELEASE` and `BRIDGE_PROTOCOL` (read `SDK_SPEC`),
-  `QCMatchRunner` (call `playMatch`), the human, HTTP, WebSocket, worker and
-  xboard player classes and `loadCustomAI` (write a `QCPlayer` whose
-  `chooseMove` calls your bot), the king guard's helpers, the ruleset tag
-  helpers, `StackExplorer`'s classes and `createStackExplorer`.
+  re-exports the core and quantum packages: 32 runtime names, down from 113.
+  Gone among others: `QCMatchRunner` (call `playMatch`), the human and
+  worker player classes and `loadCustomAI` (write a `QCPlayer` whose
+  `chooseMove` calls your bot), `StackExplorer` and `createStackExplorer`.
 - The engine is no longer exported: `QCEngine`, the quantum adapter,
   `loadQCGameModule`, `createAnalysisEngine` and `DEFAULT_RULES`. Open a
-  position with `createPositionExplorer` or `QCEnv`. `checkReferenceGames`
+  position with `createPositionExplorer`. `checkReferenceGames`
   and `checkTestVectors` load the engine themselves and resolve to their
-  mismatches, the bridge's `BridgeSession.create()` starts a session, and
-  `QCEnv.create` no longer takes `quantumFactory`.
+  mismatches, and the bridge's `BridgeSession.create()` starts a session.
 - `PureSDKAdapter`, the bundled search bot, is gone. Its moves hung on a
   time limit, so they depended on the machine; the reference bot is the
   opponent a result is measured against.
-- Also gone: `checkGameRecord` and `RecordRefusedError` (use
-  `QCEnv.fromRecord`), `matchRecordPgn` (a match returns its `pgn`),
-  `rulesForRuleset`, `legalChoices` (read `legalMoves.choices`), the action
-  index's `ACTION_*_BASE` offsets, the conversions `scoreFromElo`,
-  `eloFromScore`, `normalQuantile` and `pairCounts`, and, from the Node
-  entry, `NodeXBoardAdapter`, `REFERENCE_BOT_POLICY`,
-  `REFERENCE_BOT_STRENGTH`, `verifyReferenceBotBuild` (the bot checks its
-  build when it starts), `BridgeRequestError` and `TEST_VECTORS_FORMAT`.
-- The bridge's `record.check` is gone: `record.read` refuses the same
-  records with `bad_start`, and Python's `check_record` calls it.
-- The bridge refuses a move string that carries an outcome mark, `.m1` or
-  `.m0`, with `bad_move`: give a step's outcome as `outcome`. A step's reply
-  still writes the mark on `move`. `hello` no longer repeats the versions in
-  `spec`, and has no `defaultRuleset`.
-- The coherence a square pair reports is null below the rules' ε (was 1e-6).
 - The clock starts with the game's first move, so nobody is charged for the
   think before it, and the increment is added in full after each move, with
   no cap. A time control is `{ initialSeconds, incrementSeconds }`.
-- A bridge error is `{"code", "message"}`, where it was a string. The Python
-  client's `BridgeError` carries the code as `code`.
 - An explorer's `undo()` returns whether it took a move back.
-- An explorer's `depth` counts the moves applied on it and not undone. It is
-  0 on a new explorer and on a new fork. `StackExplorer.undoDepth` is gone;
-  read `depth`.
+- `explorer.depth` is gone; read `explorer.ply`.
 - A player that returns no move object loses by an illegal move.
-- Game endings and goals use the rules' words. `QCGameResult.reason` and
-  the environment's `reason` say `king_capture` (was `checkmate`) and
-  `no_legal_move` (was `stalemate`), and `RulesConfig.objective` is
-  `"king_capture"` (was `"checkmate"`). `currentObjective` and
-  `withCurrentObjective` read a stored rules object that still has the old
-  name.
+- Game endings and goals use the rules' words. `QCGameResult.reason` says
+  `king_capture` (was `checkmate`) and `no_legal_move` (was `stalemate`),
+  and `RulesConfig.objective` is `"king_capture"` (was `"checkmate"`).
 - Riders follow Rules 1.0. A phase rotation is `.p<degrees>` (`.p90` for a
   quarter turn, was `.p1`), and `.a<millidegrees>` is gone. A split share is
   `.s<percent>` (`.s25`, was `.s2500`).
@@ -241,23 +251,20 @@ undone move no longer leaves the quantum state wider.
   number is an illegal move, where it used to be rounded.
   `normalizeSplitFraction`, `SPLIT_FRACTION_SCALE`, `STANDARD_SPLIT_FRACTION`,
   `PHASE_MILLIDEGREES_PER_QUARTER` and `phaseQuartersToMillidegrees` are
-  replaced by `normalizeSplitShare`, `SPLIT_SHARE_SCALE`,
-  `STANDARD_SPLIT_SHARE`, `PHASE_DEGREES_PER_QUARTER` and
-  `phaseQuartersToDegrees`.
+  gone.
 - `RulesConfig.allowCastling` is gone. Castling is always part of the rules.
 - `QCMoveChoice` no longer takes `_forceMeasurement`. Only the code that
-  builds a match fixes outcomes, through `QCMatchConfig.forcedOutcome`.
-- `createExplorer` and `QCExplorerImpl` are gone; use `createPositionExplorer`.
-- `QCExplorer` has an `ending` property, and `QCPositionEval` an `ending`
-  field. An explorer you write yourself must provide it.
-- A parallel match job fixes outcomes with `options.forcedOutcomes`, a
-  record from ply to outcome, since a function can't cross to a worker
-  thread. A job that can't be sent is refused before any match starts.
-- `isFiftyMoveDraw`, `pgnToMoveStrings`, `applyClassicalShadowMove` and the
-  incremental `zobrist*` helpers are gone. Read a record's position with
-  `pgnPosition`.
-- A match with no `maxPly` has no ply cap. `createGameRunner().playMatch`
-  still caps bot games at `BOT_MATCH_MAX_PLY` (500) unless told otherwise.
+  builds a match fixes outcomes, through `playMatch`'s `forcedOutcome`.
+- `QCExplorer` has `chance`, `ply`, `ending`, `truncated`, `legalActions`,
+  `observe`, `record` and `dispose`, and `QCPositionEval` an `ending`
+  field. An explorer you write yourself must provide them.
+- `isFiftyMoveDraw`, `pgnToMoveStrings` and `applyClassicalShadowMove` are
+  gone. Read a record's position with `pgnPosition`.
+- `playMatch` stops a match at the start's ply plus 500 unless `maxPly`
+  says otherwise (was ply 500, whatever the start).
+- A move event's `legalMoveCount` is the number of the mover's legal moves
+  (was an object of counts). `QCGameResult.quantumPeaks`, the diagnostics'
+  `quantumState` and a move event's `quantumHealth` are gone.
 
 **License.** The engines are now under the Quantum Native Engine License
 2.0, which replaces version 1.0's list of allowed purposes. You may use the
