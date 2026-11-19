@@ -2,7 +2,7 @@
 
 The SDK runs under Node; this module starts ``node`` on the SDK's bridge
 script and exchanges one JSON line per request. The engine stays inside the
-npm package, under its own licence: this package contains no engine and
+npm package, under its own license: this package contains no engine and
 downloads nothing on its own. Install the SDK with npm, or run
 ``python -m quantum_chess_sdk install``, which runs npm for you.
 

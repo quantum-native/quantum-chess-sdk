@@ -139,7 +139,7 @@ with the ending measurement, replays the game.
 
 The SDK paper specifies the planes, the action index and the bridge in full.
 
-## Licence
+## License
 
 This package is MIT. The engine it drives is not: it is licensed by the npm
 package's `LICENSE.md` (the Quantum Native Engine License).

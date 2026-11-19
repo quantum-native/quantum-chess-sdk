@@ -284,7 +284,7 @@ bot.dispose();   // it runs its engine in a worker thread; the process stays up 
 
 The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20) and a search seed (default 1). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error. Given the same game, it plays the same moves on any machine, so a result against it can be reproduced from the game's record. The seed breaks the engine's ties and has no say in the measurements.
 
-`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The rating paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Only depth 4 against depth 2 has an interval that excludes 0. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
+`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The rating paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Only depth 4 against depth 2 has an interval that excludes 0, and the depths don't fall on one scale, so a published result is measured against depth 2 alone, the rating paper's **standard depth**. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
 
 ### Many matches at once
 
@@ -310,7 +310,7 @@ import { createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
 import myBot from "./my-bot.js";
 
 export function createPlayer(spec) {
-  return spec === "mine" ? myBot : createReferenceBot({ depth: 1 });
+  return spec === "mine" ? myBot : createReferenceBot({ depth: 2 });
 }
 ```
 
@@ -320,12 +320,13 @@ Node loads that module in the worker without your TypeScript loader, so give it 
 
 This section takes a bot to a rating against the reference bot that another researcher can reproduce. The rating paper's sections "The reference bot" and "Measuring and reporting a result" set the method:
 
-1. **Openings.** Play from the 50 openings of the reference bot's strength run, `reference/reference-bot-openings.json` in the package, `{ "openings": [{ "id", "moves": [...] }, ...] }`. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
-2. **Seats.** Play each opening twice, once from each side. The two games are a **seat-swapped pair**, the unit `eloFromMatches` rates.
-3. **Seeds and limit.** Give the reference bot a new search seed in each game. Stop each game 300 plies after its opening, the match option `maxPly: 308`, since `maxPly` is a ply from the starting FEN and the openings end at ply 8. `eloFromMatches` counts a game the limit stopped as a draw.
-4. **Report** the SDK's versions (`SDK_SPEC`), the reference bot's build, depth and seeds, the openings, the ply limit and how a stopped game counts, and the paired Elo with its interval. Publish the games' records, so anyone can replay them.
+1. **Opponent.** Play the reference bot at the standard depth, 2, in every game.
+2. **Openings.** Play from the 50 openings of the reference bot's strength run, `reference/reference-bot-openings.json` in the package, `{ "openings": [{ "id", "moves": [...] }, ...] }`. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
+3. **Seats.** Play each opening twice, once from each side. The two games are a **seat-swapped pair**, the unit `eloFromMatches` rates.
+4. **Seeds and limit.** Give the reference bot a new search seed in each game. Stop each game 300 plies after its opening, the match option `maxPly: 308`, since `maxPly` is a ply from the starting FEN and the openings end at ply 8. `eloFromMatches` counts a game the limit stopped as a draw.
+5. **Report** the SDK's versions (`SDK_SPEC`), the reference bot's build and seeds, the openings, the ply limit and how a stopped game counts, and the paired Elo with its interval. Publish the games' records, so anyone can replay them.
 
-The program below does this at depth 1 from 10 openings, 20 games. [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`. The program reads the openings from the installed package.
+The program below does this from 10 openings, 20 games. [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`. The program reads the openings from the installed package.
 
 ```typescript
 import { readFileSync, writeFileSync } from "node:fs";
@@ -334,7 +335,7 @@ import { SDK_SPEC, createGameRunner, eloFromMatches, positionPly, type PlayedMat
 import { REFERENCE_BOT_BUILD, createReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
 import myBot from "./my-bot.js";
 
-const DEPTH = 1;
+const DEPTH = 2;   // the standard depth
 const OPENINGS = 10;   // the strength run used all 50
 const PLY_LIMIT = 300;   // plies of play after the opening
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -378,18 +379,18 @@ console.log({
 });
 ```
 
-With the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, it takes four to six minutes, printing a line per game, and ends with `SDK_SPEC`, the settings and counts like these:
+With the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, it takes a few minutes, two and a half to nine in our runs, printing a line per game, and ends with `SDK_SPEC`, the settings and counts like these:
 
 ```
-  wins: 0,
-  draws: 3,
-  losses: 17,
+  wins: 1,
+  draws: 1,
+  losses: 18,
   aborted: 0,
-  score: 0.075,
-  elo: '-436 (95%: -736 to -91), over 10 seat-swapped pairs'
+  score: 0.07500000000000001,
+  elo: '-436 (95%: -852 to -86), over 10 seat-swapped pairs'
 ```
 
-The counts differ from run to run, because a match draws its measurements at random: another run gave 6 draws, 14 losses and −301 (−432 to −58). The greedy bot loses all 20 games. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number. More openings narrow the interval. Against more than one depth, rate each match on its own, as the rating paper's table of the strength run does.
+The counts differ from run to run, because a match draws its measurements at random: another run gave 1 win, 19 losses and −512 (−∞ to −98). The greedy bot loses all 20 games. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number. More openings narrow the interval.
 
 For hundreds of games, use `playMatchesInParallel` with a player spec that carries the seed, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
 

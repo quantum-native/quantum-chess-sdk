@@ -70,7 +70,8 @@ undone move no longer leaves the quantum state wider.
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
   at a fixed depth and engine seed with a one-ply king guard, reading no
   clock, so a result against it can be reproduced on any machine, with
-  measured strength at depths 1 to 4 in the rating paper's table; and the bridge
+  measured strength at depths 1 to 4 in the rating paper's table, and results
+  measured against depth 2, the rating paper's standard depth; and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
   pipe.
 - A parallel match job fixes outcomes with `options.forcedOutcomes`, a

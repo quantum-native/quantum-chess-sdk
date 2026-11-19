@@ -42,7 +42,7 @@ const myBot: QCPlayer = {
   },
 };
 
-const DEPTH = 1;
+const DEPTH = 2;   // the standard depth
 const OPENINGS = 10; // the strength run used all 50
 const PLY_LIMIT = 300; // plies of play after the opening
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
