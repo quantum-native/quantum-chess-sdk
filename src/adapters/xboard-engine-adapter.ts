@@ -17,6 +17,8 @@ export interface XBoardSearchSettings {
   difficulty?: number;
   quantumEnabled?: boolean;
   taste?: Readonly<AqaqaqTaste>;
+  /** False: this search generates no split or merge for either side. It doesn't carry over. */
+  quantumMoves?: boolean;
 }
 
 /** The QCE and full-movegen plies one search runs at. */
@@ -102,11 +104,16 @@ export abstract class XBoardEngineAdapter {
     if (options.quantumEnabled !== undefined) this.quantumEnabled = options.quantumEnabled;
   }
 
-  /** Everything setOptions sends for a search by `side` with `taste` at `plies`. */
-  protected optionSet(side: "w" | "b", taste: Readonly<AqaqaqTaste>, plies: Readonly<EnginePlies>): EngineOptionSet {
+  /**
+   * Everything setOptions sends for a search by `side` with `taste` at
+   * `plies`; `quantumMoves` false takes splits and merges from both sides.
+   * Every caller passes it, so no adapter can drop a search's cutoff.
+   */
+  protected optionSet(side: "w" | "b", taste: Readonly<AqaqaqTaste>, plies: Readonly<EnginePlies>, quantumMoves: boolean): EngineOptionSet {
     return {
       side,
       taste,
+      quantumMoves,
       difficulty: this.difficulty,
       quantumEnabled: this.quantumEnabled,
       qcePly: plies.qcePly,

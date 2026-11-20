@@ -59,6 +59,15 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
   /** The game's clock is not read. */
   readsClock: false,
   /**
+   * With more squares than this in superposition, the bot considers no
+   * split or merge for either side, in its search or in its move, until
+   * measurements bring the count back down. A fixed-depth search grows with
+   * every quantum move it tries on a heavily superposed board: at depth 4,
+   * every sampled search at 15 superposed squares or fewer took under five
+   * seconds, and some at 19 ran past a minute (one ran past the safety cap).
+   */
+  quantumCutoff: 12,
+  /**
    * The safety cap on one move's thinking, in ms: thirty minutes. It only
    * stops a search that runs away; a search it cuts short is the bot's
    * error, never a move.
@@ -145,6 +154,7 @@ class ReferenceBot implements QCPlayer {
       kingGuard: REFERENCE_BOT_POLICY.kingGuard,
       guardTimeLimit: REFERENCE_BOT_POLICY.guardTimeLimit,
       fixedDepthOnly: REFERENCE_BOT_POLICY.fixedDepthOnly,
+      quantumCutoff: REFERENCE_BOT_POLICY.quantumCutoff,
     });
   }
 

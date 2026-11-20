@@ -63,6 +63,8 @@ interface AISearchOptions {
   /** The bot's taste, for its own move searches. Absent = neutral, which
    *  every analysis and eval search is. */
   taste?: Readonly<AqaqaqTaste>;
+  /** False: this search generates no split or merge for either side. Absent = true. */
+  quantumMoves?: boolean;
 }
 
 
@@ -309,7 +311,7 @@ export class NodeXBoardAdapter extends XBoardEngineAdapter implements EnginePort
       answer = await driver.searchMove({
         position: fed,
         // The taste is the searching side's.
-        options: this.optionSet(this.searchSide, taste, this.plies()),
+        options: this.optionSet(this.searchSide, taste, this.plies(), options.quantumMoves ?? true),
         timeMs: options.maxTimeMs,
         depth: options.maxDepthPly,
         multiPV: options.multiPV,
@@ -470,7 +472,7 @@ export class NodeXBoardAdapter extends XBoardEngineAdapter implements EnginePort
     // The engine's stdin is a queue, so nothing sent before its main loop
     // reads is lost; the handshake waits on the engine's own answers
     // (feature done=1, then a pong) where it once slept 200, 100 and 50 ms.
-    await driver.handshake(this.ponder, this.optionSet("w", NEUTRAL_AQAQAQ_TASTE, this.plies()));
+    await driver.handshake(this.ponder, this.optionSet("w", NEUTRAL_AQAQAQ_TASTE, this.plies(), true));
   }
 
   private async startInProcess(): Promise<void> {

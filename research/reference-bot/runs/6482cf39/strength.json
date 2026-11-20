@@ -9,12 +9,17 @@
     "strength": 100
   },
   "spec": {
+    "sdkRelease": "1.0.0",
     "rulesVersion": "1.0",
     "pgnFormatVersion": "1.0",
-    "engineSha256": "53bcb4fd50fe9c2a9c744b18b15dbb33d0fb26e6e6dcd7261682acf665c5ad1d"
+    "engineSha256": "53bcb4fd50fe9c2a9c744b18b15dbb33d0fb26e6e6dcd7261682acf665c5ad1d",
+    "observationVersion": 1,
+    "actionVersion": 1,
+    "bridgeProtocol": 1,
+    "botProtocol": 1
   },
   "source": {
-    "commit": "ae51ac7102967f84cb567a554968732bd467ef7c",
+    "commit": "1999484a5ba113716a1057b97c0dbaba05725c56",
     "dirty": false
   },
   "policy": {
@@ -24,11 +29,12 @@
     "kingGuard": true,
     "guardTimeLimit": false,
     "readsClock": false,
+    "quantumCutoff": 12,
     "safetyCapMs": 1800000
   },
   "node": "v26.13.0",
-  "workers": 5,
-  "date": "2026-11-11",
+  "workers": 8,
+  "date": "2026-11-20",
   "method": {
     "gamesPerPair": 100,
     "openings": {
@@ -41,135 +47,96 @@
     "colours": "each opening once from each side",
     "seeds": "each seat its own engine seed, by game",
     "measurements": "drawn by the engine",
-    "rating": "Bradley-Terry (Hunter's MM), d1 fixed at 0, 1 virtual draw per pair; a capped game counts as a draw",
-    "interval": "95% percentile bootstrap over openings (all of an opening's games together), 10000 resamples, the same prior in each",
-    "pairs": "per pair of depths: Elo of the deeper from opening pairs (eloFromPairs, adjusted Wald)"
+    "pairs": "per pair of depths: Elo of the deeper from opening pairs (eloFromMatches, paired: eloFromPairs, adjusted Wald); a capped game counts as a draw"
   },
-  "minutes": 159.2,
+  "minutes": 11,
   "errors": 0,
-  "guardMoves": 349,
+  "guardMoves": 320,
   "reasons": {
-    "king_capture": 374,
-    "fifty_move": 137,
-    "repetition": 40,
-    "measurement": 38,
-    "max_ply": 10,
-    "annihilation": 1
+    "king_capture": 384,
+    "max_ply": 9,
+    "fifty_move": 115,
+    "repetition": 48,
+    "measurement": 44
   },
-  "table": [
-    {
-      "depth": 1,
-      "elo": 0,
-      "low": 0,
-      "high": 0,
-      "games": 300
-    },
-    {
-      "depth": 2,
-      "elo": -5.2,
-      "low": -51.6,
-      "high": 41.1,
-      "games": 300
-    },
-    {
-      "depth": 3,
-      "elo": 43.4,
-      "low": -2.6,
-      "high": 91,
-      "games": 300
-    },
-    {
-      "depth": 4,
-      "elo": 73.2,
-      "low": 22.6,
-      "high": 126.6,
-      "games": 300
-    }
-  ],
   "pairs": [
     {
       "deeper": 2,
       "shallower": 1,
-      "wins": 41,
-      "draws": 31,
+      "wins": 35,
+      "draws": 37,
       "losses": 28,
       "openingPairs": 50,
       "distinctGames": 100,
       "capped": 1,
-      "elo": 45.4,
-      "low": -16.4,
-      "high": 103.3
+      "elo": 24.4,
+      "low": -29.4,
+      "high": 75.7
     },
     {
       "deeper": 3,
       "shallower": 1,
-      "wins": 46,
-      "draws": 25,
-      "losses": 29,
-      "openingPairs": 50,
-      "distinctGames": 100,
-      "capped": 0,
-      "elo": 59.6,
-      "low": -4.1,
-      "high": 118.2
-    },
-    {
-      "deeper": 4,
-      "shallower": 1,
-      "wins": 40,
-      "draws": 22,
-      "losses": 38,
-      "openingPairs": 50,
-      "distinctGames": 100,
-      "capped": 0,
-      "elo": 6.9,
-      "low": -56.4,
-      "high": 69.8
-    },
-    {
-      "deeper": 3,
-      "shallower": 2,
-      "wins": 45,
+      "wins": 52,
       "draws": 21,
-      "losses": 34,
+      "losses": 27,
       "openingPairs": 50,
       "distinctGames": 100,
-      "capped": 3,
-      "elo": 38.4,
-      "low": -22.5,
-      "high": 95.9
+      "capped": 0,
+      "elo": 88.7,
+      "low": 20.4,
+      "high": 149.5
     },
     {
       "deeper": 4,
-      "shallower": 2,
-      "wins": 60,
-      "draws": 20,
-      "losses": 20,
+      "shallower": 1,
+      "wins": 51,
+      "draws": 21,
+      "losses": 28,
       "openingPairs": 50,
       "distinctGames": 100,
       "capped": 1,
-      "elo": 147.2,
-      "low": 70.8,
-      "high": 210.8
+      "elo": 81.4,
+      "low": 13.4,
+      "high": 142.5
+    },
+    {
+      "deeper": 3,
+      "shallower": 2,
+      "wins": 49,
+      "draws": 22,
+      "losses": 29,
+      "openingPairs": 50,
+      "distinctGames": 100,
+      "capped": 2,
+      "elo": 70.4,
+      "low": 5.2,
+      "high": 129.5
+    },
+    {
+      "deeper": 4,
+      "shallower": 2,
+      "wins": 56,
+      "draws": 17,
+      "losses": 27,
+      "openingPairs": 50,
+      "distinctGames": 100,
+      "capped": 1,
+      "elo": 103.7,
+      "low": 39.8,
+      "high": 157.5
     },
     {
       "deeper": 4,
       "shallower": 3,
-      "wins": 44,
-      "draws": 22,
-      "losses": 34,
+      "wins": 53,
+      "draws": 19,
+      "losses": 28,
       "openingPairs": 50,
       "distinctGames": 100,
-      "capped": 5,
-      "elo": 34.9,
-      "low": -29.6,
-      "high": 96.5
+      "capped": 4,
+      "elo": 88.7,
+      "low": 23.9,
+      "high": 145.4
     }
-  ],
-  "refit": {
-    "date": "2026-11-12",
-    "resamples": 10000,
-    "fields": "table, method.interval",
-    "from": "games.json, no game played again"
-  }
+  ]
 }

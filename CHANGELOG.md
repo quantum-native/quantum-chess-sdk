@@ -69,7 +69,8 @@ undone move no longer leaves the quantum state wider.
   `playMatchesInParallel` plays many matches across worker threads;
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
   at a fixed depth, 2 unless given, and engine seed with a one-ply king
-  guard, reading no clock, so a result against it can be reproduced on any
+  guard and no split or merge past 12 superposed squares, reading no
+  clock, so a result against it can be reproduced on any
   machine, with measured strength at depths 1 to 4 in the rating paper's
   table, and results measured against depth 2, the rating paper's standard
   depth; `rateAgainstReferenceBot(player, options?)` runs the rating

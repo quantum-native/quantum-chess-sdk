@@ -2,15 +2,15 @@
   "limit": 100000,
   "run": "research/reference-bot/runs/6482cf39/games.pgn",
   "games": 600,
-  "positions": 70353,
-  "legalMoves": 12984232,
+  "positions": 68590,
+  "legalMoves": 10824792,
   "refused": 0,
   "played": {
-    "largest": 24504,
-    "at": "game 532, ply 293, f7-d5.m1"
+    "largest": 1504,
+    "at": "game 559, ply 180, g6-f5.m1"
   },
   "legal": {
-    "largest": 45056,
-    "at": "game 532, ply 303, a1-h8"
+    "largest": 2240,
+    "at": "game 559, ply 185, d4-h4"
   }
 }

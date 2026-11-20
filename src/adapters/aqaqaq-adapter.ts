@@ -1,4 +1,4 @@
-import type { QChessGameData } from "../core";
+import { isSuperposed, type QChessGameData } from "../core";
 import type {
   QCPlayer,
   QCEngineView,
@@ -60,7 +60,8 @@ const TASTE_RANGES = {
 /**
  * The engine options a search sends for `taste`, the searching side being
  * `side`, in a game whose quantum rules are `quantumEnabled`. The opponent
- * keeps quantum moves whatever the taste; correct measure eval only matters
+ * keeps quantum moves whatever the taste; `quantumMoves` false takes them
+ * from both sides for this one search. Correct measure eval only matters
  * when there are measurements to score. Both xboard adapters send these.
  *
  * Throws on a number the engine would refuse: it keeps the previous value
@@ -70,6 +71,7 @@ export function tasteEngineOptions(
   taste: Readonly<AqaqaqTaste>,
   side: "w" | "b",
   quantumEnabled: boolean,
+  quantumMoves = true,
 ): Array<[name: string, value: string]> {
   for (const [key, [lo, hi]] of Object.entries(TASTE_RANGES)) {
     const value = taste[key as keyof typeof TASTE_RANGES];
@@ -77,10 +79,11 @@ export function tasteEngineOptions(
       throw new RangeError(`taste ${key}=${value}: the engine takes an integer ${lo}..${hi}`);
     }
   }
-  const own = quantumEnabled && taste.ownQuantum;
+  const both = quantumEnabled && quantumMoves;
+  const own = both && taste.ownQuantum;
   const options: Array<[string, string]> = [
-    ["White quantum", String(side === "w" ? own : quantumEnabled)],
-    ["Black quantum", String(side === "b" ? own : quantumEnabled)],
+    ["White quantum", String(side === "w" ? own : both)],
+    ["Black quantum", String(side === "b" ? own : both)],
   ];
   if (quantumEnabled) options.push(["Correct measure eval", String(taste.correctMeasureEval)]);
   options.push(
@@ -127,6 +130,12 @@ export interface EnginePort {
     legalMoves?: string[];
     /** xboard adapters only: the bot's taste for this search. Absent = neutral. */
     taste?: Readonly<AqaqaqTaste>;
+    /**
+     * xboard adapters only: false searches no split or merge for either
+     * side, this search only; the game's quantum rules and the engine's
+     * quantum plies stay as they are. Absent = true.
+     */
+    quantumMoves?: boolean;
   }): Promise<{
     moveString: string;
     /** Search score in centipawns, white's point of view. */
@@ -192,6 +201,23 @@ export interface AqaqaqOptions {
    * king guard, fallback) plays a split or merge. Default neutral.
    */
   taste?: Readonly<AqaqaqTaste>;
+  /**
+   * Superposed squares above which the bot considers no split or merge, for
+   * either side: its search generates none, and no path plays one. A search
+   * through many superposed pieces grows with every quantum move it tries,
+   * so this keeps a fixed-depth search to seconds on the boards that grow
+   * the most. Unless the bot has no other move. Absent: no cutoff.
+   */
+  quantumCutoff?: number;
+}
+
+/**
+ * The squares in superposition on the board: the count `quantumCutoff`
+ * compares. Exact, as the board's probabilities are exactly 0 or 1 unless
+ * the square really is superposed.
+ */
+export function superposedSquareCount(view: QCEngineView): number {
+  return view.gameData.board.probabilities.filter(isSuperposed).length;
 }
 
 /** Strict mode refused to play anything but the engine's own move. */
@@ -277,11 +303,16 @@ export class AqaqaqAdapter implements QCPlayer {
     explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<Picked> {
-    // A bot without its own quantum moves is offered none, so neither the
-    // engine's move check nor any fallback below can play one. Unless it has
-    // no other move: a bot's taste never decides that the game is over.
-    const standard = this.options.taste?.ownQuantum === false ? standardMoves(gameView.legalMoves) : null;
+    // A bot without its own quantum moves, or past its quantum cutoff, is
+    // offered none, so neither the engine's move check nor any fallback below
+    // can play one. Unless it has no other move: a bot's taste never decides
+    // that the game is over.
+    const cutoff = this.options.quantumCutoff;
+    const pastCutoff = cutoff !== undefined && superposedSquareCount(gameView) > cutoff;
+    const standard = this.options.taste?.ownQuantum === false || pastCutoff ? standardMoves(gameView.legalMoves) : null;
     const view = standard && standard.length > 0 ? { ...gameView, legalMoves: standard } : gameView;
+    // Past the cutoff the search leaves out the opponent's quantum moves too.
+    const quantumMoves = !(pastCutoff && view !== gameView);
     // Telemetry is per move: no path may report the previous move's lines.
     this.lastTelemetry = [];
     const startedAt = Date.now();
@@ -303,7 +334,7 @@ export class AqaqaqAdapter implements QCPlayer {
     const limits = searchLimits(deadline - Date.now() - guardMs);
     try {
       result = await this.ai.getBestMove({
-        ...this.searchOptions(view),
+        ...this.searchOptions(view, quantumMoves),
         ...limits
       });
     } catch (err) {
@@ -344,7 +375,7 @@ export class AqaqaqAdapter implements QCPlayer {
     try {
       this.loadHistory(view);
       retry = await this.ai.getBestMove({
-        ...this.searchOptions(view),
+        ...this.searchOptions(view, quantumMoves),
         ...searchLimits(deadline - Date.now() - guardMs),
         ...(primary ? { excludeMoves: [result.moveString.trim().replace(/\.m[01]$/, "")] } : {})
       });
@@ -361,8 +392,9 @@ export class AqaqaqAdapter implements QCPlayer {
     return this.fallback(view, explorer, deadline, reason, undefined);
   }
 
-  private searchOptions(view: QCEngineView) {
+  private searchOptions(view: QCEngineView, quantumMoves: boolean) {
     return {
+      quantumMoves,
       maxDepthPly: this.options.maxDepthPly,
       quantumEnabled: this.options.quantumEnabled ?? view.rules.quantumEnabled,
       difficulty: this.options.difficulty ?? 50,

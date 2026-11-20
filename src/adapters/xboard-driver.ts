@@ -94,6 +94,8 @@ export interface EngineOptionSet {
   /** The searching side; the taste's quantum flag is its own. */
   side: "w" | "b";
   taste: Readonly<AqaqaqTaste>;
+  /** False: neither side's quantum flag is on for this search, whatever the taste and the game. */
+  quantumMoves: boolean;
   /** `option Strength`, 0..100. */
   difficulty: number;
   quantumEnabled: boolean;
@@ -390,10 +392,11 @@ export class XBoardDriver {
     await this.send(`option Strength=${o.difficulty}`);
     // Quantum flags go as the literal "true"/"false": an old engine read any
     // other spelling as no value and stayed quantum. The bot's own side gets
-    // its taste's quantum flag, the opponent always the game's, and correct
-    // measure eval rides along in a quantum game (tasteEngineOptions).
+    // its taste's quantum flag, the opponent the game's, neither when the
+    // search leaves quantum moves out, and correct measure eval rides along
+    // in a quantum game (tasteEngineOptions).
     const q = o.quantumEnabled;
-    for (const [name, value] of tasteEngineOptions(o.taste, o.side, q)) {
+    for (const [name, value] of tasteEngineOptions(o.taste, o.side, q, o.quantumMoves)) {
       if (this.sentOptions.get(name) === value) continue;
       await this.send(`option ${name}=${value}`);
       this.sentOptions.set(name, value);

@@ -20,7 +20,7 @@ import { readFileSync } from "node:fs";
 import { CLASSICAL_START_FEN, positionPly, type QChessPosition } from "./core";
 
 import { playMatch, type PlayedMatch } from "./game-runner";
-import { RATING_DEPTH, REFERENCE_BOT_BUILD, createReferenceBot } from "./reference-bot";
+import { RATING_DEPTH, REFERENCE_BOT_BUILD, REFERENCE_BOT_POLICY, createReferenceBot } from "./reference-bot";
 import { eloFromMatches, type EloOptions, type MatchElo } from "./research/stats";
 import { SDK_SPEC, type SdkSpec } from "./spec";
 import type { QCPlayer } from "./types";
@@ -62,6 +62,12 @@ export interface RatingReport {
   botBuild: string;
   /** The reference bot's search depth: 2. */
   botDepth: number;
+  /**
+   * How the reference bot turns a search into a move, whole, as a strength
+   * run records it: a rating under one policy can't pass for one under
+   * another.
+   */
+  botPolicy: typeof REFERENCE_BOT_POLICY;
   /** The openings: the shipped file, how many of them were played (from the first) and how many plies each one is. */
   openings: { file: "reference/reference-bot-openings.json"; count: number; plies: number };
   /** The ply limit, from the starting FEN: the opening's plies plus 300. */
@@ -148,6 +154,7 @@ export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingO
       spec: SDK_SPEC,
       botBuild: REFERENCE_BOT_BUILD.build,
       botDepth: RATING_DEPTH,
+      botPolicy: { ...REFERENCE_BOT_POLICY },
       openings: { file: "reference/reference-bot-openings.json", count, plies: file.plies },
       maxPly,
       plyLimited: matches.filter((m) => m.reason === "max_ply").length,
