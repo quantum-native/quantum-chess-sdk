@@ -31,7 +31,9 @@ export function eloFromScore(score: number): number {
 /** Two-sided standard normal quantile for a confidence level (0.95 gives 1.96). */
 export function normalQuantile(confidence: number): number {
   if (!(confidence > 0 && confidence < 1)) throw new Error("normalQuantile: confidence must be in (0, 1)");
-  return inverseNormalCdf(0.5 + confidence / 2);
+  // From the lower tail, (1 - confidence) / 2, where a double keeps its
+  // digits: 0.5 + confidence / 2 rounds to 1 for a confidence a hair below 1.
+  return 0 - inverseNormalCdf((1 - confidence) / 2);
 }
 
 // Acklam's rational approximation of the inverse normal CDF, relative error

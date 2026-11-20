@@ -248,6 +248,15 @@ undone move no longer leaves the quantum state wider.
   promise. A move record has no `moverWasSuperposed`, `slidThroughSuperposed` or
   `probabilitiesAfter`. `RulesConfig` and `ObjectiveType` leave the main
   entry.
+- Each view, and each record passed to `onOpponentMove`, is the player's
+  own copy, so changing it changes nothing in the match; a view's
+  `legalMoves` are frozen. An `onOpponentMove` that throws loses with
+  `player_exception`, unless the move it was told of ended the game; an
+  error in `onGameOver` leaves the result as it is, and each player gets
+  its own copy of the result.
+- A clock's increment is added only when a move is played, so a refused
+  move earns none.
+- `normalQuantile` stays finite for confidence levels near 0 and 1.
 - A match's `diagnostics` hold `faultPlayer`, `failureClass` and
   `errorMessage`. `failureClass` is `"player_exception"` exactly when the
   reason is; a match that stops after three engine failures in a row has

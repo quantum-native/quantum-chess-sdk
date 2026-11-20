@@ -1,4 +1,4 @@
-import { CLASSICAL_START_FEN, clockAfterMove, type EndingMeasurement, type GameEnding } from "./core";
+import { CLASSICAL_START_FEN, clockRuns, isOutOfTime, spendClock, withIncrement, type EndingMeasurement, type GameEnding } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
 import { isSimulatorMemoryFailure, QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
@@ -90,6 +90,11 @@ export class QCMatchRunner {
   private whiteMs = 0;
   private blackMs = 0;
   private turnStartedAt = 0;
+  /**
+   * A player whose onOpponentMove threw, or returned a promise that
+   * rejected: the match ends as its exception once the move is checked.
+   */
+  private toldFailure: { color: "white" | "black"; name: string; err: unknown } | null = null;
 
   constructor(config: QCMatchConfig) {
     this.config = config;
@@ -117,6 +122,7 @@ export class QCMatchRunner {
   initialize(quantum: QuantumChessAdapter): void {
     const { config } = this;
     this.aborted = false;
+    this.toldFailure = null;
     const engine = new QCEngine(quantum, config.rules);
     this.engine = engine;
 
@@ -253,6 +259,9 @@ export class QCMatchRunner {
       // Build view with legal moves, under the settings in force now.
       const settingsVersion = this.sandboxVersion;
       let view = this.turnView(activePlayer);
+      // The list the choice is checked against, kept here: the player holds
+      // the view and could put another list on it.
+      let legal = view.legalMoves;
 
       // Build clock: the host's live clocks when it keeps them, else ours
       const clock = config.clockSource ? config.clockSource(color) : this.buildClock(isWhiteTurn);
@@ -262,7 +271,7 @@ export class QCMatchRunner {
       // replay into its simulation runs only if the player touches it, so
       // a person's seat and an engine that searches on its own board don't
       // pay for it on their clock.
-      const explorer: QCExplorer = createLazyStackExplorer(engine, view.rules, adapterFactory);
+      const explorer: QCExplorer = createLazyStackExplorer(engine, engine.getRules(), adapterFactory);
 
       // Ask the active player for their move
       let choice: QCMoveChoice;
@@ -325,29 +334,19 @@ export class QCMatchRunner {
       // How the player arrived at the move.
       const choiceMeta = choice.meta;
 
-      // Charge the turn by qc-core's clock rule: the game's first move is
-      // free, a side at zero has lost on time, and the increment is added
-      // in full with no cap.
+      // Charge the think by qc-core's clock rule: the game's first move is
+      // free and a side at zero has lost on time. Every call is charged, a
+      // move the engine or the server then refuses included; the increment
+      // comes only with a move played, below.
       if (config.timeControl) {
-        const after = clockAfterMove(
-          isWhiteTurn ? this.whiteMs : this.blackMs,
-          turnMs,
-          config.timeControl.incrementSeconds * 1000,
-          engine.getMoveHistory().length,
-        );
-        if (after.outOfTime) {
+        const left = spendClock(isWhiteTurn ? this.whiteMs : this.blackMs, clockRuns(engine.getMoveHistory().length) ? turnMs : 0);
+        if (isOutOfTime(left)) {
           if (isWhiteTurn) this.whiteMs = 0;
           else this.blackMs = 0;
           return this.endGame(isWhiteTurn ? "black_win" : "white_win", "timeout", onEvent);
         }
-        if (isWhiteTurn) this.whiteMs = after.remainingMs;
-        else this.blackMs = after.remainingMs;
-
-        onEvent?.({
-          type: "clock",
-          whiteMs: this.whiteMs,
-          blackMs: this.blackMs
-        });
+        if (isWhiteTurn) this.whiteMs = left;
+        else this.blackMs = left;
       }
 
       // A sandbox setting changed while the player chose: the move is the
@@ -357,13 +356,14 @@ export class QCMatchRunner {
       // ask again under the new settings.
       if (this.sandboxVersion !== settingsVersion) {
         view = this.turnView(activePlayer);
-        if (!isLegalChoice(choice, view.legalMoves)) continue;
+        legal = view.legalMoves;
+        if (!isLegalChoice(choice, legal)) continue;
       }
 
       // Validate the choice against the legal moves. A phase or a share the
       // ruleset has no switch for makes the choice illegal too: the legal
       // list doesn't carry riders, so the engine says whether they are allowed.
-      if (!isLegalChoice(choice, view.legalMoves) || engine.rulesetRefusal(choice)) {
+      if (!isLegalChoice(choice, legal) || engine.rulesetRefusal(choice)) {
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}:`, JSON.stringify(choice));
         onEvent?.({ type: "error", ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` });
         const winner = isWhiteTurn ? "black_win" : "white_win";
@@ -468,6 +468,14 @@ export class QCMatchRunner {
 
       consecutiveErrors = 0;
       this.ownerOutcomes.delete(ply);
+
+      // The move is played: its increment, in full with no cap.
+      if (config.timeControl) {
+        const incrementMs = config.timeControl.incrementSeconds * 1000;
+        if (isWhiteTurn) this.whiteMs = withIncrement(this.whiteMs, incrementMs);
+        else this.blackMs = withIncrement(this.blackMs, incrementMs);
+        onEvent?.({ type: "clock", whiteMs: this.whiteMs, blackMs: this.blackMs });
+      }
       if (choiceMeta) this.moveMeta.set(engine.getMoveHistory().length - 1, choiceMeta);
 
       // The move is now part of the game and can't be taken back (undo
@@ -482,12 +490,20 @@ export class QCMatchRunner {
         color,
         moveRecord: choiceMeta ? { ...result.moveRecord, meta: choiceMeta } : result.moveRecord,
         gameData: result.gameData,
-        legalMoveCount: view.legalMoves.length,
+        legalMoveCount: legal.length,
         turnMs,
       });
 
-      // Notify inactive player
-      inactivePlayer.onOpponentMove?.(result.moveRecord, engine.getView());
+      // Notify inactive player. Its error, thrown or a promise's rejection,
+      // is its exception, as an error in chooseMove is.
+      const toldColor = color === "white" ? "black" : "white";
+      const told = (err: unknown) => { this.toldFailure ??= { color: toldColor, name: inactivePlayer.name, err }; };
+      try {
+        const returned: unknown = inactivePlayer.onOpponentMove?.({ ...result.moveRecord }, engine.getView());
+        if (returned instanceof Promise) returned.catch(told);
+      } catch (err) {
+        told(err);
+      }
 
       // Yield to the event loop so the browser can repaint the board
       // before the next player starts thinking. Without this, the human's
@@ -497,12 +513,27 @@ export class QCMatchRunner {
       // How the move ended the game, if it did: the ending check the relay
       // and the correspondence server share (qc-core gameEnding.ts). A
       // sandbox with the win condition off calls no ending here; with no
-      // legal move left the loop's top waits (live settings) or draws.
-      if (!this.winConditionsOn()) continue;
-      // This check covers the position the win condition was turned on in.
-      this.standingEndingCheck = false;
-      const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".");
-      if (ending) return this.endOnEnding(ending, onEvent);
+      // legal move left the loop's top waits (live settings) or draws. A
+      // move that ends the game ends it, whatever the player told of it did.
+      if (this.winConditionsOn()) {
+        // This check covers the position the win condition was turned on in.
+        this.standingEndingCheck = false;
+        const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".");
+        if (ending) return this.endOnEnding(ending, onEvent);
+      }
+      const failure = this.toldFailure;
+      if (failure) {
+        if (this.aborted) return this.endGame(null, "abort", onEvent);
+        const msg = (failure.err as Error)?.message ?? String(failure.err);
+        console.error(`[QCMatchRunner] Player "${failure.name}" threw in onOpponentMove:`, msg);
+        onEvent?.({ type: "error", ply, message: `${failure.name}: ${msg}` });
+        return this.endGame(failure.color === "white" ? "black_win" : "white_win", "player_exception", onEvent, {
+          faultPlayer: failure.color,
+          failureClass: "player_exception",
+          errorMessage: msg,
+          errorStack: (failure.err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
+        });
+      }
     }
 
     // Should not reach here unless aborted
@@ -561,7 +592,7 @@ export class QCMatchRunner {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
     if (player.quantumEnabled ?? true) return view;
     const standard = standardMoves(view.legalMoves);
-    if (standard.length > 0) view.legalMoves = standard;
+    if (standard.length > 0) view.legalMoves = Object.freeze(standard);
     return view;
   }
 
@@ -665,9 +696,18 @@ export class QCMatchRunner {
       ...(diagnostics ? { diagnostics } : {}),
     };
 
-    // Notify players
-    this.config.white.onGameOver?.(result);
-    this.config.black.onGameOver?.(result);
+    // Tell both players, each with its own copy, so neither can change the
+    // result the other or the caller reads. An error here changes nothing:
+    // the game is over.
+    for (const player of [this.config.white, this.config.black]) {
+      const failed = (err: unknown) => console.error(`[QCMatchRunner] Player "${player.name}" threw in onGameOver:`, (err as Error)?.message ?? String(err));
+      try {
+        const returned: unknown = player.onGameOver?.(structuredClone(result));
+        if (returned instanceof Promise) returned.catch(failed);
+      } catch (err) {
+        failed(err);
+      }
+    }
 
     onEvent?.({ type: "game_over", result });
     return result;

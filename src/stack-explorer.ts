@@ -22,6 +22,7 @@
 
 import {
   QC_RULES_VERSION,
+  cloneGameData,
   detectKingCapture,
   isEmptyProbability,
   isFullProbability,
@@ -380,19 +381,20 @@ export class StackExplorer implements QCExplorer {
 
   /** The legal moves while the game goes on, built once per position. */
   private movesHere(): readonly QCLegalMove[] {
-    return (this._cachedLegalMoves ??= this.engine.getView().legalMoves);
+    return (this._cachedLegalMoves ??= this.engine.legalMoves());
   }
 
+  /** A copy of the position, as the engine's getView gives: changing it changes nothing here. */
   get view(): AppEngineView {
     const legalMoves = this.legalMoves();
     const gd = this.engine.getGameData();
     return {
-      gameData: gd,
+      gameData: cloneGameData(gd),
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
       legalMoves,
-      moveHistory: this.history(),
+      moveHistory: this.history().map((r) => ({ ...r })),
       ruleset: rulesetTagValue(this.rules),
-      rules: this.rules
+      rules: { ...this.rules }
     };
   }
 
@@ -703,7 +705,7 @@ export function createStackExplorer(
   engine: QCEngine,
   adapterFactory: QuantumAdapterFactory
 ): QCExplorer {
-  return buildStackExplorer(engine.getGameData().position, engine.getView().rules, adapterFactory, "game", engine.getMoveHistory());
+  return buildStackExplorer(engine.getGameData().position, engine.getRules(), adapterFactory, "game", engine.getMoveHistory());
 }
 
 function buildStackExplorer(

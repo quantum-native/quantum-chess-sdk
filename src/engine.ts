@@ -46,6 +46,7 @@ import { choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
 import type {
   AppEngineView,
   QCExecuteOptions,
+  QCLegalMove,
   QCMoveChoice,
   AppMoveRecord,
   QCMoveExecutionResult
@@ -411,17 +412,31 @@ export class QCEngine {
   // Queries
   // -------------------------------------------------------------------------
 
-  /** Build a read-only view of the current game state with all legal moves. */
+  /**
+   * The game as it stands, with its legal moves, for a player or anyone else
+   * outside the engine. It is a copy: changing it changes nothing here. The
+   * legal moves are frozen, so one list can be shared.
+   */
   getView(ignoreTurnOrder?: boolean): AppEngineView {
-    const opts: LegalTargetOptions = legalTargetOptions(ignoreTurnOrder, this.rules);
     return {
-      gameData: this.gameData,
+      gameData: cloneGameData(this.gameData),
       sideToMove: this.gameData.board.ply % 2 === 0 ? "white" : "black",
-      legalMoves: buildLegalMoves(this.gameData, opts),
-      moveHistory: this.moveHistory,
+      legalMoves: this.legalMoves(ignoreTurnOrder),
+      moveHistory: this.moveHistory.map((r) => ({ ...r })),
       ruleset: rulesetTagValue(this.rules),
-      rules: this.rules
+      rules: { ...this.rules }
     };
+  }
+
+  /** The legal moves here, the list and each move frozen. */
+  legalMoves(ignoreTurnOrder?: boolean): readonly QCLegalMove[] {
+    const opts: LegalTargetOptions = legalTargetOptions(ignoreTurnOrder, this.rules);
+    return freezeMoves(buildLegalMoves(this.gameData, opts));
+  }
+
+  /** The game's rules, a copy. */
+  getRules(): RulesConfig {
+    return { ...this.rules };
   }
 
   /** Get current game data (mutable -- use with care). */
@@ -827,4 +842,10 @@ export class QCEngine {
     this.moveHistory.push(record);
     return { success: true, gameData: nextData, moveRecord: record };
   }
+}
+
+/** Freeze a list of legal moves and each move in it, and return it. */
+export function freezeMoves(moves: QCLegalMove[]): readonly QCLegalMove[] {
+  for (const m of moves) Object.freeze(m);
+  return Object.freeze(moves);
 }
