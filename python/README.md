@@ -126,8 +126,8 @@ of the spec's names: `bad_request`, `bad_start`, `game_over`, `illegal_move`,
 `no_measurement`, `impossible_outcome`, `size_limit` or `internal`. `code` is
 `None` when the failure is the client's own, such as a bridge that couldn't
 start or has exited. `size_limit` means the engine can't play a legal move;
-the loop above stops there, and a fork of the explorer, or a new explorer
-started from `explorer.state().position`, can play it. After `internal` the
+the loop above picks another move, and a fork of the explorer, or a new
+explorer started from `explorer.state().position`, can play it. After `internal` the
 session may no longer be usable: start a new `Bridge`.
 
 One `Bridge` answers one request at a time, so parallel self-play uses one

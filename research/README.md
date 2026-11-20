@@ -23,4 +23,6 @@ Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script
 
 `npx tsx research/reference-bot/measure.ts` plays a full run, all 600 games. The published run took 11 minutes with 8 worker threads. A new run writes to a new folder named for the build and this repository's commit, never over the published run, and `npx tsx research/reference-bot/table.ts <run folder>` prints its table to compare with the paper's.
 
+A run's `strength.json`, and the cost results, name the commit of the SDK's development tree they ran on. This repository's commit with the same sources is the resync that brought them in.
+
 The games are records of the engine's own measurements, so a new run plays different games. Replaying `games.pgn` forces every recorded outcome and reaches the same positions.

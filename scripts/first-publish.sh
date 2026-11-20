@@ -14,8 +14,16 @@ fi
 
 cd "$(dirname "$0")/.."
 
+# Publish only a clean tree whose HEAD carries the version's tag.
+version="$(node -p "require('./package.json').version")"
+[ -z "$(git status --porcelain)" ] || { echo "The working tree has uncommitted changes."; exit 1; }
+[ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify "v$version^{commit}" || true)" ] \
+  || { echo "HEAD is not tagged v$version."; exit 1; }
+
 echo "Building..."
 npm run build
+echo "Testing..."
+npm test
 
 echo "Publishing @quantum-native/quantum-chess-sdk to npm..."
 # The token file goes on any exit, a failed publish included.

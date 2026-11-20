@@ -69,7 +69,8 @@ undone move no longer leaves the quantum state wider.
   `playMatchesInParallel` plays many matches across worker threads;
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
   at a fixed depth, 2 unless given, and engine seed with a one-ply king
-  guard and no split or merge past 12 superposed squares, reading no
+  guard and no split or merge past 12 superposed squares while it has a
+  standard move, reading no
   clock, so a result against it can be reproduced on any
   machine, with measured strength at depths 1 to 4 in the rating paper's
   table, and results measured against depth 2, the rating paper's standard
@@ -242,8 +243,9 @@ undone move no longer leaves the quantum state wider.
 - `explorer.sample()` and `QCSample` are gone.
 - `QCMatchMeasurementEvent` is gone; a match never sent it. `onEvent` sees
   `move`, `clock`, `game_over` and `error` events.
-- The view has no `quantumEnabled` or `rules` (read `view.ruleset`), and a
-  move record no `moverWasSuperposed`, `slidThroughSuperposed` or
+- `QCEngineView` no longer declares `quantumEnabled` or `rules` (read
+  `view.ruleset`); a view may still carry `rules`, outside the semver
+  promise. A move record has no `moverWasSuperposed`, `slidThroughSuperposed` or
   `probabilitiesAfter`. `RulesConfig` and `ObjectiveType` leave the main
   entry.
 - A match's `diagnostics` hold `faultPlayer`, `failureClass` and

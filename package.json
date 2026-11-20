@@ -50,7 +50,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "tsx test/wasm-regression.test.ts && tsx test/full-match-gate.test.ts && tsx test/package.test.ts && tsx test/node-entry.test.ts",
+    "test": "tsx test/wasm-regression.test.ts && tsx test/full-match-gate.test.ts && tsx test/package.test.ts && tsx test/node-entry.test.ts && tsx test/bot-players.test.ts",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
