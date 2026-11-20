@@ -3,12 +3,12 @@ import {
   loadQCGameModule,
 } from "../quantum";
 import { LazyStackExplorer } from "../stack-explorer";
-import type { QCClock, QCEngineView, QCGameResult, QCMoveRecord, QCPlayer } from "../types";
+import type { AppEngineView, QCClock, QCEngineView, QCGameResult, QCMoveRecord, QCPlayer } from "../types";
 import { validatePlayerShape } from "../ai-validation";
 
 type WorkerRequest =
   | { type: "initialize"; url: string }
-  | { type: "chooseMove"; view: QCEngineView; clock: QCClock | null }
+  | { type: "chooseMove"; view: AppEngineView; clock: QCClock | null }
   | { type: "opponentMove"; move: QCMoveRecord; view: QCEngineView }
   | { type: "gameOver"; result: QCGameResult };
 
@@ -33,7 +33,7 @@ function createAdapter(): QuantumChessQuantumAdapterWasm {
  * touches it costs no replay; the view arrived by postMessage, so its
  * position is already this worker's own copy.
  */
-function createExplorer(view: QCEngineView): LazyStackExplorer {
+function createExplorer(view: AppEngineView): LazyStackExplorer {
   return new LazyStackExplorer(view.gameData.position, view.rules, createAdapter);
 }
 

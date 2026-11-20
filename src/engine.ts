@@ -44,7 +44,7 @@ import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
 import { buildLegalMoves } from "./legal-moves";
 import { choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
 import type {
-  QCEngineView,
+  AppEngineView,
   QCExecuteOptions,
   QCMoveChoice,
   AppMoveRecord,
@@ -412,7 +412,7 @@ export class QCEngine {
   // -------------------------------------------------------------------------
 
   /** Build a read-only view of the current game state with all legal moves. */
-  getView(ignoreTurnOrder?: boolean): QCEngineView {
+  getView(ignoreTurnOrder?: boolean): AppEngineView {
     const opts: LegalTargetOptions = legalTargetOptions(ignoreTurnOrder, this.rules);
     return {
       gameData: this.gameData,
@@ -608,8 +608,8 @@ export class QCEngine {
       // left as it was, the simulator holds a move the game never played,
       // and the next move runs on it. A WebAssembly exception reaches here
       // as a bare number, so it is wrapped in an Error. The undo can throw
-      // too (it ran out of the memory the move had, game 403 of the
-      // reference bot's strength run, 2026-11-10), and its throw would
+      // too (it ran out of the memory the move had, in a reference bot
+      // strength run on the development tree), and its throw would
       // otherwise reach the caller as a bare number with no word of the
       // move.
       try {

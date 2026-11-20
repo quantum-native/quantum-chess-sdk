@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { AqaqaqAdapter, NEUTRAL_AQAQAQ_TASTE } from "./adapters/aqaqaq-adapter";
 import { findAqaqaqFiles } from "./adapters/aqaqaq-loader";
 import { NodeXBoardAdapter } from "./adapters/node-xboard-adapter";
+import { rulesForRuleset } from "./rules-presets";
 import type { QCClock, QCEngineView, QCExplorer, QCGameResult, QCMoveChoice, QCPlayer } from "./types";
 
 /**
@@ -50,8 +51,12 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
   /** A move the engine's search didn't produce is an error, not a stand-in. */
   strict: true,
   /**
-   * Take a certain king capture without searching, and replace a searched
-   * move that loses the king for certain when one that doesn't exists.
+   * Take a certain king capture without searching. When the searched move's
+   * king risk (the chance the opponent's best single reply takes the king)
+   * is above 0.99, play instead a move whose risk is below 0.01, if one
+   * exists: the first such among the search's alternatives, else the one
+   * with the lowest risk among the moves the bot may play (past the quantum
+   * cutoff, standard moves only) (king-risk.ts, KING_MARGIN).
    */
   kingGuard: true,
   /** The guard runs to the end, never to a deadline. */
@@ -61,10 +66,14 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
   /**
    * With more squares than this in superposition, the bot considers no
    * split or merge for either side, in its search or in its move, until
-   * measurements bring the count back down. A fixed-depth search grows with
-   * every quantum move it tries on a heavily superposed board: at depth 4,
-   * every sampled search at 15 superposed squares or fewer took under five
-   * seconds, and some at 19 ran past a minute (one ran past the safety cap).
+   * measurements bring the count back down. When the bot has no standard
+   * move there, it keeps its quantum moves and its search generates splits
+   * and merges for both sides, as below the cutoff. A fixed-depth search
+   * grows with every quantum move it tries on a heavily superposed board.
+   * Measured at depth 4 on the development tree, not in a run this package
+   * ships: every sampled search at 15 superposed squares or fewer took
+   * under five seconds, and some at 19 ran past a minute (one ran past the
+   * safety cap).
    */
   quantumCutoff: 12,
   /**
@@ -77,9 +86,10 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
 
 /**
  * Search depths with a measured strength. Other depths run, but have no row
- * in the table. Depth 6 and 8 searches on entangled boards ran past a
- * ten-minute cap 30 times in the 730 games that had them (strength run of
- * 2026-11-08), so the table stops at 4.
+ * in the table. In an earlier strength run on the development tree, not
+ * one this package ships, depth 6 and 8 searches on entangled boards ran
+ * past a ten-minute cap 30 times in the 730 games that had them, so the
+ * table stops at 4.
  */
 export const REFERENCE_BOT_DEPTHS = [1, 2, 3, 4] as const;
 
@@ -164,7 +174,11 @@ class ReferenceBot implements QCPlayer {
 
   /** The game's clock is not read: the depth decides how long a move takes. */
   chooseMove(view: QCEngineView, explorer: QCExplorer, _clock: QCClock | null): Promise<QCMoveChoice> {
-    return this.inner.chooseMove(view, explorer, null);
+    // The bot reads its rules from the view's ruleset name, as the
+    // specification gives a position's rules, never from a game's own config.
+    const rules = rulesForRuleset(view.ruleset);
+    if (!rules) throw new RangeError(`ReferenceBot: "${view.ruleset}" is not a ruleset`);
+    return this.inner.chooseMove({ ...view, rules }, explorer, null);
   }
 
   onGameOver(result: QCGameResult): void {

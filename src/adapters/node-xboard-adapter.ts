@@ -388,8 +388,8 @@ export class NodeXBoardAdapter extends XBoardEngineAdapter implements EnginePort
 
   /**
    * The plies a search runs at. QCE ply is how many plies use the real
-   * quantum simulator rather than the 16-lane sample one (3 since the
-   * 2026-04-11 retune: three plies of real simulation cover most short
+   * quantum simulator rather than the 16-lane sample one (3: measured on
+   * the development tree, three plies of real simulation cover most short
    * tactics at no measurable cost in depth); full movegen ply is how many
    * generate every split and merge (1 keeps the branching to the root).
    * Constructor values win over the environment, so a tool that needs its

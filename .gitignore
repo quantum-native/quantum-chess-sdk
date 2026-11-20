@@ -14,3 +14,4 @@ python/dist/
 
 # Written by examples/rate-an-agent.ts
 /games.pgn
+.npmrc.publish

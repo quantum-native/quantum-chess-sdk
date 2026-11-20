@@ -342,7 +342,7 @@ console.log({
 });
 ```
 
-The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor`, `botSeed` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly` and `plyLimited`, the games the limit stopped. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
+The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor`, `botSeed` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited`, the games the limit stopped, and `botFailures`, the games the bot lost by failing, which count as the player's wins. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
 
 [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 2, drew 8 (one of them at the ply limit) and lost 90, an Elo of −478 (95%: −581 to −303), and the run took 24 minutes. The 10-game trial took a minute and lost all 10, an Elo of −∞ with an upper bound of −8, and its report said `standard: false`.
 
@@ -375,7 +375,6 @@ const explorer = await createPositionExplorer(undefined, { ruleset: "split merge
 while (!explorer.ending && !explorer.truncated) {
   const legal = explorer.legalActions();                // Int32Array of action indices, ascending
   const action = legal[Math.floor(Math.random() * legal.length)];
-  const pass = explorer.chance(action);                 // undefined unless the move measures
   const played = explorer.apply(action, { endingMeasurement: "random" });   // the engine draws the measurements
   if (!played.success) continue;                        // size_limit: the engine can't play this legal move
 }
@@ -427,7 +426,6 @@ with Bridge() as sdk:
     state = explorer.state()
     while state.ending is None and not state.truncated:
         action = random.choice(explorer.legal_actions())
-        odds = explorer.chance(action)       # None, or the chance its measurement passes
         try:
             explorer.apply(action, ending_measurement="random")   # the engine draws the measurements
         except BridgeError as refusal:

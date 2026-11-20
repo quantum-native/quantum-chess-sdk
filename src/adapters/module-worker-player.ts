@@ -1,4 +1,5 @@
 import type {
+  AppEngineView,
   QCClock,
   QCEngineView,
   QCExplorer,
@@ -60,8 +61,12 @@ export class ModuleWorkerPlayer implements QCPlayer {
     this.initialized = true;
   }
 
+  /**
+   * The worker builds the AI's explorer under the view's rules, so the view
+   * is the match runner's, which carries them (AppEngineView).
+   */
   async chooseMove(
-    view: QCEngineView,
+    view: AppEngineView,
     _explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {

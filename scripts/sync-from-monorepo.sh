@@ -121,14 +121,16 @@ botHave="$(shasum -a 256 "$SDK/ai/aqaqaq-$build.wasm" | cut -d' ' -f1)"
 [ "$(ls "$SDK/ai/"*.wasm | wc -l | tr -d ' ')" = 1 ] || { echo "ai/ holds more than the one pinned build"; exit 1; }
 
 # --- the measurements the SDK specification quotes (its section "Measurements") ---
-# research/ holds the three scripts and the strength run the specification
+# research/ holds the scripts, the explorer's cost run and the strength run the specification
 # names, with README.md, which this repository owns. The monorepo's research
 # folder holds much more; only what the specification points to comes here.
 RS="$PKGS/qc-sdk/research"
 RD="$SDK/research"
-rm -rf "$RD/state-size" "$RD/reference-bot"; rm -f "$RD/"*.ts
-mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build"
-cp "$RS/state-size.ts" "$RD/"
+rm -rf "$RD/state-size" "$RD/reference-bot" "$RD/explorer-costs"; rm -f "$RD/"*.ts
+mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build" "$RD/explorer-costs/results"
+cp "$RS/state-size.ts" "$RS/explorer-costs.ts" "$RD/"
+cp "$RS/explorer-costs/long-game.json" "$RD/explorer-costs/"
+cp "$RS/explorer-costs/results/final-6848b19e.txt" "$RS/explorer-costs/results/final-6848b19e.json" "$RD/explorer-costs/results/"
 cp "$RS/state-size/results.json" "$RD/state-size/"
 cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
 for f in games.json games.pgn guard.json strength.json; do

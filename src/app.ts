@@ -22,7 +22,7 @@ export { HUMAN_SEAT, humanSeat, type HumanPlayer } from "./human-player";
 export { ReplayRefusedError } from "./engine";
 export { budgetMs } from "./time-budget";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
-export type { AppMatchMoveEvent, AppMoveRecord, QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
+export type { AppEngineView, AppGameDiagnostics, AppGameResult, AppMatchMoveEvent, AppMoveRecord, QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
 export { moveSourceOf, type QCMoveSource } from "./move-source";
 
 // Legal moves, and the move object of a parsed move

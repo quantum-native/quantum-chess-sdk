@@ -31,7 +31,14 @@ export interface QCEngineView {
    * for standard play, "" for standard moves alone (rulesForRuleset reads it).
    */
   ruleset: string;
+}
 
+/**
+ * The view as the game's engine builds it: the view and the rules it was
+ * built under, a season's restrictions included, which the ruleset's name
+ * leaves out. The match runner builds its players' explorers under them.
+ */
+export interface AppEngineView extends QCEngineView {
   /** Game rules configuration. */
   rules: Readonly<RulesConfig>;
 }
@@ -433,20 +440,23 @@ export interface QCClock {
 // Game result
 // ---------------------------------------------------------------------------
 
-/** Structured diagnostics attached to a game result on failure. */
+/** What a match's result says about a failure. Absent on clean wins and draws. */
 export interface QCGameDiagnostics {
-  /** Which player caused the failure. */
+  /** The side whose player failed, or the side on turn when the engine failed or the simulator ran out of memory. */
   faultPlayer?: "white" | "black";
-  /** Fine-grained failure classification. */
-  failureClass?:
-    | "player_exception"   // chooseMove threw (unknown cause)
-    | "search_oom"         // chooseMove ran the simulator out of memory: no result
-    | "quantum_divergence" // the engine's and the player's view of the position disagreed
-    | "execution_failure"  // the move could not be played: the player returned no move or an illegal one, or the engine refused it
-    | "execution_oom"      // engine.executeMove ran the simulator out of memory: no result
-    | "timeout";           // game timed out
-  /** Error message from the thrown error. */
+  /** The kind of failure: "player_exception" for a player's error. Other words are the game's own. */
+  failureClass?: string;
+  /** The error's message. */
   errorMessage?: string;
+}
+
+/** A result's diagnostics as the game's match runner writes them. */
+export interface AppGameDiagnostics extends QCGameDiagnostics {
+  failureClass?:
+    | "player_exception"   // a player threw
+    | "search_oom"         // chooseMove ran the simulator out of memory: no result
+    | "execution_failure"  // the move could not be played: the player returned no move or an illegal one, or the engine or server failed or refused it three times running
+    | "execution_oom";     // engine.executeMove ran the simulator out of memory: no result
   /** Stack trace (truncated). */
   errorStack?: string;
   /** The move that was attempted (JSON). */
@@ -498,6 +508,11 @@ export interface QCGameResult {
   endingMeasurement?: EndingMeasurement[];
   /** Structured diagnostics on failure. Absent on clean wins/draws. */
   diagnostics?: QCGameDiagnostics;
+}
+
+/** A match's result as the game's match runner returns it, with the runner's diagnostics. */
+export interface AppGameResult extends QCGameResult {
+  diagnostics?: AppGameDiagnostics;
 }
 
 // ---------------------------------------------------------------------------

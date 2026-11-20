@@ -49,7 +49,7 @@ with Bridge() as sdk:
             except BridgeError as refusal:
                 if refusal.code != "size_limit":
                     raise
-                break                      # the engine can't play this legal move
+                continue                   # the engine can't play this legal move; pick another
             if played.ending or played.truncated:
                 break
         state = explorer.state()
@@ -132,8 +132,9 @@ session may no longer be usable: start a new `Bridge`.
 
 One `Bridge` answers one request at a time, so parallel self-play uses one
 `Bridge` per process. If a call is interrupted (Ctrl-C), the next call goes on
-as normal. A call cut off while its request was being sent leaves the Bridge
-broken, and every call after it raises `BridgeError`.
+as normal. A second Ctrl-C while the request is still being written stops the
+send and leaves the Bridge broken, and every call after it raises
+`BridgeError`.
 
 ## Records
 

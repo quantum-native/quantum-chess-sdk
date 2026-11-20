@@ -8,10 +8,11 @@ import type {
   QCMatchConfig,
   QCMatchEvent,
   QCGameResult,
-  QCGameDiagnostics,
+  AppGameDiagnostics,
+  AppGameResult,
   QCMoveChoice,
   QCClock,
-  QCEngineView,
+  AppEngineView,
   QCExplorer,
   QCForcedOutcome,
   QCMoveExecutionResult,
@@ -103,7 +104,7 @@ export class QCMatchRunner {
     quantum: QuantumChessAdapter,
     adapterFactory: QuantumAdapterFactory,
     onEvent?: QCMatchEventHandler
-  ): Promise<QCGameResult> {
+  ): Promise<AppGameResult> {
     this.initialize(quantum);
     return this.runLoop(adapterFactory, onEvent);
   }
@@ -159,7 +160,7 @@ export class QCMatchRunner {
   async runLoop(
     adapterFactory: QuantumAdapterFactory,
     onEvent?: QCMatchEventHandler
-  ): Promise<QCGameResult> {
+  ): Promise<AppGameResult> {
     const { config } = this;
     const engine = this.engine!;
     // `aborted` is cleared by initialize(), not here: an abort() that comes
@@ -171,9 +172,17 @@ export class QCMatchRunner {
     // that won't load) loses as one that throws on its turn does, so a
     // match always ends with a result.
     for (const [player, color] of [[white, "white"], [black, "black"]] as const) {
+      // An abort ends the match before a player is asked to start, or while
+      // it starts, without waiting for it: a bot server that never greets or
+      // an engine that never loads can still be stopped. Its answer, or its
+      // error, when it comes is dropped.
+      if (this.aborted) return this.endGame(null, "abort", onEvent);
       if (!player.initialize) continue;
       try {
-        await player.initialize();
+        const started = Promise.resolve(player.initialize());
+        started.catch(() => {});
+        const answer = await Promise.race([started, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
+        if (answer === ABORTED) return this.endGame(null, "abort", onEvent);
       } catch (err) {
         if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
@@ -281,7 +290,7 @@ export class QCMatchRunner {
         };
         onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
         // A lookahead that ran the simulator out of memory ends the match
-        // with no result (Chris, 2026-11-19): both players share one heap,
+        // with no result: both players share one heap,
         // so the memory may be the other player's. A bot server's error is
         // the server's text, never this process's memory, whatever it says;
         // a RangeError from an argument check is the player's own mistake.
@@ -386,7 +395,7 @@ export class QCMatchRunner {
           if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
               faultPlayer: color,
-              failureClass: "player_exception",
+              failureClass: "execution_failure",
               errorMessage: "Server rejected move",
               attemptedMove: JSON.stringify(choice),
               consecutiveErrors,
@@ -420,7 +429,7 @@ export class QCMatchRunner {
         if (isOOM || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
           return this.endGame(null, "abort", onEvent, {
             faultPlayer: color,
-            failureClass: isOOM ? "execution_oom" : "player_exception",
+            failureClass: isOOM ? "execution_oom" : "execution_failure",
             errorMessage: msg,
             errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
             attemptedMove: JSON.stringify(choice),
@@ -440,7 +449,7 @@ export class QCMatchRunner {
           if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
               faultPlayer: color,
-              failureClass: "player_exception",
+              failureClass: "execution_failure",
               errorMessage: result.error,
               attemptedMove: JSON.stringify(choice),
               consecutiveErrors,
@@ -508,7 +517,7 @@ export class QCMatchRunner {
     ending: GameEnding,
     onEvent?: QCMatchEventHandler,
     recorded?: readonly EndingMeasurement[]
-  ): Promise<QCGameResult> {
+  ): Promise<AppGameResult> {
     const engine = this.engine!;
     if (ending.kind === "over") {
       // "king_capture" means the winning move took the king off his square;
@@ -548,7 +557,7 @@ export class QCMatchRunner {
    * offered only standard moves, unless it has none: then it gets the whole
    * list, since the rules, not the setting, say whether it can move.
    */
-  private turnView(player: QCMatchConfig["white"]): QCEngineView {
+  private turnView(player: QCMatchConfig["white"]): AppEngineView {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
     if (player.quantumEnabled ?? true) return view;
     const standard = standardMoves(view.legalMoves);
@@ -639,12 +648,12 @@ export class QCMatchRunner {
     gameResult: QCGameResult["result"],
     reason: QCGameResult["reason"],
     onEvent?: QCMatchEventHandler,
-    diagnostics?: QCGameDiagnostics
-  ): QCGameResult {
+    diagnostics?: AppGameDiagnostics
+  ): AppGameResult {
     const engine = this.engine!;
     const endingMeasurement = engine.getGameData().position.endingMeasurement;
 
-    const result: QCGameResult = {
+    const result: AppGameResult = {
       result: gameResult,
       reason,
       totalPly: engine.getGameData().board.ply,

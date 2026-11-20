@@ -1,6 +1,7 @@
 import { isSuperposed, type QChessGameData } from "../core";
 import type {
   QCPlayer,
+  AppEngineView,
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
@@ -166,16 +167,18 @@ export interface AqaqaqOptions {
   /**
    * Throw an AqaqaqFallbackError instead of playing a move the engine's own
    * search didn't produce (a MultiPV alternative, a retry, the PureSDK
-   * fallbacks, a random move). The ladder runs strict so that a fallback is
-   * scored as a loss with its cause rather than credited to the engine.
+   * fallbacks, a random move). The reference bot runs strict so that a
+   * fallback is scored as a loss with its cause rather than credited to the
+   * engine.
    * The king guard is a policy, not a fallback, and is governed by
    * `kingGuard`. Default false.
    */
   strict?: boolean;
   /**
    * The one-ply king-safety guard: take a certain king capture without
-   * searching, and replace an engine move that loses the king for certain
-   * when a safe move exists. Default on at difficulty 50 and up.
+   * searching, and replace an engine move whose king risk is above 0.99
+   * with a move whose risk is below 0.01, when one exists (guardKingSafety,
+   * KING_MARGIN). Default on at difficulty 50 and up.
    */
   kingGuard?: boolean;
   /**
@@ -206,7 +209,9 @@ export interface AqaqaqOptions {
    * either side: its search generates none, and no path plays one. A search
    * through many superposed pieces grows with every quantum move it tries,
    * so this keeps a fixed-depth search to seconds on the boards that grow
-   * the most. Unless the bot has no other move. Absent: no cutoff.
+   * the most. When the side to move has no standard move past the cutoff,
+   * the bot keeps its quantum moves and searches as it would below the
+   * cutoff. Absent: no cutoff.
    */
   quantumCutoff?: number;
 }
@@ -289,7 +294,7 @@ export class AqaqaqAdapter implements QCPlayer {
   }
 
   async chooseMove(
-    view: QCEngineView,
+    view: AppEngineView,
     explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
@@ -299,7 +304,7 @@ export class AqaqaqAdapter implements QCPlayer {
 
   /** Every path to a move; chooseMove stamps the result. */
   private async pick(
-    gameView: QCEngineView,
+    gameView: AppEngineView,
     explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<Picked> {
@@ -311,7 +316,8 @@ export class AqaqaqAdapter implements QCPlayer {
     const pastCutoff = cutoff !== undefined && superposedSquareCount(gameView) > cutoff;
     const standard = this.options.taste?.ownQuantum === false || pastCutoff ? standardMoves(gameView.legalMoves) : null;
     const view = standard && standard.length > 0 ? { ...gameView, legalMoves: standard } : gameView;
-    // Past the cutoff the search leaves out the opponent's quantum moves too.
+    // Past the cutoff the search leaves out the opponent's quantum moves too,
+    // unless the bot had no standard move and kept its quantum ones.
     const quantumMoves = !(pastCutoff && view !== gameView);
     // Telemetry is per move: no path may report the previous move's lines.
     this.lastTelemetry = [];
@@ -392,7 +398,7 @@ export class AqaqaqAdapter implements QCPlayer {
     return this.fallback(view, explorer, deadline, reason, undefined);
   }
 
-  private searchOptions(view: QCEngineView, quantumMoves: boolean) {
+  private searchOptions(view: AppEngineView, quantumMoves: boolean) {
     return {
       quantumMoves,
       maxDepthPly: this.options.maxDepthPly,

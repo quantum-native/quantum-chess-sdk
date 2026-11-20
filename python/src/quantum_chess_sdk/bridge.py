@@ -24,12 +24,14 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import operator
 import threading
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Deque, Dict, Iterator, List, Optional, Sequence, Union
 
 if TYPE_CHECKING:
     from .explorer import Explorer, Record
@@ -57,6 +59,41 @@ def default_install_dir() -> Path:
     """Where ``python -m quantum_chess_sdk install`` puts the npm package."""
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(base) / "quantum-chess-sdk"
+
+
+@contextmanager
+def _sigint_held() -> Iterator[None]:
+    """Hold one SIGINT for the block, then deliver it to the handler that was there.
+
+    A second SIGINT during the block goes to that handler at once, so a send
+    stuck on a bridge that stopped reading can still be stopped. Only the
+    main thread runs Python's signal handlers, so elsewhere, or when the
+    handler is SIG_IGN or wasn't set from Python, the block runs as it is.
+    """
+    old = signal.getsignal(signal.SIGINT)
+    if threading.current_thread() is not threading.main_thread() or old is None or old == signal.SIG_IGN:
+        yield
+        return
+    held: List[int] = []
+
+    def hold(signum: int, frame: Any) -> None:
+        if not held:
+            held.append(signum)
+            return
+        held.clear()
+        signal.signal(signal.SIGINT, old)
+        if callable(old):
+            old(signum, frame)
+        else:
+            signal.raise_signal(signal.SIGINT)
+
+    signal.signal(signal.SIGINT, hold)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, old)
+        if held:
+            signal.raise_signal(signal.SIGINT)
 
 
 class BridgeError(RuntimeError):
@@ -211,20 +248,24 @@ class Bridge:
         self._next_id += 1
         assert self._proc.stdin is not None and self._proc.stdout is not None
         message = json.dumps({"id": rid, "op": op, "args": args}) + "\n"
-        try:
-            self._proc.stdin.write(message)
-            self._proc.stdin.flush()
-        except OSError as e:
-            self._broken = "a request could not be sent"
-            raise BridgeError(f"could not send to the bridge (exit code {self._proc.poll()})") from e
-        except BaseException:
-            # Interrupted while writing: the line may have gone out in part.
-            self._broken = "a request was interrupted while it was being sent"
-            raise
         # A reply left over from an interrupted call is skipped, and so is the
         # tail of a line the interrupt cut short.
         skipping = self._unread is not None
-        self._unread = rid
+        # A Ctrl-C waits until the line has gone out whole and the call is
+        # marked in flight, so its reply is skipped later; it is raised then.
+        # A second Ctrl-C stops the send at once and breaks the bridge.
+        with _sigint_held():
+            try:
+                self._proc.stdin.write(message)
+                self._proc.stdin.flush()
+            except OSError as e:
+                self._broken = "a request could not be sent"
+                raise BridgeError(f"could not send to the bridge (exit code {self._proc.poll()})") from e
+            except BaseException:
+                # Interrupted by something else while writing: the line may have gone out in part.
+                self._broken = "a request was interrupted while it was being sent"
+                raise
+            self._unread = rid
         while True:
             line = self._proc.stdout.readline()  # an interrupt here leaves self._unread set
             if not line:

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (2026-11-12)
+## 1.0.0 (unreleased)
 
 **Rules 1.0 and PGN 1.0.** The SDK now implements the published Quantum
 Chess Rules 1.0 and reads and writes Quantum Chess PGN 1.0. The engine replays
@@ -76,7 +76,9 @@ undone move no longer leaves the quantum state wider.
   depth; `rateAgainstReferenceBot(player, options?)` runs the rating
   paper's procedure, 100 games from the 50 shipped openings against a new
   depth-2 bot each, and returns the counts, the paired Elo, the aborted
-  games, every game and what a result reports, with `openings: n` for a
+  games, every game and what a result reports (the bot's settings as
+  `botPolicy`, and `botFailures`, the games the bot lost by failing), with
+  `openings: n` for a
   trial on the first n openings that its report marks `standard: false`;
   and the bridge
   (`quantum-chess-sdk-bridge`) lets other languages drive the SDK over a
@@ -240,8 +242,14 @@ undone move no longer leaves the quantum state wider.
 - `explorer.sample()` and `QCSample` are gone.
 - `QCMatchMeasurementEvent` is gone; a match never sent it. `onEvent` sees
   `move`, `clock`, `game_over` and `error` events.
-- The view has no `quantumEnabled`, and a move record no
-  `moverWasSuperposed`, `slidThroughSuperposed` or `probabilitiesAfter`.
+- The view has no `quantumEnabled` or `rules` (read `view.ruleset`), and a
+  move record no `moverWasSuperposed`, `slidThroughSuperposed` or
+  `probabilitiesAfter`. `RulesConfig` and `ObjectiveType` leave the main
+  entry.
+- A match's `diagnostics` hold `faultPlayer`, `failureClass` and
+  `errorMessage`. `failureClass` is `"player_exception"` exactly when the
+  reason is; a match that stops after three engine failures in a row has
+  `"execution_failure"`.
 - `StandaloneOptions` is no longer exported; `createPositionExplorer`'s
   options are `QCExplorerOptions`.
 - `fork()` returns one explorer (was `fork(count?)`, an array).

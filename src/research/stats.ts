@@ -80,6 +80,16 @@ export interface EloOptions {
 }
 
 /**
+ * The confidence level the options give, 0.95 unless given, after checking
+ * it is in (0, 1). `fn` names the caller in the refusal.
+ */
+export function eloConfidence(options: EloOptions, fn: string): number {
+  const confidence = options.confidence ?? 0.95;
+  if (!(confidence > 0 && confidence < 1)) throw new Error(`${fn}: confidence must be in (0, 1)`);
+  return confidence;
+}
+
+/**
  * The estimate, with an adjusted Wald interval (Agresti and Coull, 1998):
  * z^2/2 units at the lowest score and z^2/2 at the highest are added before
  * the interval's centre and width are taken, so a sample whose units all
@@ -231,9 +241,8 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
 
 /** eloFromMatches over matches given as the rating paper defines them. */
 export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player: string, options: EloOptions = {}): MatchElo {
-  const confidence = options.confidence ?? 0.95;
   // The refusals come before any estimate, so they hold whichever estimates it returns.
-  if (!(confidence > 0 && confidence < 1)) throw new Error("eloFromMatches: confidence must be in (0, 1)");
+  const confidence = eloConfidence(options, "eloFromMatches");
   const counts: GameCounts = { wins: 0, draws: 0, losses: 0 };
   const byStart = new Map<string, { white: boolean; score: number }[]>();
   for (const m of matches) {

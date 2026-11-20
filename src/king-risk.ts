@@ -1,8 +1,8 @@
 /**
  * One-ply king safety: how likely a move is to lose the mover's king to the
  * opponent's best single reply, and whether a move takes the enemy king for
- * certain. The product's AI uses it as a guard around the engine's move
- * (plan 0.6); the ladder runs without it.
+ * certain. AqaqaqAdapter uses it as a guard around the engine's move when
+ * its `kingGuard` option is on, as it is for the reference bot.
  *
  * Exact: a move that measures is followed down both outcomes, each
  * weighted by the chance the explorer gives it.
@@ -30,13 +30,15 @@ import { materialBalance } from "./stack-explorer";
 import type { QCEngineView, QCExplorer, QCForcedOutcome, QCLegalMove, QCMoveChoice } from "./types";
 
 /**
- * The king guard's one margin. A move whose king risk is below it is safe,
- * and one whose risk is more than 1 - KING_MARGIN loses the king for certain.
+ * The king guard's one margin, 0.01. A move whose king risk is below it is
+ * safe. The guard replaces the engine's move only when that move's risk is
+ * above 1 - KING_MARGIN, 0.99; a risk from 0.01 to 0.99 is neither safe nor
+ * lost, and the guard lets such a move stand.
  */
 export const KING_MARGIN = 0.01;
 /** A move whose king risk is below this is safe. */
 const KING_SAFE = KING_MARGIN;
-/** A move whose king risk is above this loses the king for certain: 0.99, exactly as a double. */
+/** The guard replaces a move whose king risk is above this: 1 - 0.01, which is 0.99 exactly as a double. */
 const KING_LOST = 1 - KING_MARGIN;
 
 // ---------------------------------------------------------------------------
@@ -281,10 +283,11 @@ export interface KingGuardResult {
 }
 
 /**
- * The guard. If the engine's move loses the king for certain and some legal
- * move is safe, play a safe move instead: the first safe one among the
- * engine's own alternatives, else the safe move with the lowest risk and
- * then the best material after it. Otherwise the engine's move stands.
+ * The guard. If the engine's move has a king risk above 1 - KING_MARGIN
+ * (0.99) and some legal move's risk is below KING_MARGIN (0.01), play such a
+ * safe move instead: the first safe one among the engine's own alternatives,
+ * else the safe legal move with the lowest risk and then the best material
+ * after it. Otherwise the engine's move stands.
  *
  * `view` is the mover's view (its legal moves are what the mover may play);
  * `explorer` must be at the same position.
@@ -324,7 +327,10 @@ export function guardKingSafety(
 
   let best: { choice: QCMoveChoice; risk: number; score: number } | null = null;
   let timedOut = false;
-  // Each pair of squares once: a promotion is scanned as a queen.
+  // Each pair of squares once: a promotion is scanned as a queen. An
+  // underpromotion has the queen's king risk, since the piece a pawn
+  // becomes changes none of the opponent's captures of the king, and less
+  // material, so this pick would never choose one.
   for (const choice of view.legalMoves) {
     if (isUnderpromotion(choice)) continue;
     if (Date.now() >= deadline) { timedOut = true; break; }

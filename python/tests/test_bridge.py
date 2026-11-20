@@ -13,13 +13,18 @@ folder and run it through tsx; a source checkout has that, an sdist does not.
 from __future__ import annotations
 
 import gc
+import inspect
 import os
 import random
+import signal
+import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -56,49 +61,185 @@ class BridgeStartTest(unittest.TestCase):
 
 
 # A stand-in bridge: answers hello, and replies to every other request with its op.
-# The op "slow" waits half a second first; "cut" sends half a line, waits, then the rest.
+# It holds back the reply to "slow", and all but the first 9 characters of the
+# reply to "cut", until the next request arrives, so the held part reaches the
+# pipe only after the test's interrupt. Once it holds a reply it writes the op
+# as a line to the socket on the port in argv[1], which the test waits for.
 FAKE = r"""
-import json, sys, time
+import json, socket, sys
+report = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
+held = ""
+def send(text):
+    sys.stdout.write(text); sys.stdout.flush()
 for line in sys.stdin:
     req = json.loads(line)
     if req["op"] == "hello":
         result = {"protocol": 1, "spec": {}, "observation": {"planes": 21, "size": 1344, "labels": []}, "action": {"count": 5}}
     else:
         result = {"op": req["op"]}
-    if req["op"] == "slow":
-        time.sleep(0.5)
     text = json.dumps({"id": req["id"], "ok": True, "result": result}) + "\n"
-    if req["op"] == "cut":
-        sys.stdout.write(text[:9]); sys.stdout.flush(); time.sleep(0.3); text = text[9:]
-    sys.stdout.write(text); sys.stdout.flush()
+    send(held)
+    held = ""
+    if req["op"] == "slow":
+        held = text
+    elif req["op"] == "cut":
+        send(text[:9])
+        held = text[9:]
+    else:
+        send(text)
+        continue
+    report.sendall((req["op"] + "\n").encode())
 """
-
 
 class InterruptTest(unittest.TestCase):
     """A call cut short by KeyboardInterrupt must not make later calls read its reply."""
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        # The line of Bridge._request that reads a reply: the tests interrupt the call there.
+        # Found here, not at import, so a change to _request fails these tests alone.
+        lines, start = inspect.getsourcelines(Bridge._request)
+        found = [start + i for i, text in enumerate(lines) if ".stdout.readline()" in text]
+        if len(found) != 1:
+            raise AssertionError(f"Bridge._request reads a reply on {len(found)} lines, not one")
+        cls.read_line = found[0]
+
     def setUp(self) -> None:
-        self.sdk = Bridge(command=[sys.executable, "-c", FAKE])
+        server = socket.socket()
+        self.addCleanup(server.close)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        server.settimeout(30)
+        self.sdk = Bridge(command=[sys.executable, "-c", FAKE, str(server.getsockname()[1])])
         self.addCleanup(self.sdk.close)
+        conn, _ = server.accept()
+        self.addCleanup(conn.close)
+        conn.settimeout(30)
+        self.reports = conn.makefile("r")
+        self.addCleanup(self.reports.close)
 
     def interrupt_during(self, op: str) -> None:
-        timer = threading.Timer(0.1, __import__("_thread").interrupt_main)
-        timer.start()
+        """Call ``op`` and send SIGINT once the call waits in its read for a reply the fake holds back."""
+        if not hasattr(signal, "pthread_kill"):
+            self.skipTest("needs signal.pthread_kill to interrupt a blocked read")
+        import fcntl
+        import termios
+
+        main = threading.main_thread().ident
+        assert main == threading.get_ident()
+        stdout = self.sdk._proc.stdout
+        assert stdout is not None
+        hit: list = []
+        failure: list = []
+        done = threading.Event()
+
+        # One KeyboardInterrupt, raised only during the call: the sender below may repeat the signal.
+        # It records the line of Bridge._request it lands in; a decoder that
+        # readline runs may be the frame it interrupts.
+        def on_sigint(signum: int, frame: Any) -> None:
+            if not hit and not done.is_set():
+                while frame is not None and frame.f_code is not Bridge._request.__code__:
+                    frame = frame.f_back
+                hit.append(None if frame is None else frame.f_lineno)
+                raise KeyboardInterrupt
+
+        def unread_bytes() -> int:
+            return int.from_bytes(fcntl.ioctl(stdout.fileno(), termios.FIONREAD, bytes(4)), sys.byteorder)
+
+        def waiting_in_read() -> bool:
+            frame = sys._current_frames().get(main)
+            return frame is not None and frame.f_code is Bridge._request.__code__ and frame.f_lineno == self.read_line
+
+        def interrupt() -> None:
+            try:
+                # The fake holds its reply and the request has gone out in full.
+                self.assertEqual(self.reports.readline(), op + "\n")
+                # The call has read what the fake sent and waits in its read for the rest.
+                deadline = time.monotonic() + 30
+                while not (waiting_in_read() and unread_bytes() == 0):
+                    if done.is_set() or time.monotonic() > deadline:
+                        raise AssertionError("the call never waited for its reply")
+                    time.sleep(0.001)
+            except BaseException as e:
+                failure.append(e)  # the signal below still frees the call, which would wait forever
+            # A signal that lands just before the read blocks wakes nothing,
+            # so it is sent again until the call has raised.
+            while not done.is_set():
+                signal.pthread_kill(main, signal.SIGINT)
+                done.wait(0.05)
+
+        # The handler stays until the test ends, so a repeat still on its way is caught.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, on_sigint))
+        sender = threading.Thread(target=interrupt)
+        sender.start()
         try:
             with self.assertRaises(KeyboardInterrupt):
                 self.sdk.call(op)
         finally:
-            timer.cancel()
+            done.set()
+            sender.join()
+        if failure:
+            raise failure[0]
+        self.assertEqual(hit, [self.read_line], "the interrupt missed the read")
 
     def test_the_reply_of_an_interrupted_call_is_skipped(self) -> None:
         self.interrupt_during("slow")
-        self.assertEqual(self.sdk.call("a"), {"op": "a"})
+        self.assertEqual(self.sdk.call("a"), {"op": "a"})  # reads the reply to "slow" first
         self.assertEqual(self.sdk.call("b"), {"op": "b"})
 
     def test_a_reply_cut_in_two_by_the_interrupt(self) -> None:
         self.interrupt_during("cut")
-        self.assertEqual(self.sdk.call("a"), {"op": "a"})
+        self.assertEqual(self.sdk.call("a"), {"op": "a"})  # reads the rest of the reply to "cut" first
         self.assertEqual(self.sdk.call("b"), {"op": "b"})
+
+    def interrupt_as_sent(self, method: str) -> None:
+        """Call "a" with a real SIGINT raised once stdin's ``method`` has done its work, then check the bridge still works."""
+        stdin = self.sdk._proc.stdin
+        real = getattr(stdin, method)
+
+        def then_interrupt(*args: Any) -> Any:
+            result = real(*args)
+            signal.raise_signal(signal.SIGINT)
+            return result
+
+        # Python's own handler: the interrupt is a KeyboardInterrupt.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        with mock.patch.object(stdin, method, side_effect=then_interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.sdk.call("a")
+        # The request went out whole, so its reply is skipped and the bridge goes on.
+        self.assertEqual(self.sdk.call("b"), {"op": "b"})
+        self.assertEqual(self.sdk.call("c"), {"op": "c"})
+
+    def test_an_interrupt_as_the_request_is_written(self) -> None:
+        self.interrupt_as_sent("write")
+
+    def test_an_interrupt_as_the_request_is_flushed(self) -> None:
+        self.interrupt_as_sent("flush")
+
+    def test_a_second_interrupt_stops_a_stuck_send(self) -> None:
+        # A send stuck on a full pipe, as when the bridge stops reading: the
+        # first Ctrl-C waits for it, a second stops it and breaks the bridge.
+        stdin = self.sdk._proc.stdin
+        presses: list = []
+        got_past: list = []
+
+        def stuck(*args: Any) -> Any:
+            for _ in range(2):
+                presses.append(None)
+                signal.raise_signal(signal.SIGINT)
+            got_past.append(None)  # the second Ctrl-C did not stop the send
+            return 0
+
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        with mock.patch.object(stdin, "write", side_effect=stuck):
+            with self.assertRaises(KeyboardInterrupt):
+                self.sdk.call("a")
+        self.assertEqual(len(presses), 2)
+        self.assertEqual(got_past, [])
+        with self.assertRaises(BridgeError) as raised:
+            self.sdk.call("b")
+        self.assertIn("broken", str(raised.exception))
 
     def test_an_interrupt_while_sending_breaks_the_bridge(self) -> None:
         stdin = self.sdk._proc.stdin

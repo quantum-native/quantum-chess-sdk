@@ -18,9 +18,10 @@ echo "Building..."
 npm run build
 
 echo "Publishing @quantum-native/quantum-chess-sdk to npm..."
-echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc.publish
+# The token file goes on any exit, a failed publish included.
+trap 'rm -f .npmrc.publish' EXIT
+( umask 077; echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc.publish )
 npm publish --access public --registry https://registry.npmjs.org --userconfig .npmrc.publish
-rm -f .npmrc.publish
 
 echo "Done! Now set up trusted publishing:"
 echo "  1. Go to https://www.npmjs.com/package/@quantum-native/quantum-chess-sdk/access"

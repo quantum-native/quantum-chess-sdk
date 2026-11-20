@@ -8,8 +8,8 @@
  * subpath, which the published package leaves out.)
  */
 
-// Rules, positions and records from the core package: the position a match
-// starts from, the position string, PGN reading, and the rules settings.
+// Positions and records from the core package: the position a match starts
+// from, the position string and PGN reading.
 export {
   gameDataToPositionString,
   parsePgn,
@@ -18,7 +18,6 @@ export {
   positionPly,
   type EndingMeasurement,
   type EndingNumbers,
-  type ObjectiveType,
   type PgnGame,
   type PgnHeaders,
   type PgnMoveEntry,
@@ -26,7 +25,6 @@ export {
   type QChessBoardState,
   type QChessGameData,
   type QChessPosition,
-  type RulesConfig,
 } from "./core";
 
 // SDK types

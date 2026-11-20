@@ -59,7 +59,7 @@ import type {
   QCExplorerEnding,
   QCExplorerResult,
   QCForcedOutcome,
-  QCEngineView,
+  AppEngineView,
   QCMoveChoice,
   QCMoveRecord,
   QCRefusal,
@@ -98,9 +98,9 @@ function describeMove(move: QCMoveChoice | number | string): string {
 // its memory: each basis state holds a value per qudit, and while frames
 // are held a group keeps the qudits its moves used. Late in a long game one
 // group of 45,000 basis states over 84 qudits costs about 50 MB a copy.
-// Holding 64 frames, random games past ply 250 ran the heap out part way
-// through a move (test/long-run-memory.test.ts), and 15 frames of that
-// group did too (2026-11-18).
+// Measured on the development tree: holding 64 frames, random games past
+// ply 250 ran the heap out part way through a move, and 15 frames of that
+// group did too.
 //
 // So the explorer weighs the state it is about to copy: per group, its
 // basis states times its qudits, about 13 bytes each. It closes every frame
@@ -383,7 +383,7 @@ export class StackExplorer implements QCExplorer {
     return (this._cachedLegalMoves ??= this.engine.getView().legalMoves);
   }
 
-  get view(): QCEngineView {
+  get view(): AppEngineView {
     const legalMoves = this.legalMoves();
     const gd = this.engine.getGameData();
     return {
@@ -834,7 +834,7 @@ export class LazyStackExplorer implements QCExplorer {
     return this.inner;
   }
 
-  get view(): QCEngineView {
+  get view(): AppEngineView {
     return this.real().view;
   }
 

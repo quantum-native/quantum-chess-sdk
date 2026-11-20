@@ -21,7 +21,7 @@ import { CLASSICAL_START_FEN, positionPly, type QChessPosition } from "./core";
 
 import { playMatch, type PlayedMatch } from "./game-runner";
 import { RATING_DEPTH, REFERENCE_BOT_BUILD, REFERENCE_BOT_POLICY, createReferenceBot } from "./reference-bot";
-import { eloFromMatches, type EloOptions, type MatchElo } from "./research/stats";
+import { eloConfidence, eloFromMatches, type EloOptions, type MatchElo } from "./research/stats";
 import { SDK_SPEC, type SdkSpec } from "./spec";
 import type { QCPlayer } from "./types";
 
@@ -74,6 +74,12 @@ export interface RatingReport {
   maxPly: number;
   /** Matches the ply limit stopped, which count as draws. */
   plyLimited: number;
+  /**
+   * Matches the reference bot lost by failing, with the reason
+   * "player_exception" and the bot as the fault player, which count as the
+   * player's wins.
+   */
+  botFailures: number;
 }
 
 export interface ReferenceBotRating extends MatchElo {
@@ -106,10 +112,15 @@ export interface RatingOptions extends EloOptions {
  * an HttpPlayerAdapter.
  */
 export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingOptions = {}): Promise<ReferenceBotRating> {
+  // Every option is checked before the first game, so a bad one costs no play.
+  const confidence = eloConfidence(options, "rateAgainstReferenceBot");
   const file = readOpenings();
   const count = options.openings ?? file.openings.length;
   if (!Number.isInteger(count) || count < 1 || count > file.openings.length) {
     throw new RangeError(`rateAgainstReferenceBot: openings must be a whole number from 1 to ${file.openings.length}, not ${count}`);
+  }
+  if (options.onMatch !== undefined && typeof options.onMatch !== "function") {
+    throw new TypeError("rateAgainstReferenceBot: onMatch must be a function");
   }
   const openings = file.openings.slice(0, count);
   const matches: RatingMatch[] = [];
@@ -144,7 +155,7 @@ export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingO
   // With every match aborted there is nothing to score: no counts, no estimate.
   const elo: MatchElo = rated.length === 0
     ? { counts: { wins: 0, draws: 0, losses: 0 }, paired: null }
-    : eloFromMatches(rated, player.name, options.confidence === undefined ? {} : { confidence: options.confidence });
+    : eloFromMatches(rated, player.name, { confidence });
   return {
     ...elo,
     aborted: matches.length - rated.length,
@@ -158,6 +169,9 @@ export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingO
       openings: { file: "reference/reference-bot-openings.json", count, plies: file.plies },
       maxPly,
       plyLimited: matches.filter((m) => m.reason === "max_ply").length,
+      botFailures: matches.filter(
+        (m) => m.reason === "player_exception" && m.diagnostics?.faultPlayer === (m.playerColor === "white" ? "black" : "white"),
+      ).length,
     },
   };
 }

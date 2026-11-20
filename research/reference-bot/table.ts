@@ -4,7 +4,9 @@
 //   npx tsx research/reference-bot/table.ts [runs/<build>]
 //
 // Reads <run>/strength.json (from measure.ts) and writes
-// docs/papers/qc-rating/strength-table.tex, which the paper inputs.
+// docs/papers/qc-rating/strength-table.tex, which the paper inputs. The SDK's
+// public repository carries this script without the paper's folder, and there
+// it prints the table's rows as plain text, to compare with the paper.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -51,9 +53,11 @@ for (const p of s.pairs) {
 
 // To the nearest Elo, a half going away from zero: -52.5 is -53 as 52.5 is
 // 53. Math.round alone sends every half up, so it printed -52.5 as -52.
+// `|| 0` turns -0 into 0, so a difference that rounds to zero prints as 0.
+const nearest = (x: number) => Math.sign(x) * Math.round(Math.abs(x)) || 0;
 const fmt = (x: number) => {
-  const n = Math.sign(x) * Math.round(Math.abs(x));
-  return n < 0 ? `$-${-n}$` : `${Math.abs(n)}`;
+  const n = nearest(x);
+  return n < 0 ? `$-${-n}$` : `${n}`;
 };
 const games = s.pairs.reduce((a, p) => a + p.wins + p.draws + p.losses, 0);
 if (!s.reasons) throw new Error(`${run} has no count of how its games ended`);
@@ -70,10 +74,9 @@ const cappedText = capped === 0
 
 // Each match from the deeper side. Its Elo and interval are measure.ts's:
 // eloFromPairs over the openings, each opening's two games scored together.
-const pairRows = s.pairs.map((p) => {
-  const score = (100 * (p.wins + p.draws / 2)) / (p.wins + p.draws + p.losses);
-  return `${p.deeper} & ${p.shallower} & ${p.wins} & ${p.draws} & ${p.losses} & ${score.toFixed(1)}\\% & ${fmt(p.elo)} & ${fmt(p.low)} to ${fmt(p.high)} \\\\`;
-});
+const score = (p: Strength["pairs"][number]) => ((100 * (p.wins + p.draws / 2)) / (p.wins + p.draws + p.losses)).toFixed(1);
+const pairRows = s.pairs.map((p) =>
+  `${p.deeper} & ${p.shallower} & ${p.wins} & ${p.draws} & ${p.losses} & ${score(p)}\\% & ${fmt(p.elo)} & ${fmt(p.low)} to ${fmt(p.high)} \\\\`);
 const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const pairCount = WORDS[s.pairs.length] ?? String(s.pairs.length);
 
@@ -93,12 +96,29 @@ ${pairRows.join("\n")}
 \\end{tabular}
 \\end{table}
 `;
+/** The .tex table's rows as plain text: the same columns, right-aligned as the paper sets them. */
+function plainTable(): string {
+  const head = ["Deeper", "Shallower", "Wins", "Draws", "Losses", "Score", "Elo", "95% interval"];
+  const body = s.pairs.map((p) => [p.deeper, p.shallower, p.wins, p.draws, p.losses, `${score(p)}%`, nearest(p.elo), `${nearest(p.low)} to ${nearest(p.high)}`].map(String));
+  const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
+  const line = (r: string[]) => r.map((c, i) => c.padStart(widths[i])).join("  ");
+  return [
+    `Reference bot ${s.build.build}: the ${pairCount} matches of the round robin, ${s.method.gamesPerPair} games each and ${games} in all.`,
+    `For the deeper side, its wins, draws, losses, score, and the Elo difference with its 95% interval (eloFromPairs, each opening's two games as one pair).`,
+    cappedText,
+    `From ${from}.`,
+    "",
+    line(head),
+    ...body.map(line),
+  ].join("\n");
+}
+
 // The paper's folder is beside this script in the monorepo only. The SDK's
-// public repository carries the script without it, and there the table is skipped.
+// public repository carries the script without it, and there the table goes to stdout.
 const outPath = resolve(here, "../../../../../docs/papers/qc-rating/strength-table.tex");
 if (existsSync(dirname(outPath))) {
   writeFileSync(outPath, tex);
   console.log(`wrote ${outPath}`);
 } else {
-  console.log("no paper folder beside this copy, so strength-table.tex is not written");
+  console.log(plainTable());
 }

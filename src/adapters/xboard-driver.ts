@@ -527,9 +527,9 @@ export class XBoardDriver {
     req.beforeGo?.();
     // `st` is a target, not a ceiling: the engine checks its clock every few
     // thousand nodes, and one node on an entangled board can cost seconds in
-    // WASM (measured with `st 10`: answers at 10.5 to 13.2 s, once past
-    // 17.5 s). The grace grows with the search so a long paired search is not
-    // cut off as a wedge.
+    // WASM (measured on the development tree with `st 10`: answers at 10.5
+    // to 13.2 s, once past 17.5 s). The grace grows with the search so a
+    // long paired search is not cut off as a wedge.
     const atGo = req.clock ? await req.clock.read() : null;
     const windowMs = timeMs + Math.max(5000, timeMs);
     const poll = req.clock?.movePoll && atGo !== null ? { ...req.clock.movePoll, read: req.clock.read, start: atGo } : undefined;
