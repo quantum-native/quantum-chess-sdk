@@ -60,7 +60,13 @@ export interface PlayMatchOptions {
   forcedOutcomes?: Readonly<Record<number, QCForcedOutcome>>;
   /** Time control (optional). */
   timeControl?: { initialSeconds: number; incrementSeconds: number };
-  /** Called for each game event (moves, clock updates, game over). */
+  /**
+   * Called for each game event (moves, clock updates, errors, game over).
+   * The match waits for each call, a promise it returns included, before
+   * going on. An error it throws, or its promise's rejection, rejects
+   * playMatch with that error: the handler is the caller's own code, not a
+   * player's.
+   */
   onEvent?: (event: QCMatchEvent) => void | Promise<void>;
   /** Tags for the match's record (Event, Site, Date, Round). */
   record?: MatchRecordOptions;

@@ -23,9 +23,10 @@ interface Component {
   files: RegExp[];
 }
 
-const MONO = process.argv[2] ?? process.env.MONO ?? "/Users/chris/Developer/quantum-chess/web-native";
-const WEB_NOTICES = resolve(MONO, "apps/web/thirdParty");
 const SDK = resolve(fileURLToPath(import.meta.url), "../..");
+// The monorepo is expected beside this repository unless an argument or MONO names it.
+const MONO = process.argv[2] ?? process.env.MONO ?? resolve(SDK, "../quantum-chess/web-native");
+const WEB_NOTICES = resolve(MONO, "apps/web/thirdParty");
 
 const matches = (c: Component, path: string) => c.files.some((r) => r.test(path));
 

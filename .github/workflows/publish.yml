@@ -86,6 +86,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build the bridge the Python tests run
+        run: |
+          npm install
+          npm run build
+
+      - name: Python tests
+        run: python -W error::ResourceWarning -m unittest discover -s python/tests
+
       - name: Build
         run: |
           python -m pip install build

@@ -1,7 +1,10 @@
 // The reference bot: one pinned build of the aqaqaq engine, searching to a
-// fixed depth with a fixed seed for its own choices, behind the one-ply king
-// guard, so its moves are the same on any machine and a paper can name the
-// opponent it measured against. Nothing it does reads a clock: it ignores the
+// fixed depth behind the one-ply king guard, so its moves are the same on
+// any machine and a paper can name the opponent it measured against. It
+// repeats a game's moves when it plays that game from its start: each search
+// begins from the hash, killer and history tables the bot's earlier searches
+// in the game left, so a fresh bot handed a position from the middle of a
+// game can choose another move there. Nothing it does reads a clock: it ignores the
 // game's, the engine does not ponder, the guard runs to the end, and a
 // search that runs out of its safety cap is an error, not a move.
 // Node only. The build ships in the package's ai/ folder and is checked
@@ -101,10 +104,13 @@ export interface ReferenceBotOptions {
   /** Search depth in plies, 1 to 20. Default 2. The table covers REFERENCE_BOT_DEPTHS. */
   depth?: number;
   /**
-   * Seed for the engine's own random choices (tie breaks, sampling inside
-   * its search), 1 or more. Default 1. Two bots with the same depth and
-   * seed, given the same game, play the same moves. It has no say in the
-   * game's measurements, which the match draws.
+   * The engine's seed, 1 or more. Default 1. It seeds the engine's two random
+   * draws, and the reference bot makes neither: one weakens a search below
+   * full strength (the bot plays at full strength), and the other picks a
+   * measurement's outcome the engine wasn't given (the match gives it every
+   * outcome). So the seed changes no move; it is recorded so a run names
+   * its bots fully. It has no say in the game's measurements, which the
+   * match draws.
    */
   seed?: number;
   /** Display name. Default "aqaqaq-<build> d<depth>". */

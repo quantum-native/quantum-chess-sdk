@@ -32,6 +32,7 @@ import { QCBotError } from "./adapters/bot-protocol";
  */
 export const BOT_MATCH_MAX_PLY = 500;
 
+/** Awaited at each event; its error ends the run by rejecting it (see playMatch's onEvent). */
 export type QCMatchEventHandler = (event: QCMatchEvent) => void | Promise<void>;
 
 /** The sandbox settings a running match plays under. */
@@ -94,7 +95,6 @@ export class QCMatchRunner {
    * A player whose onOpponentMove threw, or returned a promise that
    * rejected: the match ends as its exception once the move is checked.
    */
-  private toldFailure: { color: "white" | "black"; name: string; err: unknown } | null = null;
 
   constructor(config: QCMatchConfig) {
     this.config = config;
@@ -122,7 +122,6 @@ export class QCMatchRunner {
   initialize(quantum: QuantumChessAdapter): void {
     const { config } = this;
     this.aborted = false;
-    this.toldFailure = null;
     const engine = new QCEngine(quantum, config.rules);
     this.engine = engine;
 
@@ -193,7 +192,7 @@ export class QCMatchRunner {
         if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
         console.error(`[QCMatchRunner] Player "${player.name}" threw during initialize:`, msg);
-        onEvent?.({ type: "error", ply: engine.getGameData().board.ply, message: `${player.name}: ${msg}` });
+        await onEvent?.({ type: "error", ply: engine.getGameData().board.ply, message: `${player.name}: ${msg}` });
         return this.endGame(color === "white" ? "black_win" : "white_win", "player_exception", onEvent, {
           faultPlayer: color,
           failureClass: "player_exception",
@@ -297,7 +296,7 @@ export class QCMatchRunner {
           errorMessage: msg,
           errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
         };
-        onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
+        await onEvent?.({ type: "error", ply, message: `${activePlayer.name}: ${msg}` });
         // A lookahead that ran the simulator out of memory ends the match
         // with no result: both players share one heap,
         // so the memory may be the other player's. A bot server's error is
@@ -323,7 +322,7 @@ export class QCMatchRunner {
       // A player that returns nothing has offered no legal move. That is its
       // failure, as an illegal move is, and not a crash of the match.
       if (choice === null || typeof choice !== "object") {
-        onEvent?.({ type: "error", ply, message: `${activePlayer.name} returned no move` });
+        await onEvent?.({ type: "error", ply, message: `${activePlayer.name} returned no move` });
         return this.endGame(isWhiteTurn ? "black_win" : "white_win", "illegal_move", onEvent, {
           faultPlayer: color,
           failureClass: "execution_failure",
@@ -365,7 +364,7 @@ export class QCMatchRunner {
       // list doesn't carry riders, so the engine says whether they are allowed.
       if (!isLegalChoice(choice, legal) || engine.rulesetRefusal(choice)) {
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}:`, JSON.stringify(choice));
-        onEvent?.({ type: "error", ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` });
+        await onEvent?.({ type: "error", ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` });
         const winner = isWhiteTurn ? "black_win" : "white_win";
         return this.endGame(winner, "illegal_move", onEvent, {
           faultPlayer: color,
@@ -391,7 +390,7 @@ export class QCMatchRunner {
         if (!verdict) {
           // Same rule as an engine refusal below: a person picks again, a
           // program may resubmit the same move forever, so its rejections count.
-          onEvent?.({ type: "error", ply, message: "Server rejected move" });
+          await onEvent?.({ type: "error", ply, message: "Server rejected move" });
           if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
               faultPlayer: color,
@@ -424,7 +423,7 @@ export class QCMatchRunner {
         const msg = (err as Error)?.message ?? String(err);
         const isOOM = isSimulatorMemoryFailure(err);
         console.error(`[QCMatchRunner] executeMove threw for ${activePlayer.name} at ply ${ply} (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}${isOOM ? ", OOM" : ""}):`, msg);
-        onEvent?.({ type: "error", ply, message: `Move execution error: ${msg}` });
+        await onEvent?.({ type: "error", ply, message: `Move execution error: ${msg}` });
         // The engine failed, not the player: the match stops with no result.
         if (isOOM || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
           return this.endGame(null, "abort", onEvent, {
@@ -445,7 +444,7 @@ export class QCMatchRunner {
           // the move size limit): let the player try again. A
           // person picks another move; a program may pick the same one
           // forever, so its refusals count toward the error limit.
-          onEvent?.({ type: "error", ply, message: result.error });
+          await onEvent?.({ type: "error", ply, message: result.error });
           if (seat === null && ++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             return this.endGame(null, "abort", onEvent, {
               faultPlayer: color,
@@ -474,7 +473,7 @@ export class QCMatchRunner {
         const incrementMs = config.timeControl.incrementSeconds * 1000;
         if (isWhiteTurn) this.whiteMs = withIncrement(this.whiteMs, incrementMs);
         else this.blackMs = withIncrement(this.blackMs, incrementMs);
-        onEvent?.({ type: "clock", whiteMs: this.whiteMs, blackMs: this.blackMs });
+        await onEvent?.({ type: "clock", whiteMs: this.whiteMs, blackMs: this.blackMs });
       }
       if (choiceMeta) this.moveMeta.set(engine.getMoveHistory().length - 1, choiceMeta);
 
@@ -494,15 +493,18 @@ export class QCMatchRunner {
         turnMs,
       });
 
-      // Notify inactive player. Its error, thrown or a promise's rejection,
-      // is its exception, as an error in chooseMove is.
+      // Notify inactive player, and wait for it: a promise it returns
+      // settles before its own turn, so its error, thrown or the promise's
+      // rejection, is judged against the move it was told of. That error is
+      // its exception, as an error in chooseMove is.
       const toldColor = color === "white" ? "black" : "white";
-      const told = (err: unknown) => { this.toldFailure ??= { color: toldColor, name: inactivePlayer.name, err }; };
+      let failure: { err: unknown } | null = null;
       try {
-        const returned: unknown = inactivePlayer.onOpponentMove?.({ ...result.moveRecord }, engine.getView());
-        if (returned instanceof Promise) returned.catch(told);
+        const told = Promise.resolve(inactivePlayer.onOpponentMove?.({ ...result.moveRecord }, engine.getView()));
+        const settled = await Promise.race([told, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
+        if (settled === ABORTED) return this.endGame(null, "abort", onEvent);
       } catch (err) {
-        told(err);
+        failure = { err };
       }
 
       // Yield to the event loop so the browser can repaint the board
@@ -521,14 +523,13 @@ export class QCMatchRunner {
         const ending = engine.gameEndingAfterMove(result.moveRecord.capturedPiece ?? ".");
         if (ending) return this.endOnEnding(ending, onEvent);
       }
-      const failure = this.toldFailure;
       if (failure) {
         if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (failure.err as Error)?.message ?? String(failure.err);
-        console.error(`[QCMatchRunner] Player "${failure.name}" threw in onOpponentMove:`, msg);
-        onEvent?.({ type: "error", ply, message: `${failure.name}: ${msg}` });
-        return this.endGame(failure.color === "white" ? "black_win" : "white_win", "player_exception", onEvent, {
-          faultPlayer: failure.color,
+        console.error(`[QCMatchRunner] Player "${inactivePlayer.name}" threw in onOpponentMove:`, msg);
+        await onEvent?.({ type: "error", ply, message: `${inactivePlayer.name}: ${msg}` });
+        return this.endGame(toldColor === "white" ? "black_win" : "white_win", "player_exception", onEvent, {
+          faultPlayer: toldColor,
           failureClass: "player_exception",
           errorMessage: msg,
           errorStack: (failure.err as Error)?.stack?.split("\n").slice(0, 8).join("\n"),
@@ -675,12 +676,12 @@ export class QCMatchRunner {
     };
   }
 
-  private endGame(
+  private async endGame(
     gameResult: QCGameResult["result"],
     reason: QCGameResult["reason"],
     onEvent?: QCMatchEventHandler,
     diagnostics?: AppGameDiagnostics
-  ): AppGameResult {
+  ): Promise<AppGameResult> {
     const engine = this.engine!;
     const endingMeasurement = engine.getGameData().position.endingMeasurement;
 
@@ -709,7 +710,7 @@ export class QCMatchRunner {
       }
     }
 
-    onEvent?.({ type: "game_over", result });
+    await onEvent?.({ type: "game_over", result });
     return result;
   }
 }

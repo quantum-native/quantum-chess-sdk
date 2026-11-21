@@ -257,6 +257,11 @@ undone move no longer leaves the quantum state wider.
   `player_exception`, unless the move it was told of ended the game; an
   error in `onGameOver` leaves the result as it is, and each player gets
   its own copy of the result.
+- A match waits for `onOpponentMove`, a promise it returns included, before
+  the next turn, and for each `onEvent` call; an `onEvent` error rejects
+  `playMatch`. An explorer's `ending` is frozen. `playMatchesInParallel`
+  refuses a `workers` that isn't a whole number of 1 or more, and every
+  confidence check throws a `RangeError` naming its function.
 - A clock's increment is added only when a move is played, so a refused
   move earns none.
 - `normalQuantile` stays finite for confidence levels near 0 and 1.

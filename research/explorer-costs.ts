@@ -48,7 +48,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { QC_RULES_VERSION, type QChessPosition } from "../src/core";
@@ -102,8 +102,17 @@ function median(xs: number[]): number {
   return s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
 }
 
+/**
+ * A measured SDK folder as the results name it: relative to this package,
+ * "." for the package itself, so a committed result names no one's disk.
+ */
+function shownSdk(dir: string): string {
+  return relative(SDK, dir) || ".";
+}
+
 function runSeveral(runs: number): void {
   const target = realpathSync(resolve(flag("sdk") ?? SDK));
+  const shown = shownSdk(target);
   const script = join(target, "research", "explorer-costs.ts");
   const pass: string[] = [];
   if (QUICK) pass.push("--quick");
@@ -122,7 +131,7 @@ function runSeveral(runs: number): void {
       maxBuffer: 1 << 26,
     });
     if (r.status !== 0) throw new Error(`explorer-costs: run ${i + 1} failed (status ${r.status})`);
-    outputs.push(JSON.parse(r.stdout.trim().split("\n").at(-1)!) as RunOutput);
+    outputs.push({ ...(JSON.parse(r.stdout.trim().split("\n").at(-1)!) as RunOutput), sdk: shown });
     log(`run ${i + 1} took ${((Date.now() - started) / 1000).toFixed(1)} s`);
   }
 
@@ -163,7 +172,7 @@ function runSeveral(runs: number): void {
   const rev = outputs[0]!.rev;
   const text = [
     `Explorer costs: ${runs} run(s)${pass.length ? ` (${pass.join(" ")})` : ""}`,
-    `SDK: ${target} (rev ${rev}), Node ${process.version}`,
+    `SDK: ${shown === "." ? "this package" : shown} (rev ${rev}), Node ${process.version}`,
     `1-minute load average at the end of each run, in order: ${outputs.map((o) => o.loadAverage[0]!.toFixed(1)).join(" ")}`,
     "",
     table,
@@ -175,7 +184,7 @@ function runSeveral(runs: number): void {
   const label = flag("label") ?? `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}-${rev}`;
   const dir = join(HERE, "explorer-costs", "results");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${label}.json`), JSON.stringify({ label, sdk: target, runs, pass, summary, outputs }, null, 1) + "\n");
+  writeFileSync(join(dir, `${label}.json`), JSON.stringify({ label, sdk: shown, runs, pass, summary, outputs }, null, 1) + "\n");
   writeFileSync(join(dir, `${label}.txt`), text);
   process.stdout.write(text);
   log(`wrote ${join(dir, `${label}.json`)} and ${label}.txt`);
@@ -597,7 +606,7 @@ for (const e of Object.values(engines)) e.getQuantum().dispose();
 
 process.stdout.write(
   JSON.stringify({
-    sdk: SDK,
+    sdk: ".",
     rev: revision(SDK),
     quick: QUICK,
     seed: SEED,

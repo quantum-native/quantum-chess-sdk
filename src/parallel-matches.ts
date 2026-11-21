@@ -50,7 +50,8 @@ export interface ParallelMatchOptions {
    * Worker threads. Default: half the cores, at most one per job. A player
    * that searches for a fixed time searches less deep when cores are
    * shared, so for comparisons between players keep the count below the
-   * core count, or give the players fixed depths or node counts.
+   * core count, or give the players fixed depths or node counts. A whole
+   * number, 1 or more; anything else is a RangeError.
    */
   workers?: number;
   /** Called as each job finishes, in finishing order. */
@@ -97,6 +98,10 @@ function uncloneable(value: unknown, path: string): string | null {
  * anything, when a job holds something that can't cross to a worker.
  */
 export async function playMatchesInParallel(jobs: readonly MatchJob[], options: ParallelMatchOptions): Promise<MatchJobResult[]> {
+  const { workers } = options;
+  if (workers !== undefined && !(Number.isSafeInteger(workers) && workers >= 1)) {
+    throw new RangeError(`playMatchesInParallel: workers must be a whole number, 1 or more, not ${workers}`);
+  }
   const results: MatchJobResult[] = new Array(jobs.length);
   if (jobs.length === 0) return results;
   for (let i = 0; i < jobs.length; i++) {
@@ -106,7 +111,7 @@ export async function playMatchesInParallel(jobs: readonly MatchJob[], options: 
   const playersModule = options.players instanceof URL
     ? options.players.href
     : /^[a-z]+:/i.test(options.players) ? options.players : pathToFileURL(options.players).href;
-  const count = Math.max(1, Math.min(jobs.length, options.workers ?? Math.floor(availableParallelism() / 2)));
+  const count = Math.max(1, Math.min(jobs.length, workers ?? Math.floor(availableParallelism() / 2)));
   const script = workerScript();
   let next = 0;
   let finished = 0;

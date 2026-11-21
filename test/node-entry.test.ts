@@ -78,6 +78,10 @@ async function main() {
     const rating = await rateAgainstReferenceBot({ name: "Failing", async chooseMove() { throw new Error("no move"); } })
       .finally(() => { console.error = quiet; });
     assert(rating.report.openings.count === 50 && rating.matches.length === 100, `it reads the 50 shipped openings and plays 100 matches (${rating.report.openings.count}, ${rating.matches.length})`);
+    // The bot's settings, as the rating paper's Appendix declares them: a change here is a new rating version.
+    const policy = { ponder: false, fixedDepthOnly: true, strict: true, kingGuard: true, guardTimeLimit: false, readsClock: false, quantumCutoff: 12, safetyCapMs: 1800000 };
+    assert(JSON.stringify(rating.report.botPolicy) === JSON.stringify(policy), `the report's botPolicy is the paper's (${JSON.stringify(rating.report.botPolicy)})`);
+    assert(rating.report.botBuild === REFERENCE_BOT_BUILD.build && rating.report.botDepth === 2 && rating.report.standard === true, `the report names the pinned build at the standard depth, standard (${rating.report.botBuild}, ${rating.report.botDepth}, ${rating.report.standard})`);
     assert(rating.counts.losses === 100 && rating.aborted === 0, `every match is a loss (${JSON.stringify(rating.counts)}, ${rating.aborted} aborted)`);
   }
 

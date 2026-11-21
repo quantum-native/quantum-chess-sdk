@@ -367,13 +367,14 @@ export interface QCExplorerResult {
  * `odds` are its exact chances, from the kings' joint occupancy, so a
  * search can weight every result, and `result` is set once that
  * measurement has been drawn (QCApplyOptions.ending). Any other ending is
- * decided: its odds are 1 for its result.
+ * decided: its odds are 1 for its result. The explorer hands out a frozen
+ * ending, its odds included, so a reader can't change the game's end.
  */
 export interface QCExplorerEnding {
-  reason: "king_capture" | "measurement" | "annihilation" | "no_legal_move" | "fifty_move" | "repetition";
-  odds: { white_win: number; black_win: number; draw: number };
+  readonly reason: "king_capture" | "measurement" | "annihilation" | "no_legal_move" | "fifty_move" | "repetition";
+  readonly odds: { readonly white_win: number; readonly black_win: number; readonly draw: number };
   /** The result, once it is decided. Absent for an ending by measurement whose measurement wasn't drawn, which only a board with something in superposition has. */
-  result?: "white_win" | "black_win" | "draw";
+  readonly result?: "white_win" | "black_win" | "draw";
 }
 
 /**
@@ -414,8 +415,11 @@ export interface QCPlayer {
   /**
    * Called when the opponent makes a move (optional).
    * Useful for AIs that want to ponder, or UIs that want to animate the opponent's move.
+   * The match waits for a promise it returns before going on. An error, thrown
+   * or the promise's rejection, loses the match as this player's
+   * player_exception, unless the move it was told of ended the game.
    */
-  onOpponentMove?(move: QCMoveRecord, view: QCEngineView): void;
+  onOpponentMove?(move: QCMoveRecord, view: QCEngineView): void | Promise<void>;
 
   /** Called when the game ends. */
   onGameOver?(result: QCGameResult): void;

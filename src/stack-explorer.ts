@@ -199,6 +199,15 @@ export function measuredEndingOdds(gameData: Readonly<QChessGameData>, quantum: 
   return { white_win: whiteWin, black_win: blackWin, draw: clamp(1 - whiteWin - blackWin) };
 }
 
+/**
+ * The ending as the explorer keeps and hands it out: frozen, its odds
+ * too, since ending and apply(...).ending return the explorer's own one,
+ * which evaluate and record read.
+ */
+function frozenEnding(ending: QCExplorerEnding | null): QCExplorerEnding | null {
+  return ending && Object.freeze({ ...ending, odds: Object.freeze({ ...ending.odds }) });
+}
+
 /** A decided ending's entry: the result with certainty. */
 function decidedEnding(reason: QCExplorerEnding["reason"], result: NonNullable<QCExplorerEnding["result"]>): QCExplorerEnding {
   return {
@@ -338,7 +347,7 @@ export class StackExplorer implements QCExplorer {
     const replayed = this.engine.getMoveHistory();
     this.earlier = gameHistory && gameHistory.length === replayed.length ? [...gameHistory] : [...replayed];
     // A position handed to search can already be over (the game's last move ended it).
-    this._ending = built.ending;
+    this._ending = frozenEnding(built.ending);
   }
 
   get ending(): QCExplorerEnding | null {
@@ -538,14 +547,14 @@ export class StackExplorer implements QCExplorer {
     }
 
     this.undoStack.push(endingFrame === undefined ? { cachedLegalMoves: savedLegalMoves } : { cachedLegalMoves: savedLegalMoves, endingFrame });
-    this._ending = ending;
+    this._ending = frozenEnding(ending);
     return {
       success: true,
       moveString: record.moveString,
       wasMeasurement: record.wasMeasurement,
       measurementPassed: record.measurementPassed,
       ...(passProbability !== undefined ? { measurementPassProbability: passProbability } : {}),
-      ...(ending ? { ending } : {})
+      ...(this._ending ? { ending: this._ending } : {})
     };
   }
 
