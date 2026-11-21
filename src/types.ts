@@ -382,7 +382,7 @@ export interface QCExplorerEnding {
  * brands as human; see human-player.ts.)
  */
 export interface QCPlayer {
-  /** Display name (shown in UI, tournament brackets, game history). */
+  /** Display name (shown in the game's records and its UI). */
   readonly name: string;
 
   /** Optional: author or team name (relevant for AIs). */
@@ -394,7 +394,11 @@ export interface QCPlayer {
   /** Whether this player is allowed to make quantum moves (splits/merges). Default true. */
   readonly quantumEnabled?: boolean;
 
-  /** Called once before the first game. Use for loading weights, connecting, warming up, etc. */
+  /**
+   * Called at the start of every match, before its first move: load weights,
+   * connect, warm up. A player used for several matches is initialized once
+   * per match, so make work it has already done a no-op.
+   */
   initialize?(): Promise<void>;
 
   /**

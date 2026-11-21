@@ -360,7 +360,7 @@ import { HttpPlayerAdapter } from "@quantum-native/quantum-chess-sdk";
 const myBot = new HttpPlayerAdapter({ url: "http://localhost:8080/move", name: "my-bot" });
 ```
 
-The player sends the server each turn and plays the move it answers. The rating finds the bot's games by its `name`, so give it the name you report. `WebSocketPlayerAdapter({ url, name })` is the same over a WebSocket. It keeps its socket open from one match to the next, so call its `dispose()` after the last game. Both take `timeoutMs`, how long to wait for an answer, 30 seconds unless set.
+The player sends the server each turn and plays the move it answers. The rating finds the bot's games by its `name`, so give it the name you report. `WebSocketPlayerAdapter({ url, name })` is the same over a WebSocket. It keeps its socket open from one match to the next, so call its `dispose()` after the last game. If the server closes the socket, the match in progress is lost, and the next match opens a new socket with a new hello. Both take `timeoutMs`, how long to wait for an answer, 30 seconds unless set.
 
 The turn request holds the position string, so a Python server that searches can open the position on the bridge, `sdk.explorer(start=turn["position"], ruleset=turn["ruleset"])` ([Python and the bridge](#python-and-the-bridge)).
 
@@ -582,7 +582,7 @@ def choose_move():
 app.run(port=8080)
 ```
 
-**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn and one more for each later one, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. The server doesn't answer these.
+**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn and one more for each later one, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. The server doesn't answer these. A server may close the socket between games: the player opens a new one, with a new hello, at the start of the next match.
 
 **Errors.** A player that gets no move from its server throws a `QCBotError`, and the match ends with `player_exception` and the other side's win. The error's message starts with its `code`:
 

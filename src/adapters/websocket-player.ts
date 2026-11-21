@@ -38,9 +38,13 @@ interface PendingTurn {
  *
  * A turn that gets no answer within the timeout rejects with bot_timeout,
  * and every turn still waiting when the socket closes rejects with
- * bot_disconnected. dispose() is final: it closes the socket, an opening
- * one included, and the turns waiting and any later initialize() or turn
- * reject with bot_disconnected.
+ * bot_disconnected. A closed socket stays closed for the rest of that
+ * match: every later turn rejects with bot_disconnected. The next
+ * initialize(), which each match calls before its first move, opens a new
+ * socket with a new hello, so a server that closes between games is met
+ * again at the next one. dispose() is final: it closes the socket, an
+ * opening one included, and the turns waiting and any later initialize()
+ * or turn reject with bot_disconnected.
  */
 export class WebSocketPlayerAdapter implements QCPlayer {
   readonly name: string;
@@ -54,6 +58,8 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   /** Gives up the connection that is opening, while one is. */
   private cancelOpening: ((error: QCBotError) => void) | null = null;
   private disposed = false;
+  /** The connection closed after its hello: turns fail until initialize() opens another. */
+  private dropped = false;
   private readonly pending = new Map<number, PendingTurn>();
   private nextRequestId = 1;
 
@@ -71,9 +77,13 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_BOT_TIMEOUT_MS;
   }
 
-  /** Connect and exchange hellos. Called again, it waits for the same connection. */
+  /**
+   * Connect and exchange hellos. Called again while the connection is open,
+   * it waits for the same one; after the server closed it, it opens another.
+   */
   initialize(): Promise<void> {
     if (this.disposed) return Promise.reject(disposedError());
+    this.dropped = false;
     if (!this.connecting) {
       this.connecting = this.connect();
       // A failed connection may be tried again.
@@ -123,6 +133,9 @@ export class WebSocketPlayerAdapter implements QCPlayer {
         }
         if (this.ws !== ws) return;
         this.ws = null;
+        // The next initialize() connects again; a turn before it fails.
+        this.connecting = null;
+        this.dropped = true;
         this.rejectAll(new QCBotError("bot_disconnected", `${this.url} closed`));
       };
       ws.onmessage = (event) => {
@@ -184,6 +197,9 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     _explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<QCMoveChoice> {
+    // A turn connects only a player never connected (one no match
+    // initialized); one whose socket closed waits for initialize().
+    if (this.dropped) throw new QCBotError("bot_disconnected", `${this.url} closed`);
     await this.initialize();
     if (this.disposed) throw disposedError();
     // A closed socket is gone: its close handler clears it.

@@ -54,9 +54,10 @@ export const REFERENCE_BOT_POLICY = Object.freeze({
    * Take a certain king capture without searching. When the searched move's
    * king risk (the chance the opponent's best single reply takes the king)
    * is above 0.99, play instead a move whose risk is below 0.01, if one
-   * exists: the first such among the search's alternatives, else the one
-   * with the lowest risk among the moves the bot may play (past the quantum
-   * cutoff, standard moves only) (king-risk.ts, KING_MARGIN).
+   * exists: the one with the lowest risk among the moves the bot may play
+   * (past the quantum cutoff, standard moves only) (king-risk.ts,
+   * KING_MARGIN). The bot searches one line, so the guard has no engine
+   * alternatives to try first.
    */
   kingGuard: true,
   /** The guard runs to the end, never to a deadline. */

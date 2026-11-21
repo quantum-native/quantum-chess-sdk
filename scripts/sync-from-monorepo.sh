@@ -130,7 +130,7 @@ rm -rf "$RD/state-size" "$RD/reference-bot" "$RD/explorer-costs"; rm -f "$RD/"*.
 mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build" "$RD/explorer-costs/results"
 cp "$RS/state-size.ts" "$RS/explorer-costs.ts" "$RD/"
 cp "$RS/explorer-costs/long-game.json" "$RD/explorer-costs/"
-cp "$RS/explorer-costs/results/final-6848b19e.txt" "$RS/explorer-costs/results/final-6848b19e.json" "$RD/explorer-costs/results/"
+cp "$RS/explorer-costs/results/final-664b576d.txt" "$RS/explorer-costs/results/final-664b576d.json" "$RD/explorer-costs/results/"
 cp "$RS/state-size/results.json" "$RD/state-size/"
 cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
 for f in games.json games.pgn guard.json strength.json; do

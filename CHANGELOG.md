@@ -206,6 +206,9 @@ undone move no longer leaves the quantum state wider.
   HTTP player used to post `{ view, clock }` and read a move object, and the
   WebSocket player sent `{ type, requestId, view, clock }` and read
   `{ requestId, choice }`. A server written for them needs the new messages.
+- After its server closes the socket, `WebSocketPlayerAdapter` opens a new
+  one, with a new hello, at the next `initialize()`, which every match
+  calls before its first move. It used to fail every later turn.
 - A record's `Site` is `chess.quantumnative.io` (was `quantumchess.net`),
   and its `Event` is the event the caller names, or PGN's `"?"` when none
   is given (was `Quantum Chess Game`). The bridge's `explorer.record` and

@@ -98,12 +98,14 @@ function unframe(buf: Buffer): { messages: string[]; rest: Buffer; closed: boole
 }
 
 /** A WebSocket bot server: hello back, then a random legal move for each turn. */
-async function socketServer() {
+async function socketServer(opts: { closeOnGameOver?: boolean } = {}) {
   const received: Json[] = [];
   const sockets = new Set<Duplex>();
+  let connections = 0;
   const server = createServer();
   server.on("upgrade", (req, socket: Duplex) => {
     sockets.add(socket);
+    connections++;
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => {});
     const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
@@ -117,13 +119,14 @@ async function socketServer() {
         received.push(msg);
         if (msg.type === "hello") socket.write(frame(JSON.stringify({ protocol: 1, type: "hello" })));
         if (msg.type === "chooseMove") socket.write(frame(JSON.stringify({ requestId: msg.requestId, move: pick(msg) })));
+        if (msg.type === "gameOver" && opts.closeOnGameOver) socket.end(Buffer.from([0x88, 0]));
       }
       if (got.closed) socket.end(Buffer.from([0x88, 0]));
     });
   });
   const host = await listen(server);
   return {
-    url: `ws://${host}`, received,
+    url: `ws://${host}`, received, connections: () => connections,
     close: async () => { for (const s of sockets) s.destroy(); await close(server); },
   };
 }
@@ -254,6 +257,27 @@ async function main() {
     } finally {
       explorer.dispose();
       gone.dispose();
+    }
+  }
+
+  console.log("WebSocketPlayerAdapter against a server that closes after each game");
+  {
+    const server = await socketServer({ closeOnGameOver: true });
+    const bot = new WebSocketPlayerAdapter({ url: server.url, name: "ws-bot" });
+    try {
+      for (let game = 1; game <= 3; game++) {
+        const played = await playMatch(bot, new RandomPlayer("random"), { maxPly: 8 });
+        assert(played.reason === "max_ply", `game ${game} plays to the ply limit (got ${played.reason})`);
+        // Let the server's close reach the player before the next match.
+        for (let i = 0; i < 100 && server.connections() === game && server.received.filter((m) => m.type === "gameOver").length < game; i++) await new Promise((r) => setTimeout(r, 10));
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert(server.connections() === 3, `three games open three sockets (got ${server.connections()})`);
+      const hellos = server.received.filter((m) => m.type === "hello").length;
+      assert(hellos === 3, `each socket starts with a hello (got ${hellos})`);
+    } finally {
+      bot.dispose();
+      await server.close();
     }
   }
 

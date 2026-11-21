@@ -145,7 +145,7 @@ export interface GameCounts {
 export function eloFromGames(counts: GameCounts, options: EloOptions = {}): EloEstimate {
   const n = checkCounts("eloFromGames", [counts.losses, counts.draws, counts.wins]);
   if (n === 0) throw new Error("eloFromGames: no games");
-  return estimate(n, [0, 0.5, 1], [counts.losses, counts.draws, counts.wins], options.confidence ?? 0.95);
+  return estimate(n, [0, 0.5, 1], [counts.losses, counts.draws, counts.wins], eloConfidence(options, "eloFromGames"));
 }
 
 /**
@@ -177,7 +177,7 @@ export function eloFromPairs(counts: PairCounts, options: EloOptions = {}): EloE
   const n = checkCounts("eloFromPairs", counts);
   if (n === 0) throw new Error("eloFromPairs: no pairs");
   // Each pair scored as its mean per game: 0, 1/4, 1/2, 3/4 or 1.
-  return estimate(2 * n, [0, 0.25, 0.5, 0.75, 1], counts, options.confidence ?? 0.95);
+  return estimate(2 * n, [0, 0.25, 0.5, 0.75, 1], counts, eloConfidence(options, "eloFromPairs"));
 }
 
 /** The counts' sum, after checking each is a whole number, 0 or more. */
