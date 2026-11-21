@@ -4,8 +4,9 @@
  * Everything here is outside the SDK's semver promise and outside the SDK
  * specification. A name can change or go in any release, and the package's
  * main entry and its Node entry are the only API the SDK promises. Each name
- * is here because something in this repository imports it: the web app, the
- * ladder and puzzle tools, the backend, or their tests. A name nothing
+ * is here because something in the game's repository imports it: the web
+ * app, the engine's self-play and puzzle tools, the backend, or their
+ * tests. A name nothing
  * imports is not exported at all.
  */
 

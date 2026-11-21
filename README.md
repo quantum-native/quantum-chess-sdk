@@ -44,7 +44,7 @@ The package has three entries:
 
 | Entry | What it holds |
 |---|---|
-| `@quantum-native/quantum-chess-sdk` | players, the explorer, matches, the bot protocol's players, encodings, records, statistics. Written for browser bundles, see below. |
+| `@quantum-native/quantum-chess-sdk` | players, the explorer, matches, the bot protocol's players, encodings, records, statistics. Written to avoid Node-only modules, but not yet tested in a browser; see below. |
 | `@quantum-native/quantum-chess-sdk/node` | Node only: the reference bot and the rating against it, matches across worker threads, the bridge, the test-vector check. |
 | `@quantum-native/quantum-chess-sdk/reference/*` | the rules' reference games and the specification's test vectors, as JSON. |
 
@@ -115,7 +115,7 @@ A move object is one of:
 
 Each legal move also carries four fields that say what it is: `piece`, the mover's label; `notation`, its move string, such as `"e2-e4"` or `"b1^a3c3"`; `measures`, whether the move makes a measurement, which a split or a merge never does; and `measuresSuperposition`, whether that measurement reads a square in superposition. A move that measures only squares that aren't in superposition has one outcome.
 
-A move the view's legal moves don't hold is an **illegal move**, and the bot loses the match. A promotion without its piece is one, and so is an answer that isn't a move object.
+A move is an **illegal move**, and the bot loses the match, when the view's legal moves don't hold it, riders aside, or when it carries a rider the ruleset doesn't allow. A promotion without its piece is one, and so is an answer that isn't a move object.
 
 Two optional **riders** exist for rulesets that allow them. The engine refuses a rider the ruleset forbids, and a rider that isn't a whole number. Nothing is rounded.
 
@@ -234,7 +234,7 @@ Every option is optional:
 | `ruleset` | the ruleset by name. Default `"split merge"`. A name that isn't one throws a `RangeError`. |
 | `start` | a position string (a FEN alone is one) or a `QChessPosition`, with setup moves and a history to replay. Default the usual start. |
 | `maxPly` | the ply at which the match stops with the reason `max_ply`, counted from the starting FEN as the explorer's `ply` is. Default the start's ply plus 500. To play N plies from a start, give `positionPly(start) + N`. |
-| `timeControl` | `{ initialSeconds, incrementSeconds }`. Without it the clock is `null`. |
+| `timeControl` | `{ initialSeconds, incrementSeconds }`. Without it the clock is `null`. A player is charged the wall time of each `chooseMove` call except the one that chooses the game's first move, and gets the increment after each move it plays. |
 | `onEvent` | called with each event: `move`, `clock` (a clock update), `error` (a player's failure, such as an illegal move) and `game_over`. |
 | `record` | `{ headers? }`: tags for the record, such as `Event` and `Round`. |
 | `forcedOutcomes` | a table from ply to outcome, `{ [ply]: "m1" \| "m0" }`, with plies counted from the starting FEN, which fixes measurement outcomes, as when replaying a known line. The engine draws the outcome at a ply the table doesn't list. The players never see it. |
@@ -255,7 +255,7 @@ A start that doesn't read, or whose moves don't replay, is refused with a `QCRef
 |---|---|---|
 | `king_capture`, `measurement`, `annihilation`, `no_legal_move`, `fifty_move`, `repetition` | the rules ended the game (see [Whole games on the explorer](#whole-games-on-the-explorer)) | by the rules |
 | `illegal_move` | a player returned a move that isn't legal | the other side wins |
-| `player_exception` | a player threw in its `initialize` or while choosing | the other side wins |
+| `player_exception` | a player threw in its `initialize`, while choosing, or in its `onOpponentMove` for a move that didn't end the game | the other side wins |
 | `timeout` | a player ran out of time | the other side wins |
 | `max_ply` | the match reached its ply limit | `null`, and the record's result is `*` |
 | `abort` | the caller stopped the match, the simulator ran out of memory, or the engine failed or refused moves until the match gave up | `null`, and the record's result is `*` |
@@ -272,12 +272,12 @@ An experiment counts an aborted match as a failed game. The engine can refuse a 
 ```typescript
 import { createReferenceBot, REFERENCE_BOT_BUILD } from "@quantum-native/quantum-chess-sdk/node";
 
-const bot = createReferenceBot({ depth: 2, seed: 1 });
+const bot = createReferenceBot({ depth: 2 });
 // ... play it ...
 bot.dispose();   // it runs its engine in a worker thread; the process stays up until you dispose it
 ```
 
-The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20, default 2) and a search seed (default 1). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. When more than 12 squares are in superposition and it has a standard move, it considers no split or merge for either side, so its searches stay short. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error. A bot that plays a game from its start plays the same moves on any machine, so a result against it can be reproduced by replaying the game's record from its start. Its engine keeps what its earlier searches in the game found, so a new bot handed a position from the middle of a game may choose another move there. The seed enters no search; it is recorded so each bot is named in full, and the match, not the bot, draws the measurements.
+The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20, default 2). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. When more than 12 squares are in superposition and it has a standard move, it considers no split or merge for either side, so its searches stay short. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error. A bot that plays a game from its start plays the same moves on any machine, so a result against it can be reproduced by replaying the game's record from its start. Its engine keeps what its earlier searches in the game found, so a new bot handed a position from the middle of a game may choose another move there. The match, not the bot, draws the measurements.
 
 `REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The rating paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Depths 3 and 4 both beat depth 2 with intervals clear of 0, and the depths don't fall on one scale, so a published result is measured against depth 2 alone, the rating paper's **standard depth**. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
 
@@ -297,7 +297,7 @@ const results = await playMatchesInParallel(jobs, {
 });
 ```
 
-A player object can't pass between threads, so each worker thread builds its players from a module you name. The module exports `createPlayer(spec, color, job)`, which turns a job's `white` or `black` string into a player:
+A player object can't pass between threads, so each worker thread builds its players from a module you name. The module exports `createPlayer(spec, color, job)`, which turns a job's `white` or `black` string into a player. Worker threads load it as plain JavaScript, without your TypeScript loader, so compile `my-bot.ts` to `my-bot.js` beside it first, with your build or `npx tsc --module nodenext --target es2022 my-bot.ts`, and write the module in JavaScript:
 
 ```javascript
 // players.js
@@ -309,13 +309,13 @@ export function createPlayer(spec) {
 }
 ```
 
-Node loads that module in the worker without your TypeScript loader, so give it JavaScript, such as your build's output. Each worker loads the engine once and plays its jobs in turn. Each result has `played`, the match's result with its `pgn`, or `error` when the worker couldn't play it. A job's options are those of `playMatch` without `onEvent` and `signal`.
+Each worker loads the engine once and plays its jobs in turn. Each result has `played`, the match's result with its `pgn`, or `error` when the worker couldn't play it. A job's options are those of `playMatch` without `onEvent` and `signal`.
 
 ## Rating a bot against the reference bot
 
 `rateAgainstReferenceBot(player, options?)`, in the Node entry, rates a bot against the reference bot by the procedure of the rating paper's section "Measuring and reporting a result", so another researcher can reproduce the rating:
 
-1. **Opponent.** The reference bot at the standard depth, 2, a new one for every game, each with a search seed no other game used.
+1. **Opponent.** The reference bot at the standard depth, 2, a new one for every game.
 2. **Openings.** The 50 openings of the reference bot's strength run, which the package ships as `reference/reference-bot-openings.json`. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
 3. **Seats.** Each opening is played twice, once from each side, 100 games in all. The two games are a **seat-swapped pair**, the unit `eloFromMatches` rates.
 4. **Limit.** Each game stops 300 plies after its opening, at ply 308 from the starting FEN, and a game the limit stopped counts as a draw. An aborted game is counted and left out.
@@ -342,13 +342,13 @@ console.log({
 });
 ```
 
-The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor`, `botSeed` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited`, the games the limit stopped, and `botFailures`, the games the bot lost by failing, which count as the player's wins. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
+The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited`, the games the limit stopped, and `botFailures`, the games the bot lost by failing, which count as the player's wins. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
 
 [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 2, drew 8 (one of them at the ply limit) and lost 90, an Elo of −478 (95%: −581 to −303), and the run took 24 minutes. The 10-game trial took a minute and lost all 10, an Elo of −∞ with an upper bound of −8, and its report said `standard: false`. Measurements are drawn at random, so another run gives other counts: a second full run gave 3 wins, 8 draws and 89 losses, −449.
 
 The counts differ from run to run, because a match draws its measurements at random. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number.
 
-To play more games, or across worker threads, use `playMatchesInParallel` with a player spec that carries the seed, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
+To play more games, or across worker threads, use `playMatchesInParallel` with a player spec that names the bot's depth, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
 
 ### A bot in another language
 

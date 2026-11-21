@@ -214,6 +214,12 @@ export interface AqaqaqOptions {
    * cutoff. Absent: no cutoff.
    */
   quantumCutoff?: number;
+  /**
+   * Log to the console each move the king guard replaces. Default false:
+   * the guard is part of how the bot chooses, and a bot that plays it often
+   * would fill a run's output.
+   */
+  debug?: boolean;
 }
 
 /**
@@ -460,7 +466,7 @@ export class AqaqaqAdapter implements QCPlayer {
     }
     const g = guardKingSafety(view, explorer, picked.choice, alternatives, guardDeadline);
     if (g.replacedBy) {
-      console.warn(`[Aqaqaq] King guard replaced a move that loses the king (risk ${g.engineRisk}).`);
+      if (this.options.debug) console.warn(`[Aqaqaq] King guard replaced a move that loses the king (risk ${g.engineRisk}).`);
       const { depth, engineMs } = picked.meta;
       return {
         choice: g.choice,

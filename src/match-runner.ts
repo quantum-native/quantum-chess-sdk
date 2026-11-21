@@ -173,6 +173,15 @@ export class QCMatchRunner {
 
     const white = config.white;
     const black = config.black;
+    // The start's own ending is settled before either player starts, as a
+    // move's is before its notification: a start that is over ends as it
+    // is, whatever a player's start or an abort does. Both players are
+    // still started, so each one's onGameOver follows its initialize.
+    let decided: GameEnding | null = null;
+    if (this.standingEndingCheck && this.winConditionsOn()) {
+      this.standingEndingCheck = false;
+      decided = engine.gameEndingAfterMove(engine.getMoveHistory().at(-1)?.capturedPiece ?? ".");
+    }
     // A player that can't start (a bot server that won't greet, an engine
     // that won't load) loses as one that throws on its turn does, so a
     // match always ends with a result.
@@ -181,16 +190,26 @@ export class QCMatchRunner {
       // it starts, without waiting for it: a bot server that never greets or
       // an engine that never loads can still be stopped. Its answer, or its
       // error, when it comes is dropped.
-      if (this.aborted) return this.endGame(null, "abort", onEvent);
+      if (this.aborted) {
+        if (decided) break;
+        return this.endGame(null, "abort", onEvent);
+      }
       if (!player.initialize) continue;
       try {
         const started = Promise.resolve(player.initialize());
         started.catch(() => {});
         const answer = await Promise.race([started, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
-        if (answer === ABORTED) return this.endGame(null, "abort", onEvent);
+        if (answer === ABORTED) {
+          if (decided) break;
+          return this.endGame(null, "abort", onEvent);
+        }
       } catch (err) {
-        if (this.aborted) return this.endGame(null, "abort", onEvent);
         const msg = (err as Error)?.message ?? String(err);
+        if (decided) {
+          console.error(`[QCMatchRunner] Player "${player.name}" threw during initialize, at a start that is already over:`, msg);
+          continue;
+        }
+        if (this.aborted) return this.endGame(null, "abort", onEvent);
         console.error(`[QCMatchRunner] Player "${player.name}" threw during initialize:`, msg);
         return this.playerLoses(color, "player_exception", onEvent, {
           faultPlayer: color,
@@ -200,6 +219,7 @@ export class QCMatchRunner {
         }, { ply: engine.getGameData().board.ply, message: `${player.name}: ${msg}` });
       }
     }
+    if (decided) return this.endOnEnding(decided, onEvent, this.startEndingMeasurement);
 
     const maxPly = config.maxPly ?? Number.POSITIVE_INFINITY;
 

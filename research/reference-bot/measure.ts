@@ -18,9 +18,9 @@
 // with the position before it) and <out>/strength.json. While it runs it
 // appends each finished game to <out>/progress.jsonl, its record to
 // <out>/progress.pgn and its guard moves to <out>/guard.jsonl. The record
-// goes to disk as soon as the game ends, failed games too: the engine draws
-// measurements without a seed, so a game that is lost cannot be played
-// again, and a run killed before its end would otherwise keep only results. The bot's search is cut by depth, not time, so a
+// goes to disk as soon as the game ends, failed games too: the match draws
+// its measurements fresh, so a game that is lost cannot be played again
+// unless its outcomes are given back (verify.ts), and a run killed before its end would otherwise keep only results. The bot's search is cut by depth, not time, so a
 // loaded machine plays the same games, slower; it does slow everyone else's
 // time-limited searches, so mind --workers when a ladder is running.
 //
@@ -29,7 +29,7 @@
 // would give the same few games over and over (some pairs would play one
 // game 50 times), so the openings are the unit of
 // sampling: each pair's two games from an opening are scored together as one
-// pair. Each seat still gets its own engine seed.
+// pair.
 //
 // strength.json names what was run: SDK_SPEC (rules, record format,
 // engine hash), the git revision and whether the SDK's sources had
@@ -71,8 +71,6 @@ interface Row {
   opening: number;
   white: number;
   black: number;
-  whiteSeed: number;
-  blackSeed: number;
   result: string;
   reason: string;
   plies: number;
@@ -86,7 +84,6 @@ interface GuardRow {
   ply: number;
   side: "white" | "black";
   depth: number;
-  seed: number;
   source: string;
   reason?: string;
   /** King-capture chance of the move played. */
@@ -166,19 +163,16 @@ for (let a = 0; a < depths.length; a++) {
     for (const opening of openings) for (let side = 0; side < 2; side++) {
       const round = jobs.length + 1;
       const [white, black] = side === 0 ? [depths[a], depths[b]] : [depths[b], depths[a]];
-      // Seeds 1.. by game: the seat's engine makes its own choices afresh each game.
-      const whiteSeed = 2 * round - 1;
-      const blackSeed = 2 * round;
       jobs.push({
-        white: `d${white}:s${whiteSeed}`,
-        black: `d${black}:s${blackSeed}`,
+        white: `d${white}`,
+        black: `d${black}`,
         options: {
           start: { startingFen: START_FEN, history: opening.moves },
           // The cap counts the plies played after the opening.
           maxPly: positionPly({ startingFen: START_FEN, history: opening.moves }) + plyCap,
           record: { headers: { Event: `aqaqaq-${REFERENCE_BOT_BUILD.build} depth round robin`, Round: String(round) } },
         },
-        meta: { round, opening: opening.id, white, black, whiteSeed, blackSeed },
+        meta: { round, opening: opening.id, white, black },
       });
     }
   }
@@ -230,7 +224,6 @@ function guardRows(r: MatchJobResult): GuardRow[] {
       ply: i,
       side,
       depth: side === "white" ? meta.white : meta.black,
-      seed: side === "white" ? meta.whiteSeed : meta.blackSeed,
       source: m.source,
       ...(m.reason ? { reason: m.reason } : {}),
       ...(m.kingRisk !== undefined ? { kingRisk: m.kingRisk } : {}),
@@ -275,9 +268,10 @@ for (let a = 0; a < depths.length; a++) {
     const played = results.filter((r) => r.played && rounds.has(jobs[r.index].meta.round)).map((r) => r.played!);
     const { counts, paired } = eloFromMatches(played, `d${hi}`);
     const e = paired!;
+    // Full precision: table.ts rounds once, to the paper's whole Elo.
     // How many of the pair's games differ, move for move, outcomes included.
     const distinct = new Set(played.map((p) => p.moveHistory.map((h) => h.moveString).join(" "))).size;
-    pairs.push({ deeper: hi, shallower: lo, ...counts, openingPairs: e.games / 2, distinctGames: distinct, capped: games.filter((r) => r.result === "*").length, elo: Math.round(e.elo * 10) / 10, low: Math.round(e.eloLow * 10) / 10, high: Math.round(e.eloHigh * 10) / 10 });
+    pairs.push({ deeper: hi, shallower: lo, ...counts, openingPairs: e.games / 2, distinctGames: distinct, capped: games.filter((r) => r.result === "*").length, elo: e.elo, low: e.eloLow, high: e.eloHigh });
   }
 }
 
@@ -297,7 +291,6 @@ const summary = {
     openings: { file: "openings.json", count: openings.length, seed: openingFile.seed, plies: openingFile.plies },
     plyCap,
     colours: "each opening once from each side",
-    seeds: "each seat its own engine seed, by game",
     measurements: "drawn by the engine",
     pairs: "per pair of depths: Elo of the deeper from opening pairs (eloFromMatches, paired: eloFromPairs, adjusted Wald); a capped game counts as a draw",
   },

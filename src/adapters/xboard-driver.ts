@@ -247,8 +247,9 @@ export interface XBoardDriverOptions {
    * What a thinking line with a blank PV field is. "read" (the default, the
    * browser adapter's reading) takes it as a thinking line with no PV.
    * "skip" ignores it: no capture, no thinking hook. NodeXBoardAdapter
-   * skips them, as it always has, because the ladder and reference-bot
-   * records compare its readings (depth, score, lines) across weeks of runs.
+   * skips them, as it always has, because the engine's long self-play
+   * strength runs and the reference bot's strength runs compare its readings
+   * (depth, score, lines) across weeks.
    */
   blankPvLines?: "read" | "skip";
 }

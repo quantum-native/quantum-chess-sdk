@@ -10,7 +10,7 @@
 // Many matches at once across worker threads, each with its own engine.
 export { playMatchesInParallel, type MatchJob, type MatchJobOptions, type MatchJobResult, type ParallelMatchOptions } from "./parallel-matches";
 
-// The reference bot: one pinned aqaqaq build at a fixed depth and seed.
+// The reference bot: one pinned aqaqaq build at a fixed depth.
 export {
   REFERENCE_BOT_BUILD,
   REFERENCE_BOT_DEPTHS,

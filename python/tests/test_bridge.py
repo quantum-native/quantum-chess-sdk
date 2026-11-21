@@ -41,6 +41,43 @@ if "QC_SDK_BRIDGE" not in os.environ and "QC_SDK_DIR" not in os.environ:
     os.environ["QC_SDK_BRIDGE"] = f"{tsx} {SDK / 'src' / 'bridge-main.ts'}"
 
 
+# A client that waits, takes one Ctrl-C, then calls the bridge again.
+CTRL_C_CLIENT = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from quantum_chess_sdk import Bridge
+with Bridge() as sdk:
+    print("ready", flush=True)
+    try:
+        time.sleep(60)
+    except KeyboardInterrupt:
+        print("interrupted", flush=True)
+    print("protocol", sdk.call("hello")["protocol"], flush=True)
+"""
+
+
+@unittest.skipUnless(hasattr(os, "killpg"), "needs process groups")
+class BridgeCtrlCTest(unittest.TestCase):
+    """A terminal's Ctrl-C goes to its whole process group; the bridge is outside it and keeps running."""
+
+    def test_a_ctrl_c_to_the_process_group_leaves_the_bridge_running(self) -> None:
+        import subprocess
+
+        # The client in a group of its own stands for a terminal's foreground job.
+        client = subprocess.Popen(
+            [sys.executable, "-c", CTRL_C_CLIENT, str(HERE.parent / "src")],
+            stdout=subprocess.PIPE, text=True, start_new_session=True,
+        )
+        self.addCleanup(lambda: client.poll() is None and client.kill())
+        assert client.stdout is not None
+        self.addCleanup(client.stdout.close)
+        self.assertEqual(client.stdout.readline(), "ready\n")
+        os.killpg(client.pid, signal.SIGINT)
+        self.assertEqual(client.stdout.readline(), "interrupted\n")
+        self.assertRegex(client.stdout.readline(), r"^protocol \d+$")
+        self.assertEqual(client.wait(timeout=60), 0)
+
+
 class BridgeStartTest(unittest.TestCase):
     """A bridge that fails to start raises BridgeError and leaves no process behind."""
 

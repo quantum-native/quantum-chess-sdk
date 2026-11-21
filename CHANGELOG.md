@@ -68,7 +68,7 @@ undone move no longer leaves the quantum state wider.
 - A Node entry, `@quantum-native/quantum-chess-sdk/node`:
   `playMatchesInParallel` plays many matches across worker threads;
   `createReferenceBot` is one pinned aqaqaq build (`REFERENCE_BOT_BUILD`)
-  at a fixed depth, 2 unless given, and engine seed with a one-ply king
+  at a fixed depth, 2 unless given, with a one-ply king
   guard and no split or merge past 12 superposed squares while it has a
   standard move, reading no
   clock, so a result against it can be reproduced on any
@@ -155,7 +155,9 @@ undone move no longer leaves the quantum state wider.
 - `explorer.chance(move)` gives a move's pass probability before it is
   played, a number, or `undefined` for a move that doesn't measure.
 - `eloFromMatches(matches, player)` rates a player from played matches: its
-  counts, and the Elo over the seat-swapped pairs its matches make.
+  counts, and the Elo over the seat-swapped pairs its matches make. Two
+  matches pair when they share the start, the ruleset and the opening's
+  moves, compared as moves rather than as text.
 - A match no longer writes the board to the console when a king is captured.
 - The statistics refuse inputs that give no answer: `eloFromGames` and
   `eloFromPairs` for counts that sum to 0.

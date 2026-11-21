@@ -12,7 +12,7 @@
 // whoever makes it, so it averages out over games. It widens the intervals.
 // eloFromMatches gives one player's paired estimate from the matches it played.
 
-import { parsePgn, pgnPosition } from "../core";
+import { MoveType, formatRiderSuffix, parseMoveString, parsePgn, pgnPosition, pgnRuleset } from "../core";
 
 import type { PlayedMatch } from "../game-runner";
 
@@ -222,9 +222,10 @@ export interface MatchElo {
  * whose record names it in neither is not its game. A match cut off at the
  * ply limit, with no result, counts as a draw; a match stopped with the
  * reason "abort" is refused. Two matches make a pair when they start from
- * the same position, the same opening moves included, against the same
- * opponent, the player White in one and Black in the other, and no other
- * match of the player's starts there against that opponent.
+ * the same position under the same ruleset, the same opening moves
+ * included however the records write them, against the same opponent, the
+ * player White in one and Black in the other, and no other match of the
+ * player's starts there against that opponent.
  */
 export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: EloOptions = {}): MatchElo {
   // A match's opening is the moves its history has before the ones it played:
@@ -239,6 +240,23 @@ export function eloFromMatches(matches: readonly RatedMatch[], player: string, o
     player,
     options,
   );
+}
+
+/**
+ * A move as a pairing compares it, whichever way the record wrote it: its
+ * squares, whether it splits or merges, its promotion piece, its outcome and
+ * its riders. A piece letter, an x, an ep and the promotion letter's case
+ * are left out, since the board decides them; a record that reads has
+ * every one right.
+ */
+function moveKey(text: string): string {
+  const m = parseMoveString(text);
+  if (!m) throw new Error(`eloFromMatches: ${text} is not a move`);
+  const kind = m.type === MoveType.SplitJump || m.type === MoveType.SplitSlide ? "split"
+    : m.type === MoveType.MergeJump || m.type === MoveType.MergeSlide ? "merge" : "move";
+  const promotion = m.promotionPiece ? String.fromCharCode(m.promotionPiece).toLowerCase() : "";
+  const outcome = m.doesMeasurement ? `m${m.measurementOutcome}` : "";
+  return [m.square1, m.square2, m.square3, kind, promotion, outcome, formatRiderSuffix(m)].join(" ");
 }
 
 /** eloFromMatches over matches given as the rating paper defines them. */
@@ -266,7 +284,16 @@ export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player
     if (!(Number.isInteger(opening) && opening >= 0 && opening <= position.history.length)) {
       throw new Error(`eloFromMatches: an opening of ${opening} plies doesn't fit a record of ${position.history.length}`);
     }
-    const key = JSON.stringify([asWhite ? black : white, position.startingFen, position.setupMoves ?? [], position.history.slice(0, opening)]);
+    // A record with no QCRuleset tag keys as undefined, apart from every tagged one.
+    const ruleset = pgnRuleset(game);
+    if (ruleset === null) throw new Error("eloFromMatches: a match's record has a QCRuleset tag that doesn't read");
+    const key = JSON.stringify([
+      asWhite ? black : white,
+      ruleset ?? "untagged",
+      position.startingFen.trim().split(/\s+/).join(" "),
+      (position.setupMoves ?? []).map(moveKey),
+      position.history.slice(0, opening).map(moveKey),
+    ]);
     const games = byStart.get(key) ?? [];
     games.push({ white: asWhite, score });
     byStart.set(key, games);

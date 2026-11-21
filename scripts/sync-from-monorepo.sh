@@ -133,7 +133,7 @@ cp "$RS/state-size.ts" "$RS/explorer-costs.ts" "$RD/"
 cp "$RS/explorer-costs/long-game.json" "$RD/explorer-costs/"
 cp "$RS/explorer-costs/results/final-cbe91345.txt" "$RS/explorer-costs/results/final-cbe91345.json" "$RD/explorer-costs/results/"
 cp "$RS/state-size/results.json" "$RD/state-size/"
-cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
+cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/verify.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
 for f in games.json games.pgn guard.json strength.json; do
   cp "$RS/reference-bot/runs/$build/$f" "$RD/reference-bot/runs/$build/"
 done

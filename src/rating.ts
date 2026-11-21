@@ -2,7 +2,7 @@
  * A player's rating against the reference bot, measured as the rating
  * paper's "Measuring and reporting a result" says: the 50 shipped openings,
  * each played once with the player White and once Black; a new depth-2 bot
- * for every game, each with a search seed no other game used; 300 plies of
+ * for every game; 300 plies of
  * play after the opening; aborted matches counted and left out; and the
  * paired estimate of eloFromMatches over the rest.
  *
@@ -45,8 +45,6 @@ export interface RatingMatch extends PlayedMatch {
   opening: number;
   /** The player's side. */
   playerColor: "white" | "black";
-  /** The search seed of the reference bot that played this match. */
-  botSeed: number;
 }
 
 /** What a published result reports besides the counts, the estimate and the aborted matches. */
@@ -130,8 +128,8 @@ export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingO
     const start: QChessPosition = { startingFen: CLASSICAL_START_FEN, history: opening.moves };
     maxPly = positionPly(start) + PLIES_AFTER_OPENING;
     for (const playerColor of ["white", "black"] as const) {
-      const botSeed = matches.length + 1;
-      const bot = createReferenceBot({ depth: RATING_DEPTH, seed: botSeed });
+      const round = matches.length + 1;
+      const bot = createReferenceBot({ depth: RATING_DEPTH });
       if (bot.name === player.name) {
         bot.dispose();
         throw new RangeError(`rateAgainstReferenceBot: the player is named "${player.name}", as the reference bot is`);
@@ -141,9 +139,9 @@ export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingO
         const played = await playMatch(white, black, {
           start,
           maxPly,
-          record: { headers: { Event: `rating against ${bot.name}`, Round: String(botSeed) } },
+          record: { headers: { Event: `rating against ${bot.name}`, Round: String(round) } },
         });
-        const match: RatingMatch = { ...played, opening: opening.id, playerColor, botSeed };
+        const match: RatingMatch = { ...played, opening: opening.id, playerColor };
         matches.push(match);
         options.onMatch?.(match, matches.length, total);
       } finally {

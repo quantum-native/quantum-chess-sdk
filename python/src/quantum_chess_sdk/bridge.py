@@ -175,6 +175,13 @@ class Bridge:
 
     def __init__(self, command: Optional[Union[str, Sequence[str]]] = None, sdk_dir: Optional[str] = None):
         argv = _find_command(command, sdk_dir)
+        # The bridge runs outside the terminal's process group, so a Ctrl-C
+        # reaches only this process, which handles it; in the group, it would
+        # kill the bridge too. The bridge stops when its input closes: at
+        # close(), or when this process exits whichever way.
+        detach: Dict[str, Any] = (
+            {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+        )
         try:
             self._proc = subprocess.Popen(
                 argv,
@@ -184,6 +191,7 @@ class Bridge:
                 text=True,
                 encoding="utf-8",
                 bufsize=1,
+                **detach,
             )
         except FileNotFoundError as e:
             raise BridgeError(f"could not start {argv[0]}: is Node installed?") from e

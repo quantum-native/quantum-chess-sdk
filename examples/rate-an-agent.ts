@@ -2,7 +2,7 @@
  * Rate a bot against the reference bot, the way the rating paper's
  * "Measuring and reporting a result" asks, with one call to
  * rateAgainstReferenceBot: the 50 shipped openings, each played from both
- * sides, a new depth-2 bot and search seed per game, a ply limit 300 plies
+ * sides, a new depth-2 bot per game, a ply limit 300 plies
  * after the opening, and the paired Elo with its interval. Writes every
  * game's record to games.pgn.
  *

@@ -462,8 +462,9 @@ export class NodeXBoardAdapter extends XBoardEngineAdapter implements EnginePort
         },
         thinking: (t) => this.noteThinking(t),
       },
-      // A blank-PV line was never a reading here; the ladder compares runs
-      // made that way (XBoardDriverOptions.blankPvLines).
+      // A blank-PV line was never a reading here; the engine's long
+      // self-play strength runs compare readings made that way
+      // (XBoardDriverOptions.blankPvLines).
       { seed: this.seed, blankPvLines: "skip" },
     );
     this.driver = driver;

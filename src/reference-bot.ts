@@ -103,16 +103,6 @@ export const RATING_DEPTH = 2;
 export interface ReferenceBotOptions {
   /** Search depth in plies, 1 to 20. Default 2. The table covers REFERENCE_BOT_DEPTHS. */
   depth?: number;
-  /**
-   * The engine's seed, 1 or more. Default 1. It seeds the engine's two random
-   * draws, and the reference bot makes neither: one weakens a search below
-   * full strength (the bot plays at full strength), and the other picks a
-   * measurement's outcome the engine wasn't given (the match gives it every
-   * outcome). So the seed changes no move; it is recorded so a run names
-   * its bots fully. It has no say in the game's measurements, which the
-   * match draws.
-   */
-  seed?: number;
   /** Display name. Default "aqaqaq-<build> d<depth>". */
   name?: string;
 }
@@ -135,6 +125,15 @@ export function verifyReferenceBotBuild(wasmDir: string = DEFAULT_WASM_DIR): voi
   verifiedDirs.add(wasmDir);
 }
 
+/**
+ * The engine's seed, fixed. The engine has two random draws, and the
+ * reference bot makes neither: one weakens a search below full strength
+ * (the bot plays at full strength), and the other picks a measurement's
+ * outcome the engine wasn't given (the match gives it every outcome). The
+ * seed is set only so that no draw ever reads the clock.
+ */
+const ENGINE_SEED = 1;
+
 class ReferenceBot implements QCPlayer {
   readonly name: string;
   readonly author = "Quantum Chess";
@@ -144,16 +143,14 @@ class ReferenceBot implements QCPlayer {
   constructor(options: ReferenceBotOptions) {
     const depth = options.depth ?? RATING_DEPTH;
     if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new RangeError(`reference bot: depth ${depth} is not an integer 1..20`);
-    const seed = options.seed ?? 1;
-    if (!Number.isInteger(seed) || seed < 1) throw new RangeError(`reference bot: seed ${seed} is not an integer 1 or more`);
     verifyReferenceBotBuild(DEFAULT_WASM_DIR);
     this.name = options.name ?? `aqaqaq-${REFERENCE_BOT_BUILD.build} d${depth}`;
-    this.description = `Reference bot: aqaqaq ${REFERENCE_BOT_BUILD.build}, depth ${depth}, seed ${seed}`;
+    this.description = `Reference bot: aqaqaq ${REFERENCE_BOT_BUILD.build}, depth ${depth}`;
     const port = new NodeXBoardAdapter(DEFAULT_WASM_DIR, {
       useWorker: true,
       qcePly: REFERENCE_BOT_BUILD.qcePly,
       movegenPly: REFERENCE_BOT_BUILD.movegenPly,
-      seed,
+      seed: ENGINE_SEED,
       difficulty: REFERENCE_BOT_BUILD.strength,
       // Pondering fills the hash table for as long as the gap before the
       // next command lasts, which a busy machine stretches.
