@@ -299,7 +299,7 @@ const results = await playMatchesInParallel(jobs, {
 });
 ```
 
-A player object can't pass between threads, so each worker thread builds its players from a module you name. The module exports `createPlayer(spec, color, job)`, which turns a job's `white` or `black` string into a player. Worker threads load it as plain JavaScript, without your TypeScript loader, so compile `my-bot.ts` to `my-bot.js` beside it first, with your build or `npx tsc --module nodenext --target es2022 my-bot.ts`, and write the module in JavaScript:
+A player object can't pass between threads, so each worker thread builds its players from a module you name. The module exports `createPlayer(spec, color, job)`, which turns a job's `white` or `black` string into a player. Worker threads load it as plain JavaScript, without your TypeScript loader, so compile `my-bot.ts` to `my-bot.js` beside it first, with your build or, after `npm install -D typescript`, `npx tsc --module nodenext --target es2022 my-bot.ts`, and write the module in JavaScript:
 
 ```javascript
 // players.js
