@@ -115,7 +115,7 @@ A move object is one of:
 
 Each legal move also carries four fields that say what it is: `piece`, the mover's label; `notation`, its move string, such as `"e2-e4"` or `"b1^a3c3"`; `measures`, whether the move makes a measurement, which a split or a merge never does; and `measuresSuperposition`, whether that measurement reads a square in superposition. A move that measures only squares that aren't in superposition has one outcome.
 
-A move is an **illegal move**, and the bot loses the match, when the view's legal moves don't hold it, riders aside, or when it carries a rider the ruleset doesn't allow. A promotion without its piece is one, and so is an answer that isn't a move object.
+A move the legal moves don't hold is an **illegal move**, and the bot loses the match. The specification's section "Legal moves" gives the exact rule, riders included.
 
 Two optional **riders** exist for rulesets that allow them. The engine refuses a rider the ruleset forbids, and a rider that isn't a whole number. Nothing is rounded.
 
@@ -234,7 +234,7 @@ Every option is optional:
 | `ruleset` | the ruleset by name. Default `"split merge"`. A name that isn't one throws a `RangeError`. |
 | `start` | a position string (a FEN alone is one) or a `QChessPosition`, with setup moves and a history to replay. Default the usual start. |
 | `maxPly` | the ply at which the match stops with the reason `max_ply`, counted from the starting FEN as the explorer's `ply` is. Default the start's ply plus 500. To play N plies from a start, give `positionPly(start) + N`. |
-| `timeControl` | `{ initialSeconds, incrementSeconds }`. Without it the clock is `null`. A player is charged the wall time of each `chooseMove` call except the one that chooses the game's first move, and gets the increment after each move it plays. |
+| `timeControl` | `{ initialSeconds, incrementSeconds }`. Without it the clock is `null`. The specification's section "Matches and players" says what the clock charges. |
 | `onEvent` | called with each event: `move`, `clock` (a clock update), `error` (a player's failure, such as an illegal move) and `game_over`. |
 | `record` | `{ headers? }`: tags for the record, such as `Event` and `Round`. |
 | `forcedOutcomes` | a table from ply to outcome, `{ [ply]: "m1" \| "m0" }`, with plies counted from the starting FEN, which fixes measurement outcomes, as when replaying a known line. The engine draws the outcome at a ply the table doesn't list. The players never see it. |
@@ -255,10 +255,12 @@ A start that doesn't read, or whose moves don't replay, is refused with a `QCRef
 |---|---|---|
 | `king_capture`, `measurement`, `annihilation`, `no_legal_move`, `fifty_move`, `repetition` | the rules ended the game (see [Whole games on the explorer](#whole-games-on-the-explorer)) | by the rules |
 | `illegal_move` | a player returned a move that isn't legal | the other side wins |
-| `player_exception` | a player threw in its `initialize`, while choosing, or in its `onOpponentMove` for a move that didn't end the game | the other side wins |
+| `player_exception` | a player threw an error | the other side wins |
 | `timeout` | a player ran out of time | the other side wins |
 | `max_ply` | the match reached its ply limit | `null`, and the record's result is `*` |
-| `abort` | the caller stopped the match, the simulator ran out of memory, or the engine failed or refused moves until the match gave up | `null`, and the record's result is `*` |
+| `abort` | the caller stopped the match, or the engine couldn't go on | `null`, and the record's result is `*` |
+
+The specification's section "Matches and players" gives each reason's exact conditions, and which one wins when two could apply.
 
 An experiment counts an aborted match as a failed game. The engine can refuse a legal move whose quantum state would be too large to simulate (the specification's move size limit). The same player then chooses again, and after a bot's third refused move in a row the match stops with `abort`.
 
@@ -462,8 +464,10 @@ The SDK takes no seed. The engine draws each measurement, and the record keeps i
 Every match gives its record as `pgn`, and the explorer's `record()` writes one. A record carries the `QCFormat`, `QCRules` and `QCRuleset` tags, every move with its measurement outcome, the outcomes of an ending by measurement (`QCEnding`), and `FEN` and `QCSetup` when the game didn't start from the usual position. A match that stopped (`max_ply`, `abort`) has the result `*`.
 
 ```typescript
+import { readFileSync } from "node:fs";
 import { parsePgn, pgnPosition, readRecord } from "@quantum-native/quantum-chess-sdk";
 
+const pgn = readFileSync("game.pgn", "utf8");  // a record, such as a match's pgn
 const game = parsePgn(pgn)!;                 // null for text that isn't a record
 console.log(pgnPosition(game));              // its start and moves, as a QChessPosition
 const { explorer, moves, endingMeasurement } = await readRecord(pgn);   // refuses a record that doesn't replay
@@ -603,9 +607,7 @@ Appendix A of the specification and of the rating paper list every name the two 
 
 **`QCPlayer`**: `name`, `chooseMove(view, explorer, clock)`, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true, and `false` narrows the player's own view to standard moves only), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`. A match calls `initialize` before the first move, `onOpponentMove` after each of the opponent's moves, and `onGameOver` at the end. It leaves `dispose` to the code that made the player.
 
-**`view.legalMoves`**: one list of move objects. Each has `piece`, the mover's label; `notation`, the canonical move string without an outcome mark; `measures`, whether the move makes a measurement; and `measuresSuperposition`, whether that measurement reads a square in superposition. The list holds the standard moves, a promotion once for each piece in the order `q`, `r`, `b`, `n`, then the splits, then the merges. `view.legalMoves.filter((m) => m.type === "split")` gives the splits.
-
-A split's targets and a merge's sources are ordered, and the share goes to the first. When a target already holds part of a piece, the two orders are different moves and both are listed. When both targets are empty, the two orders are the same move, the list holds one of them, and `apply` takes either. The list holds every merge in both source orders.
+**`view.legalMoves`**: one list of move objects. Each has `piece`, the mover's label; `notation`, the canonical move string without an outcome mark; `measures`, whether the move makes a measurement; and `measuresSuperposition`, whether that measurement reads a square in superposition. The list holds the standard moves, then the splits, then the merges, and a promotion once for each piece. `view.legalMoves.filter((m) => m.type === "split")` gives the splits. The specification's section "Legal moves" gives the order, and says when a split's two target orders are one move.
 
 **A move's record** (`view.moveHistory`, a match's `moveHistory`): `moveString`, the canonical move string with its outcome mark; `ply`, counted from the starting FEN, even for White's moves; `wasMeasurement`; `measurementPassed`, false for a failed move; `measurementPassProbability`; and, on a match's moves, `meta`, as the player gave it.
 
