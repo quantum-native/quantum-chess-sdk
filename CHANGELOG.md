@@ -69,14 +69,15 @@ code written for 0.7 has to change, and names the paper section for each.
   `classicalOnly`, and `start`, a position string or a `QChessPosition`, in
   place of `startingFen` and `history`. It no longer takes `moveDelayMs`.
   `maxPly` defaults to the start's ply plus 500 (was ply 500). A time
-  control is `{ initialSeconds, incrementSeconds }`, and the clock's rules
-  are those of Sec. 7.
+  control is `{ initialSeconds, incrementSeconds }`, both required, with a
+  starting time above 0 and an increment of 0 or more, or a `RangeError`; the
+  clock's rules are those of Sec. 7.
 - `createPositionExplorer` takes `ruleset`, a name, in place of `rules`;
   `CLASSICAL_RULES` is no longer exported. A ruleset name is written one
   way, its words in order with single spaces.
 - A start's FEN is checked in every field, and a start that doesn't read or
   replay is refused with `bad_start` (Secs. 3 and 4.4).
-- One measurement outcome: `outcome: "m1"` or `"m0"` (was
+- One measurement outcome: `outcome: "m1"` or `"m0"`, any other a `RangeError` (was
   `forceMeasurement: "pass"`/`"fail"`), the apply result's `wasMeasurement`
   (was `measured`), and `measurementPassed: false` for a failed move (was
   `wasBlocked`). `QCMoveChoice` no longer takes `_forceMeasurement`; a

@@ -44,7 +44,7 @@ import {
   type RulesConfig,
 } from "./core";
 import type { QuantumChessAdapter } from "./quantum";
-import { QCEngine, ReplayRefusedError } from "./engine";
+import { QCEngine, ReplayRefusedError, checkForcedOutcome } from "./engine";
 import { checkMaxPly } from "./max-ply";
 import { isLegalChoice, moveStringToChoice, readMoveText, spellsMoveOn } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
@@ -486,9 +486,11 @@ export class StackExplorer implements QCExplorer {
    * for a move that doesn't end the game by measurement (no_measurement), or
    * one the ending can't give (impossible_outcome); that refusal takes the
    * move back. Ending numbers that can't draw the ending throw a RangeError
-   * (EndingNumbersError) instead, and nothing is played.
+   * (EndingNumbersError) instead, and nothing is played, as does an
+   * outcome other than "m1" or "m0".
    */
   apply(move: QCMoveChoice | number | string, options?: QCApplyOptions): QCExplorerResult {
+    checkForcedOutcome(options?.outcome, "explorer.apply");
     const choice = this.choiceOf(move);
     if (this._ending || this.truncated) return refused("game_over");
     if (!choice) return refused("illegal_move");

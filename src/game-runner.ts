@@ -12,7 +12,7 @@ import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
 import { readStart } from "./start";
 import { checkRecordTags, gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
-import { ReplayRefusedError } from "./engine";
+import { ReplayRefusedError, checkForcedOutcome } from "./engine";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
 import { rulesForRuleset } from "./rules-presets";
 import { checkMaxPly } from "./max-ply";
@@ -55,10 +55,16 @@ export interface PlayMatchOptions {
    * a run that replays outcomes it already knows, such as a seeded self-play
    * run. A ply not listed is drawn by the engine. The table is read when the
    * move at a ply is played, so a harness may fill it as the game goes. The
-   * players cannot set it.
+   * players cannot set it. An outcome other than "m1" or "m0" rejects
+   * playMatch with a RangeError when its ply is played.
    */
   forcedOutcomes?: Readonly<Record<number, QCForcedOutcome>>;
-  /** Time control (optional). */
+  /**
+   * Time control (optional): each side's starting time in seconds, above 0,
+   * and the increment each move played adds, 0 or more. Both are required
+   * and finite; anything else is a RangeError. Without it the match is
+   * untimed.
+   */
   timeControl?: { initialSeconds: number; incrementSeconds: number };
   /**
    * Called for each game event (moves, clock updates, errors, game over).
@@ -71,8 +77,9 @@ export interface PlayMatchOptions {
   /** Tags for the match's record (Event, Site, Date, Round). */
   record?: MatchRecordOptions;
   /**
-   * Stops the match when it aborts: the match ends with the reason `abort`
-   * and no winner, once the player that is choosing has answered.
+   * Stops the match when it aborts: the match ends at once with the reason
+   * `abort` and no winner, without waiting for the player that is choosing
+   * or starting. Its answer, when it comes, is dropped.
    */
   signal?: AbortSignal;
 }
@@ -91,6 +98,21 @@ export interface PlayedMatch extends QCGameResult {
    * as `meta`.
    */
   startPly: number;
+}
+
+/** A time control the match can run: a finite start above 0 and a finite increment of 0 or more, both given. */
+function checkTimeControl(timeControl: PlayMatchOptions["timeControl"]): void {
+  if (timeControl === undefined) return;
+  if (timeControl === null || typeof timeControl !== "object") {
+    throw new RangeError(`playMatch: timeControl must be an object with initialSeconds and incrementSeconds, not ${String(timeControl)}`);
+  }
+  const { initialSeconds, incrementSeconds } = timeControl;
+  if (typeof initialSeconds !== "number" || !Number.isFinite(initialSeconds) || initialSeconds <= 0) {
+    throw new RangeError(`playMatch: timeControl.initialSeconds must be a finite number above 0, not ${String(initialSeconds)}`);
+  }
+  if (typeof incrementSeconds !== "number" || !Number.isFinite(incrementSeconds) || incrementSeconds < 0) {
+    throw new RangeError(`playMatch: timeControl.incrementSeconds must be a finite number of 0 or more, not ${String(incrementSeconds)}`);
+  }
 }
 
 /**
@@ -117,6 +139,7 @@ export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayM
   const start = options.start === undefined ? undefined : readStart(options.start);
 
   checkMaxPly(options.maxPly, "playMatch");
+  checkTimeControl(options.timeControl);
   checkRecordTags("playMatch", white.name, black.name, options.record);
   const forced = options.forcedOutcomes;
   const config: QCMatchConfig = {
@@ -125,7 +148,16 @@ export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayM
     rules,
     maxPly: options.maxPly ?? (start ? positionPly(start) : 0) + BOT_MATCH_MAX_PLY,
     timeControl: options.timeControl,
-    ...(forced ? { forcedOutcome: (_choice: QCMoveChoice, ply: number) => forced[ply] ?? null } : {}),
+    // An outcome is checked as its ply is played, since the table may be filled as the game goes.
+    ...(forced
+      ? {
+          forcedOutcome: (_choice: QCMoveChoice, ply: number) => {
+            const outcome = forced[ply] ?? null;
+            checkForcedOutcome(outcome ?? undefined, `playMatch: forcedOutcomes[${ply}]`);
+            return outcome;
+          },
+        }
+      : {}),
     // The record says Rules 1.0, so the start is replayed under them: an
     // illegal setup or history move, or an outcome it can't have, is refused.
     startingPosition: start

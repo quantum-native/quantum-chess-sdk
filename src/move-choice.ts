@@ -19,6 +19,27 @@ import type { QCLegalMove, QCMoveChoice } from "./types";
 const DEGREES_PER_QUARTER = 90;
 
 /**
+ * A plain copy of the choice a player returned: its kind's fields, each read
+ * once, getters included, and nothing else. What the match checks and plays
+ * is this copy, so a choice that reads differently on each access can't pass
+ * the legality check as one move and be played as another. A getter that
+ * throws throws here.
+ */
+export function readChoice(answer: object): QCMoveChoice {
+  const given = answer as Record<string, unknown>;
+  const fields =
+    given.type === "split" ? ["from", "targetA", "targetB", "phaseDegrees", "sharePercent", "meta"]
+    : given.type === "merge" ? ["sourceA", "sourceB", "to", "phaseDegrees", "sharePercent", "meta"]
+    : ["from", "to", "promotion", "phaseDegrees", "meta"];
+  const copy: Record<string, unknown> = { type: given.type };
+  for (const field of fields) {
+    const value = given[field];
+    if (value !== undefined) copy[field] = value;
+  }
+  return copy as QCMoveChoice;
+}
+
+/**
  * A choice's riders in the engine's units, quarter turns and a fraction, or
  * null when a rider isn't a whole number of degrees or a whole percent. The
  * choice holds the notation's numbers, so nothing is rounded here: the

@@ -77,6 +77,16 @@ const UNDO_FAILED = "QCEngine.undoMove: the simulator failed undoing the move";
  * out-of-memory or out-of-bounds message. A RangeError from an argument
  * check is the caller's mistake, not memory.
  */
+/**
+ * A forced outcome is "m1" (passes) or "m0" (fails); anything else is a
+ * RangeError, so a mistyped outcome can't silently play as a failure.
+ */
+export function checkForcedOutcome(outcome: unknown, who: string): void {
+  if (outcome !== undefined && outcome !== "m0" && outcome !== "m1") {
+    throw new RangeError(`${who}: an outcome must be "m1" (passes) or "m0" (fails), not ${JSON.stringify(outcome) ?? String(outcome)}`);
+  }
+}
+
 export function isSimulatorMemoryFailure(err: unknown): boolean {
   if (typeof err === "number") return true;
   if (!(err instanceof Error)) return false;
@@ -586,6 +596,7 @@ export class QCEngine {
    * draws the other.
    */
   executeMove(choice: QCMoveChoice, options: QCExecuteOptions = {}): QCMoveExecutionResult {
+    checkForcedOutcome(options.outcome, "executeMove");
     this._lastMoveSizeBound = 0;
     const ruleError = this.rulesetRefusal(choice);
     if (ruleError) {

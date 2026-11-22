@@ -403,14 +403,15 @@ export interface QCPlayer {
   initialize?(): Promise<void>;
 
   /**
-   * Called each turn when it's this player's move. Return the chosen move.
-   * `explorer` is at the game's position; the match disposes it.
+   * Called each turn when it's this player's move. Return the chosen move,
+   * or a promise of it. `explorer` is at the game's position; the match
+   * disposes it.
    */
   chooseMove(
     view: QCEngineView,
     explorer: QCExplorer,
     clock: QCClock | null
-  ): Promise<QCMoveChoice>;
+  ): QCMoveChoice | Promise<QCMoveChoice>;
 
   /**
    * Called when the opponent makes a move (optional).

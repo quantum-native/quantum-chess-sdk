@@ -2,7 +2,7 @@ import { CLASSICAL_START_FEN, clockRuns, isOutOfTime, spendClock, withIncrement,
 import type { QuantumChessAdapter } from "./quantum";
 import { isSimulatorMemoryFailure, QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
-import { isLegalChoice } from "./move-choice";
+import { isLegalChoice, readChoice } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import type {
   QCMatchConfig,
@@ -111,6 +111,8 @@ export class QCMatchRunner {
   private calledEnding: GameEnding | null = null;
   /** Set when the match's result is made, so it is made only once. */
   private settled = false;
+  /** The sides the start reached, its initialize called or passed over: only they are told the game is over. */
+  private readonly reached = new Set<"white" | "black">();
   /** The side to move's refusals, or the engine's failures, in a row. */
   private consecutiveErrors = 0;
   /**
@@ -190,6 +192,7 @@ export class QCMatchRunner {
     this.standingEndingCheck = true;
     this.calledEnding = null;
     this.settled = false;
+    this.reached.clear();
     this.ownerOutcomes.clear();
     this.moveMeta.clear();
     this.applySandboxToEngine();
@@ -228,6 +231,7 @@ export class QCMatchRunner {
     // A start that is over before the players have started. Both are still
     // started, so each one's onGameOver follows its initialize; an abort
     // stops the starting, and a player that fails to start loses nothing.
+    // A player the abort stops before the start reaches it isn't told.
     let decided: MatchEnd | null = null;
     this.consecutiveErrors = 0;
 
@@ -245,6 +249,7 @@ export class QCMatchRunner {
 
       if (toStart.length > 0) {
         const [player, color] = toStart.shift()!;
+        this.reached.add(color);
         // A player with nothing to start is passed over in the same tick, so
         // the first turn's chooseMove is asked as soon as runLoop runs.
         if (!player.initialize) continue;
@@ -377,17 +382,18 @@ export class QCMatchRunner {
     const explorer: QCExplorer = createLazyStackExplorer(engine, engine.getRules(), adapterFactory);
 
     // Ask the active player for their move
-    let choice: QCMoveChoice;
+    let answer: unknown;
     let turnMs: number;
     try {
       // An abort ends the match at once, without waiting for the player:
       // a player that never answers can still be stopped. Its answer, or
-      // its error, when it comes is dropped.
-      const asked = activePlayer.chooseMove(view, explorer, clock);
+      // its error, when it comes is dropped. A move returned as it is, not
+      // in a promise, is the player's answer too.
+      const asked = Promise.resolve(activePlayer.chooseMove(view, explorer, clock));
       asked.catch(() => {});
-      const answer = await Promise.race([asked, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
-      if (answer === ABORTED) return { kind: "abort" };
-      choice = answer;
+      const given = await Promise.race([asked, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
+      if (given === ABORTED) return { kind: "abort" };
+      answer = given;
       turnMs = Date.now() - this.turnStartedAt;
     } catch (err) {
       // A stopped match has no winner, whatever its player did on the way
@@ -411,10 +417,7 @@ export class QCMatchRunner {
         return { kind: "failure", end: { kind: "stop", result: null, reason: "abort", diagnostics: { ...diagnostics, failureClass: "search_oom" }, error } };
       }
       console.error(`[QCMatchRunner] Player "${activePlayer.name}" threw during chooseMove:`, msg);
-      return {
-        kind: "failure",
-        end: { kind: "loss", loser: color, reason: "player_exception", diagnostics: { ...diagnostics, failureClass: "player_exception" }, error },
-      };
+      return { kind: "failure", end: { kind: "loss", loser: color, reason: "player_exception", diagnostics: { ...diagnostics, failureClass: "player_exception" }, error } };
     } finally {
       explorer.dispose();
     }
@@ -424,15 +427,36 @@ export class QCMatchRunner {
 
     // A player that returns nothing has offered no legal move. That is its
     // failure, as an illegal move is, and not a crash of the match.
-    if (choice === null || typeof choice !== "object") {
+    if (answer === null || typeof answer !== "object") {
       return {
         kind: "failure",
         end: {
           kind: "loss",
           loser: color,
           reason: "illegal_move",
-          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: JSON.stringify(choice) ?? "undefined" },
+          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: JSON.stringify(answer) ?? "undefined" },
           error: { ply, message: `${activePlayer.name} returned no move` },
+        },
+      };
+    }
+
+    // The choice is read once, here: what is checked and played is this
+    // copy. A getter on it that throws is the player's error, as a throw
+    // from chooseMove is.
+    let choice: QCMoveChoice;
+    try {
+      choice = readChoice(answer);
+    } catch (err) {
+      const msg = (err as Error)?.message ?? String(err);
+      console.error(`[QCMatchRunner] Player "${activePlayer.name}" returned a move that threw as it was read:`, msg);
+      return {
+        kind: "failure",
+        end: {
+          kind: "loss",
+          loser: color,
+          reason: "player_exception",
+          diagnostics: { faultPlayer: color, failureClass: "player_exception", errorMessage: msg, errorStack: (err as Error)?.stack?.split("\n").slice(0, 8).join("\n") },
+          error: { ply, message: `${activePlayer.name}: ${msg}` },
         },
       };
     }
@@ -850,10 +874,12 @@ export class QCMatchRunner {
       ...(diagnostics ? { diagnostics } : {}),
     };
 
-    // Tell both players, each with its own copy, so neither can change the
+    // Tell the players, each with its own copy, so neither can change the
     // result the other or the caller reads. An error here changes nothing:
-    // the game is over.
-    for (const player of [this.config.white, this.config.black]) {
+    // the game is over. A player an abort stopped before the start reached
+    // it was never started, so it isn't told.
+    const sides = [[this.config.white, "white"], [this.config.black, "black"]] as const;
+    for (const [player] of sides.filter(([, side]) => this.reached.has(side))) {
       const failed = (err: unknown) => console.error(`[QCMatchRunner] Player "${player.name}" threw in onGameOver:`, (err as Error)?.message ?? String(err));
       try {
         const returned: unknown = player.onGameOver?.(structuredClone(result));

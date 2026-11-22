@@ -23872,7 +23872,7 @@
  ],
  "statistics": [
   {
-   "name": "depth 2 against depth 1 in the specification's table",
+   "name": "41 wins, 31 draws and 28 losses in 100 games",
    "fn": "eloFromGames",
    "args": [
     {

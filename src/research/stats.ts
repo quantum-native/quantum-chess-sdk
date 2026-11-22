@@ -226,7 +226,8 @@ export interface MatchElo {
  * the same position under the same ruleset, the same opening moves
  * included however the records write them, against the same opponent, the
  * player White in one and Black in the other, and no other match of the
- * player's starts there against that opponent.
+ * player's starts there against that opponent. A record with no QCRuleset
+ * tag, or one that doesn't read, is refused.
  */
 export function eloFromMatches(matches: readonly RatedMatch[], player: string, options: EloOptions = {}): MatchElo {
   // A match's opening is the moves its history has before the ones it played:
@@ -285,12 +286,14 @@ export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player
     if (!(Number.isInteger(opening) && opening >= 0 && opening <= position.history.length)) {
       throw new Error(`eloFromMatches: an opening of ${opening} plies doesn't fit a record of ${position.history.length}`);
     }
-    // A record with no QCRuleset tag keys as undefined, apart from every tagged one.
+    // PGN 1.0 requires the QCRuleset tag, so a record without one is refused,
+    // as one whose tag doesn't read is.
     const ruleset = pgnRuleset(game);
+    if (ruleset === undefined) throw new Error("eloFromMatches: a match's record has no QCRuleset tag");
     if (ruleset === null) throw new Error("eloFromMatches: a match's record has a QCRuleset tag that doesn't read");
     const key = JSON.stringify([
       asWhite ? black : white,
-      ruleset ?? "untagged",
+      ruleset,
       position.startingFen.trim().split(/\s+/).join(" "),
       (position.setupMoves ?? []).map(moveKey),
       position.history.slice(0, opening).map(moveKey),
