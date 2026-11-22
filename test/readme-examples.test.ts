@@ -7,12 +7,15 @@
  * this repository. The README's first bot is saved as my-bot.ts, as the
  * README says, so the blocks that import "./my-bot.js" check against it.
  * The quick programs then run: the first match, the explorer's game and the
- * block that drives the engine. The rating and the 100 parallel matches are
+ * block that drives the engine, and the Python README's rating recipe on one
+ * opening. The rating and the 100 parallel matches are
  * type-checked only; the rating paper's program is run in the monorepo.
  *
  * Run after `npm run build`.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
+import { connect } from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,6 +86,70 @@ try {
   };
   run(/playMatch\(myBot, new RandomPlayer/, "the first match");
   run(/createPositionExplorer\(undefined, \{ ruleset: "split merge", maxPly: 300 \}\)/, "the explorer's whole game");
+  // The game's worked example prints the values its comments give.
+  {
+    const b = blocks.find((x) => /explorer\.apply\("b1\^a3c3"\)/.test(x.code));
+    assert(b !== undefined, "the README has the worked split and capture");
+    if (b) {
+      let out = "";
+      try {
+        out = execFileSync(join(ROOT, "node_modules", ".bin", "tsx"), [b.file], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
+      } catch (err) {
+        out = String((err as { stderr?: string }).stderr ?? err);
+      }
+      const want = ["a3 0.50 c3 0.50", "pass probability 0.50", "c3-d5.m1 a3 0.00 d5 1.00", "c3-d5.m0 a3 1.00 c3 0.00 d5 1.00"];
+      for (const line of want) assert(out.split("\n").includes(line), `the worked example prints "${line}":\n    ${out.slice(0, 400)}`);
+    }
+  }
+
+  // The Python README's rating recipe, as written, in a folder with the package installed:
+  // its server and its run, on one opening (two games).
+  {
+    const pyReadme = readFileSync(join(ROOT, "python", "README.md"), "utf8");
+    const server = [...pyReadme.matchAll(/```python\n([\s\S]*?)```/g)].map((m) => m[1]!).find((c) => /HTTPServer/.test(c));
+    const rate = [...pyReadme.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1]!).find((c) => /rateAgainstReferenceBot/.test(c));
+    assert(server !== undefined && rate !== undefined, "the Python README has the rating recipe's server and run");
+    if (server && rate) {
+      writeFileSync(join(dir, "bot_server.py"), server);
+      writeFileSync(join(dir, "rate.mjs"), rate);
+      const port = Number(/HTTPServer\(\("127\.0\.0\.1", (\d+)\)/.exec(server)?.[1]);
+      const answers = () => new Promise<boolean>((done) => {
+        const s = connect(port, "127.0.0.1", () => { s.end(); done(true); }).on("error", () => done(false));
+      });
+      // A server already on the port would answer in place of the recipe's.
+      if (await answers()) throw new Error(`port ${port}, the Python recipe's, is in use; stop what holds it and run again`);
+      const bot = spawn("python3", ["bot_server.py"], { cwd: dir, env: { ...process.env, PYTHONPATH: join(ROOT, "python", "src") }, stdio: ["ignore", "ignore", "pipe"] });
+      let botErr = "";
+      bot.stderr.on("data", (d) => { botErr += d; });
+      try {
+        const listening = async () => {
+          for (let i = 0; i < 150; i++) {
+            if (await answers()) return true;
+            await new Promise((r) => setTimeout(r, 200));
+          }
+          return false;
+        };
+        assert(await listening(), `the recipe's server listens on port ${port}:\n    ${botErr.slice(0, 600)}`);
+        let out = "";
+        try {
+          // Awaited, not synchronous, so the server's stderr keeps draining while the games play.
+          out = (await promisify(execFile)(process.execPath, ["rate.mjs", "1"], { cwd: dir, encoding: "utf8", timeout: 600_000 })).stdout;
+        } catch (err) {
+          out = String((err as { stderr?: string }).stderr ?? err);
+        }
+        const pgn = (() => { try { return readFileSync(join(dir, "games.pgn"), "utf8"); } catch { return ""; } })();
+        const seats = [...pgn.matchAll(/^\[(White|Black) "my-python-bot"\]$/gm)].map((m) => m[1]).sort();
+        assert(JSON.stringify(seats) === '["Black","White"]', `the recipe's run records two games, one from each seat:\n    ${out.slice(0, 600)}\n    ${botErr.slice(0, 600)}`);
+        const reasons = [...out.matchAll(/^\d+\/2: (?:white|black) \S+ (\S+)$/gm)].map((m) => m[1]);
+        const byRules = ["king_capture", "measurement", "annihilation", "no_legal_move", "fifty_move", "repetition"];
+        assert(reasons.length === 2 && reasons.every((r) => byRules.includes(r!)), `the recipe's two games end by the rules, not by the bot failing: ${reasons.join(", ")}\n    ${pgn.slice(-700)}\n    ${botErr.slice(0, 1500)}`);
+        assert(/botDepth: 2/.test(out) && /standard: false/.test(out), `the recipe's run prints its report:\n    ${out.slice(0, 600)}`);
+        assert(!/Traceback/.test(botErr), `the recipe's server answers every turn:\n    ${botErr.slice(0, 600)}`);
+      } finally {
+        bot.kill();
+      }
+    }
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

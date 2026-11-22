@@ -64,6 +64,34 @@ There are three kinds of move:
 
 A move **measures** when it could otherwise put two different pieces on one square. A capture is the common case: it measures whether the capturing piece is on its square and, for a slide, whether its path is clear. The measurement **passes**, or the move **fails**: it doesn't happen, and the turn passes. The chance it passes is the move's **pass probability**, and the engine draws the outcome with it. A record writes the outcome on the move, `.m1` for a pass and `.m0` for a fail.
 
+Here is a split and a measuring capture, played on an explorer, the SDK's copy of a game ([Looking ahead](#looking-ahead-with-the-explorer)). The White knight on b1 splits to a3 and c3, Black plays d7-d5, and the knight captures on d5 from c3. The capture measures whether the knight is on c3. The program plays both outcomes, taking the first back with `undo`:
+
+```typescript
+import { createPositionExplorer } from "@quantum-native/quantum-chess-sdk";
+
+const explorer = await createPositionExplorer();
+const at = (square: string) => {                   // the square's probability, to two places
+  const i = (square.charCodeAt(0) - 97) + 8 * (Number(square[1]) - 1);
+  return explorer.view.gameData.board.probabilities[i]!.toFixed(2);
+};
+
+explorer.apply("b1^a3c3");                          // the split
+console.log("a3", at("a3"), "c3", at("c3"));        // a3 0.50 c3 0.50
+explorer.apply("d7-d5");
+console.log("pass probability", explorer.chance("c3-d5")!.toFixed(2));   // 0.50
+
+const passed = explorer.apply("c3-d5", { outcome: "m1" });
+console.log(passed.moveString, "a3", at("a3"), "d5", at("d5"));
+// c3-d5.m1 a3 0.00 d5 1.00: the knight was on c3, and took the pawn
+explorer.undo();
+const failed = explorer.apply("c3-d5", { outcome: "m0" });
+console.log(failed.moveString, "a3", at("a3"), "c3", at("c3"), "d5", at("d5"));
+// c3-d5.m0 a3 1.00 c3 0.00 d5 1.00: the knight was on a3, and the pawn stays
+explorer.dispose();
+```
+
+Without `outcome`, `apply` draws the outcome with the pass probability, as a match does.
+
 There is no check and no checkmate. A side with no king on the board has lost. The fifty-move and repetition rules end the game by measuring every square in superposition, and the kings that remain decide the result.
 
 Squares are numbered a1 = 0, b1 = 1, ..., h1 = 7, a2 = 8, ..., h8 = 63.

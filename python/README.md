@@ -146,6 +146,85 @@ with the ending measurement, replays the game.
 
 The SDK paper specifies the planes, the action index and the bridge in full.
 
+## Rating a bot
+
+A Python bot is rated by serving it over the bot protocol, which the SDK paper's
+bot protocol section gives, and pointing the npm package's rating run at it. The
+run plays it against the reference bot at the standard depth, from both seats of
+50 openings, and gives its Elo difference from the bot with an interval: the
+rating paper's measure.
+
+Make a folder for the run and install the npm package in it, so both halves
+find it there:
+
+```sh
+npm install @quantum-native/quantum-chess-sdk@^1
+```
+
+The bot is a server that answers each turn with a move string. Each turn
+request carries the game's `position`, `ruleset` and `legalMoves`, the legal
+moves as move strings. This one, `bot_server.py`, plays a random move that
+doesn't measure when there is one:
+
+```python
+import json, random
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from quantum_chess_sdk import Bridge
+
+sdk = Bridge()
+
+def choose(turn):
+    # Your policy goes here. The turn's position and ruleset open an explorer at the game's position.
+    with sdk.explorer(ruleset=turn["ruleset"], start=turn["position"]) as explorer:
+        moves = turn["legalMoves"]                                # move strings, the answer's form
+        sure = [m for m in moves if explorer.chance(m) is None]   # the moves that don't measure
+        return random.choice(sure or moves)
+
+class Turn(BaseHTTPRequestHandler):
+    def do_POST(self):
+        turn = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        body = json.dumps({"move": choose(turn)}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+HTTPServer(("127.0.0.1", 8765), Turn).serve_forever()
+```
+
+The rating run, `rate.mjs`, writes the games' records to `games.pgn` and prints
+the result with the report a published result names:
+
+```js
+import { writeFileSync } from "node:fs";
+import { HttpPlayerAdapter } from "@quantum-native/quantum-chess-sdk";
+import { rateAgainstReferenceBot } from "@quantum-native/quantum-chess-sdk/node";
+
+const myBot = new HttpPlayerAdapter({ url: "http://127.0.0.1:8765", name: "my-python-bot" });
+const openings = Number(process.argv[2] ?? 50);
+const rating = await rateAgainstReferenceBot(myBot, {
+  openings,
+  onMatch: (m, played, total) => console.log(`${played}/${total}: ${m.playerColor} ${m.result} ${m.reason}`),
+});
+writeFileSync("games.pgn", rating.matches.map((m) => m.pgn.trim()).join("\n\n") + "\n");
+const p = rating.paired;
+console.log(rating.counts, p && `Elo ${p.elo.toFixed(0)} (95%: ${p.eloLow.toFixed(0)} to ${p.eloHigh.toFixed(0)})`, rating.report);
+```
+
+Start the server in one terminal and the run in another, both in the folder:
+
+```sh
+python bot_server.py
+node rate.mjs 5        # a 10-game trial from 5 openings; with no number, all 50
+```
+
+Only a run on all 50 openings is a rating to publish, and its report says
+`standard: true`. The npm package's README says what the report holds.
+
 ## License
 
 This package is MIT. The engine it drives is not: it is licensed by the npm
