@@ -45,7 +45,6 @@
     },
     "plyCap": 300,
     "colours": "each opening once from each side",
-    "seeds": "each seat its own engine seed, by game",
     "measurements": "drawn by the engine",
     "pairs": "per pair of depths: Elo of the deeper from opening pairs (eloFromMatches, paired: eloFromPairs, adjusted Wald); a capped game counts as a draw"
   },

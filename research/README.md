@@ -14,7 +14,7 @@ Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script
 `reference-bot/runs/6482cf39/` is the round robin the rating paper reports, 600 games between the reference bot at depths 1 to 4.
 
 - `games.pgn` holds the games as Quantum Chess PGN records.
-- `games.json` has one row per game: the two depths, the opening, the result and why the game ended. It also gives each side a seed, which only labels it in the run's records and chose none of its moves.
+- `games.json` has one row per game: the two depths, the opening, the result and why the game ended.
 - `guard.json` lists every move the king guard or a certain capture chose, with the position before it.
 - `strength.json` holds the six matches, the run's settings and the reference bot's settings (`policy`), the SDK revision it ran on and how its games ended. `reference-bot/table.ts` turns the matches into the rating paper's table.
 

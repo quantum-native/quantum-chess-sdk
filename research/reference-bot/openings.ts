@@ -3,11 +3,10 @@
 //
 //   npx tsx research/reference-bot/openings.ts [--count 50] [--plies 8] [--seed 20261109]
 //
-// The reference bot is deterministic: playing the same game from its start,
-// it plays the same moves, and its engine seed changes no move (see the
-// seed option in reference-bot.ts). From one start
-// position, two depths play the same game again and again until a
-// measurement sends it elsewhere, so games from one start are not
+// The reference bot's search makes no random choice: playing the same game
+// from its start, it plays the same moves. From one start position, two
+// depths play the same game again and again until a measurement sends it
+// elsewhere, so games from one start are not
 // independent samples. Each pair of depths therefore plays every opening
 // here twice, once from each side.
 //
