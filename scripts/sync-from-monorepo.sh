@@ -128,14 +128,8 @@ botHave="$(shasum -a 256 "$SDK/ai/aqaqaq-$build.wasm" | cut -d' ' -f1)"
 RS="$PKGS/qc-sdk/research"
 RD="$SDK/research"
 rm -rf "$RD/state-size" "$RD/reference-bot" "$RD/explorer-costs"; rm -f "$RD/"*.ts
-mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build" "$RD/explorer-costs/results"
-cp "$RS/state-size.ts" "$RS/explorer-costs.ts" "$RD/"
-cp "$RS/explorer-costs/long-game.json" "$RD/explorer-costs/"
-# The cost results the SDK paper's figures were generated from, named in its costs-macros.tex.
-costs="$(sed -n 's/^\\newcommand{\\costsRevision}{\([0-9a-f]*\)}.*/\1/p' "$(cd "$MONO/.." && pwd)/docs/papers/qc-sdk/costs-macros.tex")"
-[ -n "$costs" ] && [ -f "$RS/explorer-costs/results/final-$costs.json" ] \
-  || { echo "docs/papers/qc-sdk/costs-macros.tex names no results file in research/explorer-costs/results"; exit 1; }
-cp "$RS/explorer-costs/results/final-$costs.txt" "$RS/explorer-costs/results/final-$costs.json" "$RD/explorer-costs/results/"
+mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build"
+cp "$RS/state-size.ts" "$RD/"
 cp "$RS/state-size/results.json" "$RD/state-size/"
 cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/verify.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
 for f in games.json games.pgn guard.json strength.json; do

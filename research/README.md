@@ -5,12 +5,9 @@ The scripts and the data behind the measured numbers in the SDK specification an
 | Paper and part | Script | What it writes |
 |---|---|---|
 | Specification: the move size limit in play | `state-size.ts` | `state-size/results.json` |
-| Specification: what the explorer's operations cost | `explorer-costs.ts` | `explorer-costs/results/` |
 | Rating paper: strength of the reference bot | `reference-bot/measure.ts` | `reference-bot/runs/<build>-<commit>/` |
 
 Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script's opening comment gives its options and how long it takes.
-
-The specification's costs table, and the costs its text quotes, are the medians in one results file, rounded: `explorer-costs/results/final-<revision>.txt`, the run the specification names. To compare your machine with it, run `npx tsx research/explorer-costs.ts --runs 4` and read the two summaries side by side.
 
 ## The strength run
 
