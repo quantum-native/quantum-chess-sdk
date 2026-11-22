@@ -7,7 +7,7 @@ The scripts and the data behind the measured numbers in the SDK specification an
 | Specification: the move size limit in play | `state-size.ts` | `state-size/results.json` |
 | Rating paper: strength of the reference bot | `reference-bot/measure.ts` | `reference-bot/runs/<build>-<commit>/` |
 
-Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script's opening comment gives its options and how long it takes.
+Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script's opening comment gives its options.
 
 ## The strength run
 
@@ -20,10 +20,10 @@ Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script
 
 `reference-bot/openings.json` holds the 50 openings, and `reference-bot/openings.ts` is the script that drew them.
 
-`npx tsx research/reference-bot/measure.ts` plays a full run, all 600 games. The published run took 11 minutes with 8 worker threads. A new run writes to a new folder named for the build and this repository's commit, never over the published run, and `npx tsx research/reference-bot/table.ts <run folder>` prints its table to compare with the paper's.
+`npx tsx research/reference-bot/measure.ts` plays a full run, all 600 games. A new run writes to a new folder named for the build and this repository's commit, never over the published run, and `npx tsx research/reference-bot/table.ts <run folder>` prints its table to compare with the paper's.
 
 A run's `strength.json`, and the cost results, name the commit of the SDK's development tree they ran on. No commit of this repository has exactly those sources: the resync that brought the run in already carried later changes. What ties the published games to the bot that ships is the replay check below.
 
 The games are records of the engine's own measurements, so a new run plays different games. Replaying `games.pgn` forces every recorded outcome and reaches the same positions.
 
-`npx tsx research/reference-bot/verify.ts research/reference-bot/runs/6482cf39` replays a run's games on new reference bots, each from its start with its recorded outcomes, and reports any move the bot now plays differently and any split or merge past the cutoff while a standard move existed. All 600 games take some 15 minutes on 4 workers; `--rounds 324,219` replays chosen games and `--sample 30` a spread of them. `npm test` replays two of them.
+`npx tsx research/reference-bot/verify.ts research/reference-bot/runs/6482cf39` replays a run's games on new reference bots, each from its start with its recorded outcomes, and reports any move the bot now plays differently and any split or merge past the cutoff while a standard move existed. With no options it replays all 600 games; `--rounds 324,219` replays chosen games and `--sample 30` a spread of them. `npm test` replays two of them.
