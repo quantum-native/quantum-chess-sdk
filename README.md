@@ -156,19 +156,13 @@ export const greedy: QCPlayer = {
 
 To search deeper, take the next moves from `explorer.view.legalMoves`, the legal moves at the explorer's position. A two-ply bot scores each of its moves by the opponent's best reply.
 
-Quantum moves make a search expensive fast. Every split adds legal moves, for both sides, and each trial move costs more as the quantum state grows. Searching every move against every reply, this bot spends under a second a move up to five squares in superposition, about 20 seconds at ten, and up to a minute beyond. So past 8 squares in superposition it tries only standard moves, its own and the replies, as the reference bot does past 12:
+A search like this gets expensive fast. A move's time is the number of moves it tries, each of its moves and each reply to it, times the cost of trying one. Quantum moves multiply the first: every split adds legal moves for both sides, and a list can pass 300. The second grows as a game goes on: on our machine about 0.02 ms in a game's first 40 plies, and up to about 1 ms past ply 160 of a long game. Trying everything, this bot once spent 72 seconds on a single move. So when a list has more than 100 moves it tries only the standard ones, its own and the replies, which holds a move to about 10,000 tries:
 
 ```typescript
 import type { QCEngineView, QCLegalMove, QCPlayer } from "@quantum-native/quantum-chess-sdk";
 
-const CUTOFF = 8;   // squares in superposition, past which the search tries standard moves only
-
-// A square is in superposition when its probability is strictly between 0 and 1.
-const superposed = (view: QCEngineView) =>
-  view.gameData.board.probabilities.filter((p) => p > 0 && p < 1).length;
-
 const searched = (view: QCEngineView): readonly QCLegalMove[] => {
-  if (superposed(view) <= CUTOFF) return view.legalMoves;
+  if (view.legalMoves.length <= 100) return view.legalMoves;   // a long list: standard moves only
   const standard = view.legalMoves.filter((m) => m.type === "standard");
   return standard.length > 0 ? standard : view.legalMoves;
 };
@@ -374,7 +368,7 @@ console.log({
 
 The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited`, the games the limit stopped, and `botFailures`, the games the bot lost by failing, which count as the player's wins. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
 
-[`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 6, drew 9 and lost 85, an Elo of −372 (95%: −450 to −245), and the run took 16 minutes on a busy machine. The 10-game trial drew 3 and lost 7, an Elo of −301 (95%: −565 to 47), took 10 minutes, and its report said `standard: false`. Most games take seconds, but once the board holds many squares in superposition every move costs more, even a standard one, and a single game can run for minutes. Measurements are drawn at random, so another run gives other counts.
+[`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 6, drew 5 and lost 89, an Elo of −413 (95%: −545 to −255), and the run took 4 minutes on a busy machine. The 10-game trial lost all 10, an Elo of −∞ with an upper bound of −8, took 21 seconds, and its report said `standard: false`. Measurements are drawn at random, so another run gives other counts.
 
 The counts differ from run to run, because a match draws its measurements at random. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number.
 
@@ -476,7 +470,7 @@ Matches, the reference bot as a player, and the statistics are in the npm packag
 
 Measurement luck doesn't bias a comparison of players, since the engine draws every outcome with its probability whoever moved. It does widen the intervals. These functions turn results into Elo differences with intervals. A game scores 1 for a win, 0.5 for a draw and 0 for a loss, and the confidence level is 0.95 unless you give another.
 
-- **`eloFromMatches(matches, player, { confidence? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses) and `paired`, the Elo over the seat-swapped pairs. Two matches are a pair when they start from the same position against the same opponent with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
+- **`eloFromMatches(matches, player, { confidence? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses) and `paired`, the Elo over the seat-swapped pairs. Two matches are a pair when they start from the same position under the same rules, against the same opponent, with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
 - **`eloFromGames({ wins, draws, losses }, { confidence? })`** rates independent games, and **`eloFromPairs(counts, { confidence? })`** rates seat-swapped pairs from their five counts, of the pairs that scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs. The options type for all three is `EloOptions`, as in `eloFromGames(counts, { confidence: 0.99 })`.
 
 Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.

@@ -17,14 +17,11 @@ import { rateAgainstReferenceBot } from "../src/node";
 /**
  * The bot to rate: two plies of lookahead. For each of its moves it finds the
  * opponent's best reply, and plays the move whose best reply leaves it best off.
- * Past 8 squares in superposition it tries only standard moves, its own and
- * the replies, so a move takes seconds, not a minute.
+ * When a list has more than 100 moves it tries only the standard ones, its
+ * own and the replies, so a move takes at most about 10,000 tries.
  */
-const CUTOFF = 8;
-const superposed = (view: QCEngineView) =>
-  view.gameData.board.probabilities.filter((p) => p > 0 && p < 1).length;
 const searched = (view: QCEngineView): readonly QCLegalMove[] => {
-  if (superposed(view) <= CUTOFF) return view.legalMoves;
+  if (view.legalMoves.length <= 100) return view.legalMoves;
   const standard = view.legalMoves.filter((m) => m.type === "standard");
   return standard.length > 0 ? standard : view.legalMoves;
 };

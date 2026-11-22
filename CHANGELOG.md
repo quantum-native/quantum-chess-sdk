@@ -3,7 +3,7 @@
 ## 1.0.0 (unreleased)
 
 1.0.0 is the first release with a full specification: the SDK paper,
-Quantum Chess SDK 1.0, and the rating paper, Rating a Quantum Chess Player.
+Quantum Chess SDK 1.0, and the rating paper, Rating Quantum Chess players.
 The papers say what each name does. This entry says what is new and what
 code written for 0.7 has to change, and names the paper section for each.
 
