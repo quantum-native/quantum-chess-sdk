@@ -14,7 +14,7 @@
 // docs/papers/qc-rating/strength-table.tex and strength-macros.tex, which the
 // paper inputs. The SDK's public repository
 // carries this script without the paper's folder, and there it prints the
-// table's rows as plain text, to compare with the paper.
+// table's rows and the fit as plain text, to compare with the paper.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
@@ -238,6 +238,11 @@ ${fitMacros.join("\n")}
       "",
       line(head),
       ...body.map(line),
+      "",
+      // The fit the paper's prose quotes, rounded as its macros are.
+      `One Elo per depth fitted to the matches, depth ${anchor} at 0 (fit.ts):`,
+      ...[...fit.elo].map(([d, { elo, se }]) => `  depth ${d}: ${nearest(elo)} (SE ${nearest(se)})`),
+      `Chi-squared ${fit.chiSquared.toFixed(1)} on ${fit.df} degrees of freedom, p ${fit.p.toFixed(2)}.`,
     ].join("\n");
   }
 
