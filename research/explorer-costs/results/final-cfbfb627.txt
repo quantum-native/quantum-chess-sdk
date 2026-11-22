@@ -1,0 +1,36 @@
+Explorer costs: 4 run(s)
+SDK: this package (rev cfbfb627), Node v26.13.0
+1-minute load average at the end of each run, in order: 7.5 7.3 7.5 7.6
+
+measurement                      unit   median [min..max] of the runs' medians
+explorer.applyUndo.start         ms/op  0.0186 [0.0184..0.0189]
+explorer.chance.start            ms/op  0.000676 [0.000634..0.000710]
+explorer.legalActions.start      ms/op  0.00113 [0.000924..0.00121]
+explorer.observe.start           ms/op  0.00150 [0.00141..0.00155]
+explorer.applyUndo.ply80         ms/op  0.0501 [0.0498..0.0506]
+explorer.applyUndoForced.ply80   ms/op  0.0830 [0.0827..0.0832]
+explorer.chance.ply80            ms/op  0.000323 [0.000322..0.000332]
+explorer.legalActions.ply80      ms/op  0.00282 [0.00281..0.00293]
+explorer.observe.ply80           ms/op  0.00112 [0.00111..0.00116]
+explorer.applyUndo.ply159        ms/op  80.85 [80.08..81.09]
+explorer.applyUndoForced.ply159  ms/op  47.74 [47.66..48.29]
+explorer.chance.ply159           ms/op  0.239 [0.235..0.245]
+explorer.legalActions.ply159     ms/op  0.0137 [0.0137..0.0138]
+explorer.observe.ply159          ms/op  0.00113 [0.00112..0.00120]
+copy.lazyFirstView.start         ms     0.0395 [0.0370..0.0497]
+copy.fork.start                  ms     0.0199 [0.0190..0.0211]
+copy.lazyFirstView.ply80         ms     4.61 [4.45..4.66]
+copy.fork.ply80                  ms     4.50 [4.34..4.59]
+copy.lazyFirstView.ply159        ms     603 [599..609]
+copy.fork.ply159                 ms     611 [607..614]
+rollout.explorer.start           ms     9.46 [9.40..9.53]
+rollout.explorerUndo.start       ms     2.53 [2.51..2.55]
+rollout.explorer.ply80           ms     36.64 [36.62..36.81]
+rollout.explorerUndo.ply80       ms     19.98 [19.94..20.06]
+episode.total                    ms     7.83 [7.80..7.91]
+episode.perStep                  ms/op  0.124 [0.124..0.126]
+episode.endUsedBytes             MiB    0.79M [0.79M..0.79M]
+heap.framesFromStart.n159        MiB    10.13M [10.13M..10.13M]
+heap.heldHeapAt159               MiB    66.50M [66.50M..66.50M]
+
+DIFFERS marks a measurement whose line, game or move count was not the same in every run, so its runs don't compare.

@@ -154,24 +154,52 @@ export const greedy: QCPlayer = {
 };
 ```
 
-To search deeper, take the next moves from `explorer.view.legalMoves`, the legal moves at the explorer's position. A two-ply bot scores each of its moves by the opponent's best reply:
+To search deeper, take the next moves from `explorer.view.legalMoves`, the legal moves at the explorer's position. A two-ply bot scores each of its moves by the opponent's best reply.
+
+Quantum moves make a search expensive fast. Every split adds legal moves, for both sides, and each trial move costs more as the quantum state grows. Searching every move against every reply, this bot spends under a second a move up to five squares in superposition, about 20 seconds at ten, and up to a minute beyond. So past 8 squares in superposition it tries only standard moves, its own and the replies, as the reference bot does past 12:
 
 ```typescript
-for (const move of moves) {
-  if (!explorer.apply(move).success) continue;
-  let score = Infinity;
-  for (const reply of explorer.view.legalMoves) {
-    if (!explorer.apply(reply).success) continue;
-    score = Math.min(score, sign * explorer.evaluate());
-    explorer.undo();
-  }
-  if (score === Infinity) score = sign * explorer.evaluate();   // the move ended the game
-  explorer.undo();
-  if (score > bestScore) {
-    bestScore = score;
-    best = move;
-  }
-}
+import type { QCEngineView, QCLegalMove, QCPlayer } from "@quantum-native/quantum-chess-sdk";
+
+const CUTOFF = 8;   // squares in superposition, past which the search tries standard moves only
+
+// A square is in superposition when its probability is strictly between 0 and 1.
+const superposed = (view: QCEngineView) =>
+  view.gameData.board.probabilities.filter((p) => p > 0 && p < 1).length;
+
+const searched = (view: QCEngineView): readonly QCLegalMove[] => {
+  if (superposed(view) <= CUTOFF) return view.legalMoves;
+  const standard = view.legalMoves.filter((m) => m.type === "standard");
+  return standard.length > 0 ? standard : view.legalMoves;
+};
+
+export const twoPly: QCPlayer = {
+  name: "two-ply",
+
+  async chooseMove(view, explorer) {
+    const moves = searched(view);
+    const sign = view.sideToMove === "white" ? 1 : -1;
+
+    let best = moves[0];
+    let bestScore = -Infinity;
+    for (const move of moves) {
+      if (!explorer.apply(move).success) continue;
+      let score = Infinity;
+      for (const reply of searched(explorer.view)) {
+        if (!explorer.apply(reply).success) continue;
+        score = Math.min(score, sign * explorer.evaluate());
+        explorer.undo();
+      }
+      if (score === Infinity) score = sign * explorer.evaluate();   // the move ended the game
+      explorer.undo();
+      if (score > bestScore) {
+        bestScore = score;
+        best = move;
+      }
+    }
+    return best;
+  },
+};
 ```
 
 - **`apply(move, { outcome?, endingMeasurement? })`** plays a move and returns `{ success, refusal?, moveString?, wasMeasurement, measurementPassed?, measurementPassProbability?, ending? }`. A refused move changes nothing, and `refusal` says why: `game_over`, `illegal_move`, `no_measurement`, `impossible_outcome` or `size_limit`. `moveString` is the move as the history records it, with its outcome mark.
@@ -346,7 +374,7 @@ console.log({
 
 The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited`, the games the limit stopped, and `botFailures`, the games the bot lost by failing, which count as the player's wins. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
 
-[`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 2, drew 8 (one of them at the ply limit) and lost 90, an Elo of −478 (95%: −581 to −303), and the run took 24 minutes. The 10-game trial took a minute and lost all 10, an Elo of −∞ with an upper bound of −8, and its report said `standard: false`. Measurements are drawn at random, so another run gives other counts: a second full run gave 3 wins, 8 draws and 89 losses, −449.
+[`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 6, drew 9 and lost 85, an Elo of −372 (95%: −450 to −245), and the run took 16 minutes on a busy machine. The 10-game trial drew 3 and lost 7, an Elo of −301 (95%: −565 to 47), took 10 minutes, and its report said `standard: false`. Most games take seconds, but once the board holds many squares in superposition every move costs more, even a standard one, and a single game can run for minutes. Measurements are drawn at random, so another run gives other counts.
 
 The counts differ from run to run, because a match draws its measurements at random. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number.
 
