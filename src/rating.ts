@@ -120,6 +120,10 @@ export async function rateAgainstReferenceBot(player: QCPlayer, options: RatingO
   if (options.onMatch !== undefined && typeof options.onMatch !== "function") {
     throw new TypeError("rateAgainstReferenceBot: onMatch must be a function");
   }
+  // Each match's record names the player in its White or Black tag, one line.
+  if (typeof player.name !== "string" || /[\r\n]/.test(player.name)) {
+    throw new RangeError(`rateAgainstReferenceBot: the player's name must be a string with no line break, not ${JSON.stringify(player.name)}`);
+  }
   const openings = file.openings.slice(0, count);
   const matches: RatingMatch[] = [];
   const total = 2 * openings.length;

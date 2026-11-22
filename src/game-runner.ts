@@ -11,7 +11,7 @@ import { QC_RULES_VERSION, positionPly, type QChessPosition } from "./core";
 import { QuantumChessQuantumAdapterWasm, loadQCGameModule } from "./quantum";
 import { BOT_MATCH_MAX_PLY, QCMatchRunner } from "./match-runner";
 import { readStart } from "./start";
-import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
+import { checkRecordTags, gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
 import { ReplayRefusedError } from "./engine";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
 import { rulesForRuleset } from "./rules-presets";
@@ -117,6 +117,7 @@ export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayM
   const start = options.start === undefined ? undefined : readStart(options.start);
 
   checkMaxPly(options.maxPly, "playMatch");
+  checkRecordTags("playMatch", white.name, black.name, options.record);
   const forced = options.forcedOutcomes;
   const config: QCMatchConfig = {
     white,

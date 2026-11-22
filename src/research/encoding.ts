@@ -184,28 +184,15 @@ export function decodeAction(index: number): QCMoveChoice {
 
 /**
  * The legal moves as action indices, ascending, one per move and so one per
- * promotion piece. Use it as a sparse mask over ACTION_COUNT.
+ * promotion piece: each legal move encoded, then sorted. Use it as a sparse
+ * mask over ACTION_COUNT.
  *
- * A split whose two targets are both empty is one move in either order (the
- * standard split sends half to each), and the legal list holds it once. Its
- * action here is the order with the lower-numbered target first, whichever
- * order the list happened to hold; the other order's action plays the
- * same move if stepped, but is not in the mask. A split listed in both
- * orders (a target already holds amplitude) is two moves, two actions.
+ * A split whose two targets are both empty is one move in either order, and
+ * the legal list holds it once, in the order it holds it. Its other order's
+ * action plays the same move if stepped, but is not in the mask.
  */
 export function legalActionIndices(legal: readonly QCLegalMove[]): Int32Array {
   const out = new Int32Array(legal.length);
-  const split = (from: number, a: number, b: number) => ACTION_SPLIT_BASE + (from * 64 + a) * 64 + b;
-  const splits = new Set<number>();
-  for (const m of legal) if (m.type === "split") splits.add(split(m.from, m.targetA, m.targetB));
-  for (let i = 0; i < legal.length; i++) {
-    const m = legal[i];
-    if (m.type !== "split") {
-      out[i] = encodeAction(m);
-      continue;
-    }
-    const reversed = split(m.from, m.targetB, m.targetA);
-    out[i] = m.targetA < m.targetB || splits.has(reversed) ? split(m.from, m.targetA, m.targetB) : reversed;
-  }
+  for (let i = 0; i < legal.length; i++) out[i] = encodeAction(legal[i]!);
   return out.sort();
 }

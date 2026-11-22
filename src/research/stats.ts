@@ -86,8 +86,9 @@ export interface EloOptions {
  * it is in (0, 1). `fn` names the caller in the refusal.
  */
 export function eloConfidence(options: EloOptions, fn: string): number {
-  const confidence = options.confidence ?? 0.95;
-  if (!(confidence > 0 && confidence < 1)) throw new RangeError(`${fn}: confidence must be in (0, 1)`);
+  const confidence: unknown = options.confidence ?? 0.95;
+  // A string such as "0.95" compares as a number would; it is refused all the same.
+  if (typeof confidence !== "number" || !(confidence > 0 && confidence < 1)) throw new RangeError(`${fn}: confidence must be in (0, 1)`);
   return confidence;
 }
 
@@ -298,7 +299,7 @@ export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player
     games.push({ white: asWhite, score });
     byStart.set(key, games);
   }
-  if (counts.wins + counts.draws + counts.losses === 0) throw new Error(`eloFromMatches: ${player} plays none of the matches`);
+  if (counts.wins + counts.draws + counts.losses === 0) throw new Error(`eloFromMatches: ${player} plays in none of the matches`);
   const pairScores = [...byStart.values()]
     .filter((g) => g.length === 2 && g[0]!.white !== g[1]!.white)
     .map((g) => g[0]!.score + g[1]!.score);

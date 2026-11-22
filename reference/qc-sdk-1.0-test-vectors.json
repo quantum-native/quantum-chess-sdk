@@ -1146,7 +1146,7 @@
  "positions": [
   {
    "name": "usual start",
-   "note": "16 pawn moves, 4 knight moves and the two knight splits, each split listed with its lower-numbered target first.",
+   "note": "16 pawn moves, 4 knight moves and the two knight splits, each split listed with its targets in the knight's order, the a-file first.",
    "state": {
     "ply": 0,
     "sideToMove": "white",
@@ -1370,7 +1370,7 @@
   },
   {
    "name": "White to move after b1^a3c3 g8-f6",
-   "note": "27 standard moves, 14 splits and 4 merges. A pawn may advance onto or past a square that isn't full, so a2-a3, c2-c3 and c2-c4 are legal. The merges onto b1 and b5 are listed in both source orders, and a split onto two empty squares only with its lower target first.",
+   "note": "27 standard moves, 14 splits and 4 merges. A pawn may advance onto or past a square that isn't full, so a2-a3, c2-c3 and c2-c4 are legal. The merges onto b1 and b5 are listed in both source orders, and a split onto two empty squares only with its targets in the piece's order.",
    "start": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 moves b1^a3c3 g8-f6",
    "state": {
     "ply": 2,
@@ -1481,17 +1481,17 @@
     30231,
     69914,
     69921,
-    71521,
-    78104,
+    71962,
     78108,
     78113,
     78115,
+    79553,
     79580,
     79585,
     79587,
-    79841,
-    79843,
+    80156,
     80163,
+    80284,
     333121,
     333153,
     341185,
@@ -2109,11 +2109,11 @@
     20875,
     20876,
     20877,
-    21003,
-    21004,
     21005,
+    21381,
     21388,
     21389,
+    21445,
     21453
    ],
    "legalIncludes": [
@@ -2300,78 +2300,78 @@
     511,
     4354,
     4355,
-    4360,
-    4368,
-    4376,
-    4384,
-    4392,
-    4400,
     4419,
-    4424,
-    4432,
-    4440,
-    4448,
-    4456,
-    4464,
-    4488,
-    4496,
-    4504,
-    4512,
-    4520,
-    4528,
+    4801,
+    4802,
+    4803,
     4816,
     4824,
     4832,
     4840,
     4848,
+    5313,
+    5314,
+    5315,
     5336,
     5344,
     5352,
     5360,
+    5825,
+    5826,
+    5827,
     5856,
     5864,
     5872,
+    6337,
+    6338,
+    6339,
     6376,
     6384,
+    6849,
+    6850,
+    6851,
     6896,
+    7361,
+    7362,
+    7363,
     20869,
     20875,
     20876,
     20877,
-    21003,
-    21004,
     21005,
+    21381,
     21388,
     21389,
+    21445,
     21453,
-    33286,
-    33295,
-    33303,
-    33311,
-    33319,
-    33327,
-    33335,
-    33359,
-    33367,
-    33375,
-    33383,
-    33391,
-    33399,
+    33349,
+    33925,
+    33926,
     33943,
     33951,
     33959,
     33967,
     33975,
+    34437,
+    34438,
     34463,
     34471,
     34479,
     34487,
+    34949,
+    34950,
     34983,
     34991,
     34999,
+    35461,
+    35462,
     35503,
     35511,
-    36023
+    35973,
+    35974,
+    36023,
+    36485,
+    36486
    ],
    "legalIncludes": [
     56,
@@ -2488,10 +2488,10 @@
     253371,
     253373,
     253429,
-    253435,
     253437,
-    253499,
     253501,
+    253876,
+    253877,
     253885
    ],
    "pairs": []
@@ -3091,11 +3091,11 @@
     20875,
     20876,
     20877,
-    21003,
-    21004,
     21005,
+    21381,
     21388,
     21389,
+    21445,
     21453
    ],
    "legalExcludes": [
@@ -3173,17 +3173,17 @@
     253371,
     253373,
     253429,
-    253435,
     253437,
-    253499,
     253501,
+    253876,
+    253877,
     253885
    ],
    "pairs": []
   },
   {
    "name": "a rook on a2 and a3 after a1^a2a3",
-   "note": "When a split's target already holds part of the piece the two target orders are different moves and the list holds both. With both targets empty it holds only the order with the lower target first. A slide passes a square that isn't full.",
+   "note": "When a split's target already holds part of the piece the two target orders are different moves and the list holds both. With both targets empty it holds only the order the piece's order of targets gives. A slide passes a square that isn't full.",
    "start": "position fen 4k3/8/8/8/8/8/8/R3K3 w - - 0 1 moves a1^a2a3 e8-e7",
    "state": {
     "ply": 2,
@@ -3230,7 +3230,7 @@
     568,
     1024,
     1032,
-    37656,
+    38601,
     38104,
     38608,
     69832,
@@ -3246,7 +3246,7 @@
     8,
     258,
     37064,
-    38601,
+    37656,
     300233,
     300241
    ],
@@ -3681,17 +3681,17 @@
     30231,
     69914,
     69921,
-    71521,
-    78104,
+    71962,
     78108,
     78113,
     78115,
+    79553,
     79580,
     79585,
     79587,
-    79841,
-    79843,
-    80163
+    80156,
+    80163,
+    80284
    ],
    "legalExcludes": [
     333121,
@@ -5671,7 +5671,7 @@
         4013,
         4015,
         240362,
-        244465,
+        245032,
         261167
        ]
       }
@@ -7227,10 +7227,10 @@
         253371,
         253373,
         253429,
-        253435,
         253437,
-        253499,
         253501,
+        253876,
+        253877,
         253885
        ]
       }
@@ -9377,11 +9377,11 @@
         20875,
         20876,
         20877,
-        21003,
-        21004,
         21005,
+        21381,
         21388,
         21389,
+        21445,
         21453
        ]
       }
@@ -13792,8 +13792,8 @@
         1,
         8,
         9,
-        4360,
         4361,
+        4801,
         4809
        ]
       }
@@ -15034,17 +15034,17 @@
         30231,
         69914,
         69921,
-        71521,
-        78104,
+        71962,
         78108,
         78113,
         78115,
+        79553,
         79580,
         79585,
         79587,
-        79841,
-        79843,
+        80156,
         80163,
+        80284,
         333121,
         333153,
         341185,
@@ -19892,7 +19892,7 @@
   },
   {
    "name": "the order a split was given in",
-   "note": "A split onto two empty squares is one move in either order of its targets at a share of 0.5. The legal list holds the order with the lower target first, apply and chance take either, and the apply writes the targets in the order it was given. A merge is written with its sources as given.",
+   "note": "A split onto two empty squares is one move in either order of its targets at a share of 0.5. The legal list holds the order the piece's order of targets gives, apply and chance take either, and the apply writes the targets in the order it was given. A merge is written with its sources as given.",
    "lines": [
     {
      "send": {
@@ -20119,17 +20119,17 @@
         30231,
         69914,
         69921,
-        71521,
-        78104,
+        71962,
         78108,
         78113,
         78115,
+        79553,
         79580,
         79585,
         79587,
-        79841,
-        79843,
+        80156,
         80163,
+        80284,
         333121,
         333153,
         341185,
@@ -24673,6 +24673,97 @@
     {
      "confidence": 1
     }
+   ],
+   "refuses": true
+  },
+  {
+   "name": "a pair across spellings of the same opening",
+   "note": "The two records write their four opening moves differently, e2-e4 and g1-f3 in one, e2e4 and Ng1-f3 in the other. The notation makes the hyphen and the piece letter optional, so the openings are the same moves and the two games are a pair. Comparing the move strings would find no pair.",
+   "fn": "eloFromMatches",
+   "args": [
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 2. g1-f3 b8-c6 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 4
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2e4 e7e5 2. Ng1-f3 Nb8-c6 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 4
+     }
+    ],
+    "a"
+   ],
+   "expect": {
+    "counts": {
+     "wins": 1,
+     "draws": 0,
+     "losses": 1
+    },
+    "paired": {
+     "games": 2,
+     "score": 0.5,
+     "scoreError": 0.0,
+     "elo": 0.0,
+     "eloLow": -375.4662729287019,
+     "eloHigh": 375.4662729287018,
+     "confidence": 0.95
+    }
+   }
+  },
+  {
+   "name": "no pair across rulesets",
+   "note": "The same opening, but one record's ruleset is the empty one, standard moves only, and the other's is split merge. Games under different rulesets are not a pair, so no match pairs.",
+   "fn": "eloFromMatches",
+   "args": [
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"split merge\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
+    ],
+    "a"
+   ],
+   "expect": {
+    "counts": {
+     "wins": 1,
+     "draws": 0,
+     "losses": 1
+    },
+    "paired": null
+   }
+  },
+  {
+   "name": "a QCRuleset tag that doesn't read is refused",
+   "note": "merge split names its switches out of order, so it names no ruleset.",
+   "fn": "eloFromMatches",
+   "args": [
+    [
+     {
+      "pgn": "[White \"a\"]\n[Black \"b\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"merge split\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     },
+     {
+      "pgn": "[White \"b\"]\n[Black \"a\"]\n[Variant \"Quantum\"]\n[QCFormat \"1.0\"]\n[QCRules \"1.0\"]\n[QCRuleset \"merge split\"]\n\n1. e2-e4 e7-e5 *\n",
+      "result": "white_win",
+      "reason": "king_capture",
+      "openingPlies": 2
+     }
+    ],
+    "a"
    ],
    "refuses": true
   }

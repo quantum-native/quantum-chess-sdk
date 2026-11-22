@@ -35,21 +35,30 @@ export interface RecordedGame {
 }
 
 /**
+ * Throws a RangeError, named for `caller`, when a value the record would
+ * write into a tag holds a line break: the players' names (the White and
+ * Black tags) or a header's value. A record keeps one tag to a line, so no
+ * value may break one. A match checks before it plays, so a bad name stops
+ * it at once instead of after the whole game, when the record is written.
+ */
+export function checkRecordTags(caller: string, white: string, black: string, options: MatchRecordOptions = {}): void {
+  for (const [what, value] of [
+    ["White", white],
+    ["Black", black],
+    ...Object.entries(options.headers ?? {}),
+  ] as [string, unknown][]) {
+    if (typeof value === "string" && /[\r\n]/.test(value)) throw new RangeError(`${caller}: the ${what} tag must not hold a line break, and ${JSON.stringify(value)} does`);
+  }
+}
+
+/**
  * A game as a Quantum Chess PGN 1.0 record: the start, the moves with their
  * measurement outcomes, the measured ending, and the QCFormat, QCRules and
  * QCRuleset tags. The record reads back with parsePgn and passes
  * checkGameRecord.
  */
 export function gameRecordPgn(game: RecordedGame, options: MatchRecordOptions = {}): string {
-  // A record keeps one tag to a line, so no value written into a tag may
-  // break one. Every tag value passes here, whichever function asked.
-  for (const [what, value] of [
-    ["White", game.white],
-    ["Black", game.black],
-    ...Object.entries(options.headers ?? {}),
-  ] as [string, unknown][]) {
-    if (typeof value === "string" && /[\r\n]/.test(value)) throw new RangeError(`record: the ${what} tag must not hold a line break`);
-  }
+  checkRecordTags("record", game.white, game.black, options);
   const fen = game.start?.startingFen ?? CLASSICAL_START_FEN;
   const setupMoves = game.start?.setupMoves ?? [];
   const startTags =
