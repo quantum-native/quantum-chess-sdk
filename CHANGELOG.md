@@ -13,7 +13,7 @@ code written for 0.7 has to change, and names the paper section for each.
   reference games exactly, and `checkReferenceGames` checks that.
 - `SDK_SPEC` names the SDK release, the rules and record versions, the
   engine's SHA-256 and the versions of the encodings and protocols
-  (SDK paper Sec. 10.1).
+  (SDK paper Sec. 9.1).
 - The explorer plays whole games: `apply` and `undo` across measurements,
   `chance`, `ending`, `ply`, `truncated`, `legalActions`, `observe`,
   `pairs` and `record` (Secs. 4 and 5). `readRecord` reads a record back
@@ -25,7 +25,7 @@ code written for 0.7 has to change, and names the paper section for each.
 - The Node entry, `@quantum-native/quantum-chess-sdk/node`:
   `playMatchesInParallel`, the reference bot (`createReferenceBot`,
   `REFERENCE_BOT_BUILD`), `rateAgainstReferenceBot` (rating paper Secs. 3
-  and 4), `checkTestVectors` (SDK paper Sec. 10) and the bridge,
+  and 4), `checkTestVectors` (SDK paper Sec. 9) and the bridge,
   `quantum-chess-sdk-bridge` (Sec. 6).
 - Bot protocol 1, spoken by `HttpPlayerAdapter` and
   `WebSocketPlayerAdapter`, lets a bot in any language play as a server
