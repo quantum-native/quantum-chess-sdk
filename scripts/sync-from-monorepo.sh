@@ -131,7 +131,7 @@ rm -rf "$RD/state-size" "$RD/reference-bot" "$RD/explorer-costs"; rm -f "$RD/"*.
 mkdir -p "$RD/state-size" "$RD/reference-bot/runs/$build"
 cp "$RS/state-size.ts" "$RD/"
 cp "$RS/state-size/results.json" "$RD/state-size/"
-cp "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/verify.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
+cp "$RS/reference-bot/fit.ts" "$RS/reference-bot/measure.ts" "$RS/reference-bot/openings.ts" "$RS/reference-bot/players.ts" "$RS/reference-bot/table.ts" "$RS/reference-bot/verify.ts" "$RS/reference-bot/openings.json" "$RD/reference-bot/"
 for f in games.json games.pgn guard.json strength.json; do
   cp "$RS/reference-bot/runs/$build/$f" "$RD/reference-bot/runs/$build/"
 done
