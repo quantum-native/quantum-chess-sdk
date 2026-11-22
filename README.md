@@ -190,7 +190,8 @@ A search like this grows fast. It tries each of its moves and each reply to it, 
 import type { QCEngineView, QCLegalMove, QCPlayer } from "@quantum-native/quantum-chess-sdk";
 
 const searched = (view: QCEngineView): readonly QCLegalMove[] => {
-  if (view.legalMoves.length <= 100) return view.legalMoves;   // a long list: standard moves only
+  if (view.legalMoves.length <= 100) return view.legalMoves;
+  // A long list: standard moves only, when there are any.
   const standard = view.legalMoves.filter((m) => m.type === "standard");
   return standard.length > 0 ? standard : view.legalMoves;
 };

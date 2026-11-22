@@ -71,13 +71,6 @@ const MOVE_FAILED = "QCEngine.executeMove: the simulator failed part way through
 const UNDO_FAILED = "QCEngine.undoMove: the simulator failed undoing the move";
 
 /**
- * Whether a throw is the simulator running out of memory: the engine's own
- * failure part way through a move or an undo, the bare WebAssembly exception
- * number a full heap throws from any other call, or a runtime's
- * out-of-memory or out-of-bounds message. A RangeError from an argument
- * check is the caller's mistake, not memory.
- */
-/**
  * A forced outcome is "m1" (passes) or "m0" (fails); anything else is a
  * RangeError, so a mistyped outcome can't silently play as a failure.
  */
@@ -87,6 +80,13 @@ export function checkForcedOutcome(outcome: unknown, who: string): void {
   }
 }
 
+/**
+ * Whether a throw is the simulator running out of memory: the engine's own
+ * failure part way through a move or an undo, the bare WebAssembly exception
+ * number a full heap throws from any other call, or a runtime's
+ * out-of-memory or out-of-bounds message. A RangeError from an argument
+ * check is the caller's mistake, not memory.
+ */
 export function isSimulatorMemoryFailure(err: unknown): boolean {
   if (typeof err === "number") return true;
   if (!(err instanceof Error)) return false;

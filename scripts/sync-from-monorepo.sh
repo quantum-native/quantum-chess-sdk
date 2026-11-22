@@ -121,10 +121,10 @@ botHave="$(shasum -a 256 "$SDK/ai/aqaqaq-$build.wasm" | cut -d' ' -f1)"
 [ "$botWant" = "$botHave" ] || { echo "ai/aqaqaq-$build.wasm is $botHave but reference-bot.ts names $botWant"; exit 1; }
 [ "$(ls "$SDK/ai/"*.wasm | wc -l | tr -d ' ')" = 1 ] || { echo "ai/ holds more than the one pinned build"; exit 1; }
 
-# --- the measurements the SDK specification quotes (its section "Measurements") ---
-# research/ holds the scripts, the explorer's cost run and the strength run the specification
-# names, with README.md, which this repository owns. The monorepo's research
-# folder holds much more; only what the specification points to comes here.
+# --- the research the papers name ---
+# research/ holds the state-size script and the reference bot's strength run, with its scripts,
+# and README.md, which this repository owns. The monorepo's research
+# folder holds much more; only what the papers point to comes here.
 RS="$PKGS/qc-sdk/research"
 RD="$SDK/research"
 rm -rf "$RD/state-size" "$RD/reference-bot" "$RD/explorer-costs"; rm -f "$RD/"*.ts

@@ -27,11 +27,12 @@ const DEGREES_PER_QUARTER = 90;
  */
 export function readChoice(answer: object): QCMoveChoice {
   const given = answer as Record<string, unknown>;
+  const type = given.type;
   const fields =
-    given.type === "split" ? ["from", "targetA", "targetB", "phaseDegrees", "sharePercent", "meta"]
-    : given.type === "merge" ? ["sourceA", "sourceB", "to", "phaseDegrees", "sharePercent", "meta"]
+    type === "split" ? ["from", "targetA", "targetB", "phaseDegrees", "sharePercent", "meta"]
+    : type === "merge" ? ["sourceA", "sourceB", "to", "phaseDegrees", "sharePercent", "meta"]
     : ["from", "to", "promotion", "phaseDegrees", "meta"];
-  const copy: Record<string, unknown> = { type: given.type };
+  const copy: Record<string, unknown> = { type };
   for (const field of fields) {
     const value = given[field];
     if (value !== undefined) copy[field] = value;

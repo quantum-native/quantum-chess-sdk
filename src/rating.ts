@@ -9,9 +9,8 @@
  *   const rating = await rateAgainstReferenceBot(myBot);
  *   console.log(rating.paired, rating.aborted);
  *
- * A full rating plays 100 games against a depth-2 search, which takes hours
- * for a bot that searches too. `openings` plays the first few openings
- * instead, for a quick trial; its report says `standard: false`, and it is
+ * A full rating plays 100 games against a depth-2 search. `openings` plays
+ * the first few openings instead, for a quick trial; its report says `standard: false`, and it is
  * not a rating to publish.
  */
 
