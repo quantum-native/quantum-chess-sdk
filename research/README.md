@@ -14,7 +14,7 @@ Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script
 `reference-bot/runs/6482cf39/` is the round robin the rating paper reports, 600 games between the reference bot at depths 1 to 4.
 
 - `games.pgn` holds the games as Quantum Chess PGN records.
-- `games.json` has one row per game: the two depths, the opening, the result and why the game ended. It also gives each side a seed: the run was played when the bot took a seed, which named it and chose none of its moves. Release 1.0.0's bot takes none, and replays these games.
+- `games.json` has one row per game: the two depths, the opening, the result and why the game ended. It also gives each side a seed, which only labels it in the run's records and chose none of its moves.
 - `guard.json` lists every move the king guard or a certain capture chose, with the position before it.
 - `strength.json` holds the six matches, the run's settings and the reference bot's settings (`policy`), the SDK revision it ran on and how its games ended. `reference-bot/table.ts` turns the matches into the rating paper's table.
 
@@ -22,7 +22,7 @@ Run a script with `npx tsx`, as in `npx tsx research/state-size.ts`. Each script
 
 `npx tsx research/reference-bot/measure.ts` plays a full run, all 600 games. A new run writes to a new folder named for the build and this repository's commit, never over the published run, and `npx tsx research/reference-bot/table.ts <run folder>` prints its table to compare with the paper's.
 
-A run's `strength.json` names the commit of the SDK's development tree they ran on. No commit of this repository has exactly those sources: the resync that brought the run in already carried later changes. What ties the published games to the bot that ships is the replay check below.
+A run's `strength.json` names the commit of the SDK's development tree it ran on. No commit of this repository has exactly those sources: the resync that brought the run in already carried later changes. What ties the published games to the bot that ships is the replay check below.
 
 The games are records of the engine's own measurements, so a new run plays different games. Replaying `games.pgn` forces every recorded outcome and reaches the same positions.
 

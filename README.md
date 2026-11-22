@@ -508,7 +508,7 @@ Each function throws for input it can't use. The rating paper's section "Compari
 
 ### Where randomness lives
 
-The SDK takes no seed. The engine draws each measurement, and the record keeps its outcome on the move (`.m1` passed, `.m0` failed). Replaying a record forces every recorded outcome, so a game replays to the same position every time. A game is reproducible from its record, not from a generator, which is also how it works when the measurements come from quantum hardware. A program that needs runs it can repeat from a seed draws each outcome itself: it asks `chance` for the pass probability, draws from its own generator, and gives `apply` the outcome. For the ending it gives `apply` `endingMeasurement: { numbers }`, numbers from its generator in [0, 1). A program can't tell before a move how many squares its ending would measure, so it gives 64 numbers, one for each square, with every move.
+The engine draws each measurement, and the record keeps its outcome on the move (`.m1` passed, `.m0` failed). Replaying a record forces every recorded outcome, so a game replays to the same position every time. A game is reproducible from its record, not from a generator, which is also how it works when the measurements come from quantum hardware. A program that needs runs it can repeat from a seed draws each outcome itself: it asks `chance` for the pass probability, draws from its own generator, and gives `apply` the outcome. For the ending it gives `apply` `endingMeasurement: { numbers }`, numbers from its generator in [0, 1). A program can't tell before a move how many squares its ending would measure, so it gives 64 numbers, one for each square, with every move.
 
 ### Reading and checking a record
 
