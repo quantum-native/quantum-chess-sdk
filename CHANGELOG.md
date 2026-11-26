@@ -20,6 +20,8 @@ code written for 0.7 has to change, and names the paper section for each.
   (Sec. 4.7). Refused moves say why (Sec. 4.4).
 - `playMatch` returns the game's PGN record, and takes `start`, `ruleset`,
   `forcedOutcomes`, `timeControl` and `signal` (Sec. 7).
+- `chooseMove` gets a fourth argument, an `AbortSignal` the match aborts
+  when it gives the turn up, so a player can stop searching (Sec. 7).
 - Statistics: `eloFromGames`, `eloFromPairs` and `eloFromMatches` (rating
   paper Sec. 2).
 - The Node entry, `@quantum-native/quantum-chess-sdk/node`:
@@ -91,7 +93,15 @@ code written for 0.7 has to change, and names the paper section for each.
   `phaseQuartersToMillidegrees` are gone.
 - `HttpPlayerAdapter` takes `url` (was `endpoint`). Both bot players speak
   bot protocol 1, so a server written for 0.7's messages needs the new
-  ones (Sec. 8).
+  ones (Sec. 8). Their `timeoutMs` is above 0, at most 300,000 over HTTP
+  and at most 2^31 − 1 over a WebSocket; any other is a `RangeError` when
+  the player is made. A `WebSocketPlayerAdapter` opens a socket for each
+  match, so it plays one match at a time.
+- A match on the clock doesn't wait past a player's time: the player
+  loses by `timeout` when its time runs out, whether or not an answer
+  comes (Sec. 7).
+- An answer that isn't a move object, or whose fields aren't a move's,
+  such as a square past 63, loses by `illegal_move` (Sec. 7).
 - Each view and each record a player gets is its own copy. A match waits
   for `onOpponentMove` and for `onEvent`, and an `onEvent` that throws
   rejects `playMatch` (Sec. 7). A match's `diagnostics` hold `faultPlayer`,

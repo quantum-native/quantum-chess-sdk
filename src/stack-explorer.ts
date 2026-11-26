@@ -46,7 +46,7 @@ import {
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine, ReplayRefusedError, checkForcedOutcome } from "./engine";
 import { checkMaxPly } from "./max-ply";
-import { NO_REFUSED_MOVES, isLegalChoice, moveStringToChoice, readMoveText, spellsMoveOn } from "./move-choice";
+import { NO_REFUSED_MOVES, describeValue, isLegalChoice, moveStringToChoice, readChoice, readMoveText, spellsMoveOn } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import { readSquarePairs } from "./pairs";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
@@ -90,7 +90,9 @@ export function materialBalance(gameData: Readonly<QChessGameData>): number {
 
 /** A move a caller gave, named in a refusal's message. */
 function describeMove(move: QCMoveChoice | number | string): string {
-  return typeof move === "number" ? `action ${move}` : typeof move === "string" ? `move "${move}"` : `the ${move.type} move`;
+  if (typeof move === "number") return `action ${move}`;
+  if (typeof move === "string") return `move "${move}"`;
+  return `the move ${describeValue(move)}`;
 }
 
 // The simulator copies the whole quantum state into each undo frame, every
@@ -448,7 +450,13 @@ export class StackExplorer implements QCExplorer {
       const choice = readMoveText(move);
       return spellsMoveOn(this.engine.getGameData(), move) ? choice : null;
     }
-    if (typeof move !== "number") return move;
+    if (typeof move !== "number") {
+      // A move object is read as a match reads a player's answer, so one
+      // the match calls no move (a square past h8, a promotion that isn't a
+      // letter) is refused here as an illegal move too.
+      const read = readChoice(move);
+      return "choice" in read ? read.choice : null;
+    }
     try {
       return decodeAction(move);
     } catch {

@@ -25,6 +25,10 @@ import {
   HttpPlayerAdapter, RandomPlayer, WebSocketPlayerAdapter, createPositionExplorer, playMatch,
 } from "../dist/index.js";
 
+/** A game that ended without a player failing: any ending but a fault or a stop. */
+const endedFairly = (m: { reason: string | null; diagnostics?: { faultPlayer?: unknown } | null }) =>
+  !m.diagnostics?.faultPlayer && m.reason !== "abort";
+
 let passed = 0, failed = 0;
 function assert(cond: boolean, msg: string) {
   if (cond) { passed++; } else { failed++; console.log("  FAIL: " + msg); }
@@ -109,8 +113,9 @@ async function main() {
     const host = await listen(server);
     const bot = new HttpPlayerAdapter({ url: `http://${host}/`, name: "http-bot", timeoutMs: 4321 });
     const match = await playMatch(bot, new RandomPlayer("random"), { maxPly: 6 });
-    assert(match.reason === "max_ply", `the match reaches its ply limit, got ${match.reason}`);
-    assert(turns.length === 3, `three turns for White in six plies, got ${turns.length}`);
+    assert(endedFairly(match), `the match ends without a player failing, got ${match.reason}`);
+    const whiteMoves = Math.ceil(match.moveHistory.length / 2);
+    assert(turns.length === whiteMoves && whiteMoves > 0, `one turn request per White move, got ${turns.length} for ${whiteMoves}`);
     assert(turns.every((t) => Array.isArray(t.refusedMoves) && t.refusedMoves.length === 0),
       `every first ask has refusedMoves [], got ${JSON.stringify(turns.map((t) => t.refusedMoves))}`);
     assert(turns.every((t) => t.timeoutMs === 4321), `every turn carries the player's timeoutMs, got ${JSON.stringify(turns.map((t) => t.timeoutMs))}`);

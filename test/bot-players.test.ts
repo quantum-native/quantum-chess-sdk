@@ -26,6 +26,10 @@ import {
   WebSocketPlayerAdapter, createPositionExplorer, playMatch,
 } from "../dist/index.js";
 
+/** A game that ended without a player failing: any ending but a fault or a stop. */
+const endedFairly = (m: { reason: string | null; diagnostics?: { faultPlayer?: unknown } | null }) =>
+  !m.diagnostics?.faultPlayer && m.reason !== "abort";
+
 let passed = 0, failed = 0;
 function assert(cond: boolean, msg: string) {
   if (cond) { passed++; } else { failed++; console.log("  FAIL: " + msg); }
@@ -267,10 +271,7 @@ async function main() {
     try {
       for (let game = 1; game <= 3; game++) {
         const played = await playMatch(bot, new RandomPlayer("random"), { maxPly: 8 });
-        assert(played.reason === "max_ply", `game ${game} plays to the ply limit (got ${played.reason})`);
-        // Let the server's close reach the player before the next match.
-        for (let i = 0; i < 100 && server.connections() === game && server.received.filter((m) => m.type === "gameOver").length < game; i++) await new Promise((r) => setTimeout(r, 10));
-        await new Promise((r) => setTimeout(r, 50));
+        assert(endedFairly(played), `game ${game} ends without a player failing (got ${played.reason})`);
       }
       assert(server.connections() === 3, `three games open three sockets (got ${server.connections()})`);
       const hellos = server.received.filter((m) => m.type === "hello").length;

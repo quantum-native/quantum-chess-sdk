@@ -27,7 +27,7 @@ interface PendingTurn {
   /** The position the turn was asked on, which its answer is read against. */
   gameData: QChessGameData;
   resolve(choice: QCMoveChoice): void;
-  reject(error: QCBotError): void;
+  reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -44,10 +44,13 @@ interface PendingTurn {
  * server that closes after a game, before the next has begun or after, is
  * met again at the next one, and a close meant for one game never reaches
  * the next. A player plays one match at a time: the messages name no game.
+ * A turn that comes after onGameOver and before the next initialize(), or
+ * one still waiting when onGameOver comes, is a second match's, played on
+ * the player at once, and throws an Error that says so.
  *
  * A turn that gets no answer within the timeout rejects with bot_timeout,
- * and one the match gives up (its signal) or still waiting when the match
- * ends rejects with bot_disconnected; either way the server is sent a
+ * and one the match gives up (its signal) rejects with bot_disconnected;
+ * either way the server is sent a
  * cancel naming the turn, and an answer that comes later is dropped. Every
  * turn still waiting when the socket closes rejects with bot_disconnected.
  * A socket the server closed stays closed for the rest of that match:
@@ -69,6 +72,8 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   private disposed = false;
   /** The connection closed after its hello: turns fail until initialize() opens another. */
   private dropped = false;
+  /** onGameOver came: a turn before the next initialize() is another match's. */
+  private ended = false;
   private readonly pending = new Map<number, PendingTurn>();
   private nextRequestId = 1;
 
@@ -93,6 +98,7 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   initialize(): Promise<void> {
     if (this.disposed) return Promise.reject(disposedError());
     this.dropped = false;
+    this.ended = false;
     if (!this.connecting) {
       this.connecting = this.connect();
       // A failed connection may be tried again.
@@ -207,6 +213,9 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     clock: QCClock | null,
     signal?: AbortSignal
   ): Promise<QCMoveChoice> {
+    // A turn after onGameOver, with no initialize() since, is a second
+    // match's, played on this player at once: the caller's mistake, said so.
+    if (this.ended) throw this.anotherMatch();
     // A turn connects only a player never connected (one no match
     // initialized); one whose socket closed waits for initialize().
     if (this.dropped) throw new QCBotError("bot_disconnected", `${this.url} closed`);
@@ -242,7 +251,7 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   }
 
   /** A turn the adapter stops waiting for: the server is told, and the turn rejects. */
-  private endTurn(requestId: number, error: QCBotError): void {
+  private endTurn(requestId: number, error: Error): void {
     const turn = this.pending.get(requestId);
     if (!turn) return;
     this.pending.delete(requestId);
@@ -262,11 +271,14 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   }
 
   onGameOver(result: QCGameResult): void {
+    this.ended = true;
     // A socket still opening is given up: the match it was for is over.
     this.cancelOpening?.(new QCBotError("bot_disconnected", "the match ended before the connection opened"));
-    // A turn still waiting is one the match stopped on: given up.
+    // The match gives up its own turn through the turn's signal before it
+    // ends, so a turn still waiting is another match's, played on this
+    // player at once (or one asked outside a match).
     for (const requestId of [...this.pending.keys()]) {
-      this.endTurn(requestId, new QCBotError("bot_disconnected", "the match ended before the answer came"));
+      this.endTurn(requestId, this.anotherMatch());
     }
     const ws = this.ws;
     if (!ws) return;
@@ -277,6 +289,11 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     this.connecting = null;
     this.dropped = true;
     ws.close();
+  }
+
+  /** A turn the player can't play: its match is over, so the turn is another match's. */
+  private anotherMatch(): Error {
+    return new Error(`${this.name} plays one match at a time, and the match it was started for is over: this turn is another match's, played on the same WebSocketPlayerAdapter at once. Give each match its own player.`);
   }
 
   dispose(): void {

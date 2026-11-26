@@ -164,7 +164,7 @@ npm install @quantum-native/quantum-chess-sdk@^1
 The bot is a server that answers each turn with a move string. Each turn
 request carries the game's `position`, `ruleset` and `legalMoves`, the legal
 moves as move strings, and `refusedMoves`, the moves the match refused on this
-turn when it asks again. The answer must come within the request's `timeoutMs`. This one, `bot_server.py`, plays a random move that
+turn when it asks again. The answer must come within the request's `timeoutMs`, and on a clock within its `clock.remainingMs` when that is less. This one, `bot_server.py`, plays a random move that
 doesn't measure when there is one:
 
 ```python

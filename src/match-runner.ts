@@ -118,6 +118,8 @@ export class QCMatchRunner {
   private settled = false;
   /** The sides the start reached, its initialize called or passed over: only they are told the game is over. */
   private readonly reached = new Set<"white" | "black">();
+  /** The players have been told the game is over, once per match. */
+  private told = false;
   /** The side to move's refusals, or the engine's failures, in a row. */
   private consecutiveErrors = 0;
   /**
@@ -204,6 +206,7 @@ export class QCMatchRunner {
     this.calledEnding = null;
     this.settled = false;
     this.reached.clear();
+    this.told = false;
     this.ownerOutcomes.clear();
     this.moveMeta.clear();
     this.applySandboxToEngine();
@@ -221,8 +224,22 @@ export class QCMatchRunner {
   ): Promise<AppGameResult> {
     // `aborted` is cleared by initialize(), not here: an abort() that comes
     // between initialize() and this loop must stop the match.
-    const end = await this.play(adapterFactory, onEvent);
-    return this.settle(end, onEvent);
+    try {
+      const end = await this.play(adapterFactory, onEvent);
+      return await this.settle(end, onEvent);
+    } catch (err) {
+      // A match the caller's onEvent (or anything else) stopped with an
+      // error still ends for its players: each one the start reached is told
+      // it was stopped, so a bot player closes what its match opened.
+      if (!this.told) {
+        try {
+          this.tellPlayers(this.resultOf(null, "abort"));
+        } catch (tellErr) {
+          console.error("[QCMatchRunner] Could not tell the players a stopped match is over:", (tellErr as Error)?.message ?? String(tellErr));
+        }
+      }
+      throw err;
+    }
   }
 
   /**
@@ -941,10 +958,20 @@ export class QCMatchRunner {
     onEvent?: QCMatchEventHandler,
     diagnostics?: AppGameDiagnostics
   ): Promise<AppGameResult> {
+    const result = this.resultOf(gameResult, reason, diagnostics);
+    this.tellPlayers(result);
+    await onEvent?.({ type: "game_over", result });
+    return result;
+  }
+
+  private resultOf(
+    gameResult: QCGameResult["result"],
+    reason: QCGameResult["reason"],
+    diagnostics?: AppGameDiagnostics
+  ): AppGameResult {
     const engine = this.engine!;
     const endingMeasurement = engine.getGameData().position.endingMeasurement;
-
-    const result: AppGameResult = {
+    return {
       result: gameResult,
       reason,
       totalPly: engine.getGameData().board.ply,
@@ -955,11 +982,16 @@ export class QCMatchRunner {
       ...(endingMeasurement ? { endingMeasurement: endingMeasurement.map((m) => ({ ...m })) } : {}),
       ...(diagnostics ? { diagnostics } : {}),
     };
+  }
 
-    // Tell the players, each with its own copy, so neither can change the
-    // result the other or the caller reads. An error here changes nothing:
-    // the game is over. A player an abort stopped before the start reached
-    // it was never started, so it isn't told.
+  /**
+   * Tell the players the game is over, once, each with its own copy, so
+   * neither can change the result the other or the caller reads. An error
+   * here changes nothing: the game is over. A player an abort stopped
+   * before the start reached it was never started, so it isn't told.
+   */
+  private tellPlayers(result: AppGameResult): void {
+    this.told = true;
     const sides = [[this.config.white, "white"], [this.config.black, "black"]] as const;
     for (const [player] of sides.filter(([, side]) => this.reached.has(side))) {
       const failed = (err: unknown) => console.error(`[QCMatchRunner] Player "${player.name}" threw in onGameOver:`, (err as Error)?.message ?? String(err));
@@ -970,8 +1002,5 @@ export class QCMatchRunner {
         failed(err);
       }
     }
-
-    await onEvent?.({ type: "game_over", result });
-    return result;
   }
 }

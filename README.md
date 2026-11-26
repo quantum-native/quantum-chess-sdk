@@ -613,7 +613,7 @@ Every message is a JSON object, and every message the player sends has `"protoco
 - `legalMoves` holds the legal moves' move strings, without outcome marks, in the order of `view.legalMoves`.
 - `refusedMoves` holds the moves the match refused or the engine failed on in this turn, empty on its first ask. The match asks again after a refusal, so the server picks a move not in it.
 - `clock` is `{ remainingMs, incrementMs, opponentRemainingMs }`, or `null` in a game without a time control.
-- `timeoutMs` is how long the player waits for the answer. A server that searches fits its search in it.
+- `timeoutMs` is how long the player waits for the answer. On a clock the turn ends sooner when `clock.remainingMs` runs out first, so a server that searches fits its search in the smaller of the two.
 
 The server answers with `{"move": "<move string>"}`, a legal move in any spelling of the rules' notation and without an outcome mark, since the engine draws the outcome. A server that has no move to give answers `{"error": {"code": "<code>", "message": "<message>"}}` in its own code and words.
 
@@ -661,11 +661,11 @@ A move string that reads as a move but isn't legal is an illegal move, and the m
 
 Appendix A of the specification and of the rating paper list every name the two entries export, with their signatures, and only those names and the members their declarations list are covered by the semver promise. `QCPlayer`'s `quantumEnabled` and the view's `rules` are outside it and may change in a minor release. This section gives the fields a bot reads most.
 
-**`QCPlayer`**: `name`, `chooseMove(view, explorer, clock)`, which returns a move or a promise of one, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true, and `false` narrows the player's own view to standard moves only), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`. A match calls `initialize` before the first move, `onOpponentMove` after each of the opponent's moves, and `onGameOver` at the end, to each player it started. It leaves `dispose` to the code that made the player.
+**`QCPlayer`**: `name`, `chooseMove(view, explorer, clock, signal)`, which returns a move or a promise of one, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true, and `false` narrows the player's own view to standard moves only), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`. A match calls `initialize` before the first move, `onOpponentMove` after each of the opponent's moves, and `onGameOver` at the end, to each player it started. It leaves `dispose` to the code that made the player.
 
 **`view.legalMoves`**: one list of move objects. Each has `piece`, the mover's label; `notation`, the canonical move string without an outcome mark; `measures`, whether the move makes a measurement; and `measuresSuperposition`, whether that measurement reads a square in superposition. The list holds the standard moves, then the splits, then the merges, and a promotion once for each piece. `view.legalMoves.filter((m) => m.type === "split")` gives the splits. The specification's section "Legal moves" gives the order, and says when a split's two target orders are one move.
 
-**A move's record** (`view.moveHistory`, a match's `moveHistory`): `moveString`, the canonical move string with its outcome mark; `ply`, counted from the starting FEN, even for White's moves; `wasMeasurement`; `measurementPassed`, false for a failed move; `measurementPassProbability`; and, on a match's moves, `meta`, as the player gave it.
+**A move's record** (`view.moveHistory`, a match's `moveHistory`): `moveString`, the canonical move string with its outcome mark; `ply`, counted from the starting FEN, even for White's moves; `wasMeasurement`; `measurementPassed`, false for a failed move; `measurementPassProbability`; and, on a match's moves, `meta` as the match kept it: the fields `QCMoveMeta` declares whose values are of their types, and no `meta` without a string `source`. A move's notes never change how it is played.
 
 **`view.gameData.board`**: `pieces` (64 labels, upper case for White, `.` for none), `probabilities` (64), `ply`, `castleFlags` (1 White kingside, 2 White queenside, 4 Black kingside, 8 Black queenside), `enPassantSquare` (-1 for none) and `fiftyCount`. The board is read from the quantum state after each move. The position (`gameData.position`) alone determines the state.
 

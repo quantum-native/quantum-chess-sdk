@@ -39,7 +39,7 @@ export class IllegalMoveAnswer extends Error {
 /** What a player's answer reads as: a move, or why it isn't one, with the fields as read. */
 export type ReadAnswer =
   | { choice: QCMoveChoice }
-  | { notAMove: string; given: Record<string, unknown> };
+  | { notAMove: string; given: unknown };
 
 const META_STRINGS = ["source", "reason"] as const;
 const META_NUMBERS = ["depth", "scoreCp", "engineMs", "kingRisk", "engineKingRisk"] as const;
@@ -62,22 +62,25 @@ function fieldProblem(field: string, value: unknown): string | null {
 }
 
 /**
- * The player's notes on a move, its known fields copied once each, or a
- * reason they aren't notes. Fields beyond QCMoveMeta's are left out.
+ * The player's notes on a move: QCMoveMeta's fields, each copied once, those
+ * of their kind (a string, a finite number) and no others; undefined when
+ * the notes aren't an object or have no string source. Notes about a move
+ * don't decide the game, so notes that don't read are left off the record
+ * and the move is played.
  */
-function readMeta(value: unknown): { meta: QCMoveMeta } | { problem: string } {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return { problem: "isn't an object" };
+function readMeta(value: unknown): QCMoveMeta | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const given = value as Record<string, unknown>;
   const meta: Record<string, unknown> = {};
-  for (const field of [...META_STRINGS, ...META_NUMBERS]) {
+  for (const field of META_STRINGS) {
     const v = given[field];
-    if (v === undefined) continue;
-    const ok = (META_STRINGS as readonly string[]).includes(field) ? typeof v === "string" : typeof v === "number" && Number.isFinite(v);
-    if (!ok) return { problem: `has a ${field} that isn't a ${(META_STRINGS as readonly string[]).includes(field) ? "string" : "finite number"}` };
-    meta[field] = v;
+    if (typeof v === "string") meta[field] = v;
   }
-  if (meta.source === undefined) return { problem: "has no source" };
-  return { meta: meta as unknown as QCMoveMeta };
+  for (const field of META_NUMBERS) {
+    const v = given[field];
+    if (typeof v === "number" && Number.isFinite(v)) meta[field] = v;
+  }
+  return meta.source === undefined ? undefined : (meta as unknown as QCMoveMeta);
 }
 
 /**
@@ -87,10 +90,14 @@ function readMeta(value: unknown): { meta: QCMoveMeta } | { problem: string } {
  * differently on each access can't pass the legality check as one move and
  * be played as another. An answer whose type isn't a move's, or whose
  * fields aren't squares, strings or finite numbers where QCMoveChoice says,
- * is no move: the match scores it as an illegal move. A getter that throws
- * throws here.
+ * is no move: the match scores it as an illegal move, and the explorer
+ * refuses it as one. Its meta is read by readMeta and never makes it no
+ * move. A getter that throws throws here.
  */
-export function readChoice(answer: object): ReadAnswer {
+export function readChoice(answer: unknown): ReadAnswer {
+  if (typeof answer !== "object" || answer === null) return { notAMove: `it is ${describeValue(answer)}, not an object`, given: answer };
+  // An array, shown as given: each element read once.
+  if (Array.isArray(answer)) return { notAMove: "it is an array, not a move", given: [...(answer as unknown[])] };
   const given = answer as Record<string, unknown>;
   const type = given.type;
   const required =
@@ -113,9 +120,9 @@ export function readChoice(answer: object): ReadAnswer {
     if (problem) return { notAMove: `its ${field} ${problem}`, given: copy };
   }
   if (copy.meta !== undefined) {
-    const read = readMeta(copy.meta);
-    if ("problem" in read) return { notAMove: `its meta ${read.problem}`, given: copy };
-    copy.meta = read.meta;
+    const meta = readMeta(copy.meta);
+    if (meta) copy.meta = meta;
+    else delete copy.meta;
   }
   return { choice: copy as QCMoveChoice };
 }
