@@ -3,13 +3,13 @@ import type {
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
-  QCClock,
-  QCGameResult
+  QCClock
 } from "../types";
 import {
-  DEFAULT_BOT_TIMEOUT_MS,
+  MAX_HTTP_BOT_TIMEOUT_MS,
   QCBotError,
   botErrorOf,
+  botTimeoutMs,
   readMoveReply,
   turnRequest
 } from "./bot-protocol";
@@ -22,8 +22,10 @@ import {
  * language and keeps no state between turns: the request's position string
  * says everything about the game. An answer that is no move throws a
  * QCBotError, which the match counts as the player's error. A turn given up,
- * at the timeout or because the match ended, aborts its request, which
- * closes the connection.
+ * at the timeout or by the match (its signal), aborts its request, which
+ * closes the connection; nothing else does, so one player may play in
+ * several matches at once. timeoutMs is at most 300,000 ms
+ * (MAX_HTTP_BOT_TIMEOUT_MS), the longest fetch waits for an answer.
  */
 export class HttpPlayerAdapter implements QCPlayer {
   readonly name: string;
@@ -33,7 +35,8 @@ export class HttpPlayerAdapter implements QCPlayer {
   private readonly url: string;
   private readonly authToken?: string;
   private readonly timeoutMs: number;
-  private abortController: AbortController | null = null;
+  /** The requests on their way, for dispose. */
+  private readonly inFlight = new Set<AbortController>();
 
   constructor(options: {
     url: string;
@@ -48,16 +51,20 @@ export class HttpPlayerAdapter implements QCPlayer {
     this.author = options.author;
     this.description = options.description;
     this.authToken = options.authToken;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_BOT_TIMEOUT_MS;
+    this.timeoutMs = botTimeoutMs(options.timeoutMs, MAX_HTTP_BOT_TIMEOUT_MS, "HttpPlayerAdapter");
   }
 
   async chooseMove(
     view: QCEngineView,
     _explorer: QCExplorer,
-    clock: QCClock | null
+    clock: QCClock | null,
+    signal?: AbortSignal
   ): Promise<QCMoveChoice> {
+    if (signal?.aborted) throw givenUp();
     const controller = new AbortController();
-    this.abortController = controller;
+    const giveUp = () => controller.abort();
+    signal?.addEventListener("abort", giveUp, { once: true });
+    this.inFlight.add(controller);
     let timedOut = false;
     const timeoutId = setTimeout(() => {
       timedOut = true;
@@ -82,11 +89,12 @@ export class HttpPlayerAdapter implements QCPlayer {
       text = await response.text();
     } catch (err) {
       if (timedOut) throw new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`);
-      if (controller.signal.aborted) throw new QCBotError("bot_disconnected", "the match ended, or the player was disposed, before the answer came");
+      if (controller.signal.aborted) throw givenUp();
       throw new QCBotError("bot_unreachable", `${this.url}: ${(err as Error)?.message ?? String(err)}`);
     } finally {
       clearTimeout(timeoutId);
-      if (this.abortController === controller) this.abortController = null;
+      signal?.removeEventListener("abort", giveUp);
+      this.inFlight.delete(controller);
     }
 
     let reply: unknown;
@@ -102,12 +110,13 @@ export class HttpPlayerAdapter implements QCPlayer {
     return readMoveReply(reply, view.gameData);
   }
 
-  /** A turn still waiting when the match ends (it was stopped) is given up. */
-  onGameOver(_result: QCGameResult): void {
-    this.abortController?.abort();
-  }
-
+  /** Gives up every request on its way. */
   dispose(): void {
-    this.abortController?.abort();
+    for (const controller of this.inFlight) controller.abort();
+    this.inFlight.clear();
   }
+}
+
+function givenUp(): QCBotError {
+  return new QCBotError("bot_disconnected", "the turn was given up, or the player disposed, before the answer came");
 }

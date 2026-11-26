@@ -9,9 +9,10 @@ import type {
   QCGameResult
 } from "../types";
 import {
-  DEFAULT_BOT_TIMEOUT_MS,
+  MAX_WEBSOCKET_BOT_TIMEOUT_MS,
   QCBotError,
   botErrorOf,
+  botTimeoutMs,
   cancelMessage,
   gameOverMessage,
   hello,
@@ -37,17 +38,22 @@ interface PendingTurn {
  * names it. The adapter also tells the server each opponent move and the
  * game's end, so it can think on the opponent's time.
  *
+ * Each match has its own socket. initialize(), which each match calls
+ * before its first move, opens it with a hello each way; onGameOver sends
+ * the game's end and closes it, a socket still opening included. So a
+ * server that closes after a game, before the next has begun or after, is
+ * met again at the next one, and a close meant for one game never reaches
+ * the next. A player plays one match at a time: the messages name no game.
+ *
  * A turn that gets no answer within the timeout rejects with bot_timeout,
- * and one still waiting when the match ends (it was stopped) rejects with
- * bot_disconnected; either way the server is sent a cancel naming the
- * turn, and an answer that comes later is dropped. Every turn still
- * waiting when the socket closes rejects with bot_disconnected. A closed socket stays closed for the rest of that
- * match: every later turn rejects with bot_disconnected. The next
- * initialize(), which each match calls before its first move, opens a new
- * socket with a new hello, so a server that closes between games is met
- * again at the next one. dispose() is final: it closes the socket, an
- * opening one included, and the turns waiting and any later initialize()
- * or turn reject with bot_disconnected.
+ * and one the match gives up (its signal) or still waiting when the match
+ * ends rejects with bot_disconnected; either way the server is sent a
+ * cancel naming the turn, and an answer that comes later is dropped. Every
+ * turn still waiting when the socket closes rejects with bot_disconnected.
+ * A socket the server closed stays closed for the rest of that match:
+ * every later turn rejects with bot_disconnected. dispose() is final: it
+ * closes the socket, an opening one included, and the turns waiting and
+ * any later initialize() or turn reject with bot_disconnected.
  */
 export class WebSocketPlayerAdapter implements QCPlayer {
   readonly name: string;
@@ -77,7 +83,7 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     this.name = options.name;
     this.author = options.author;
     this.description = options.description;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_BOT_TIMEOUT_MS;
+    this.timeoutMs = botTimeoutMs(options.timeoutMs, MAX_WEBSOCKET_BOT_TIMEOUT_MS, "WebSocketPlayerAdapter");
   }
 
   /**
@@ -198,7 +204,8 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   async chooseMove(
     view: QCEngineView,
     _explorer: QCExplorer,
-    clock: QCClock | null
+    clock: QCClock | null,
+    signal?: AbortSignal
   ): Promise<QCMoveChoice> {
     // A turn connects only a player never connected (one no match
     // initialized); one whose socket closed waits for initialize().
@@ -211,17 +218,36 @@ export class WebSocketPlayerAdapter implements QCPlayer {
       throw new QCBotError("bot_disconnected", `${this.url} is not connected`);
     }
 
+    if (signal?.aborted) throw givenUp();
+
     const requestId = this.nextRequestId++;
     return new Promise<QCMoveChoice>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        this.sendCancel(requestId);
-        reject(new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`));
-      }, this.timeoutMs);
-      this.pending.set(requestId, { gameData: view.gameData, resolve, reject, timer });
+      // The turn ends one way: answered, timed out, given up, or the socket gone.
+      const giveUp = () => this.endTurn(requestId, givenUp());
+      const timer = setTimeout(() => this.endTurn(requestId, new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`)), this.timeoutMs);
+      signal?.addEventListener("abort", giveUp, { once: true });
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", giveUp);
+      };
+      this.pending.set(requestId, {
+        gameData: view.gameData,
+        resolve: (choice) => { done(); resolve(choice); },
+        reject: (error) => { done(); reject(error); },
+        timer,
+      });
       const request: BotSocketTurnRequest = { ...turnRequest(view, clock, this.timeoutMs), requestId };
       ws.send(JSON.stringify(request));
     });
+  }
+
+  /** A turn the adapter stops waiting for: the server is told, and the turn rejects. */
+  private endTurn(requestId: number, error: QCBotError): void {
+    const turn = this.pending.get(requestId);
+    if (!turn) return;
+    this.pending.delete(requestId);
+    this.sendCancel(requestId);
+    turn.reject(error);
   }
 
   /** Tell the server the adapter no longer waits for a turn's answer, while the socket is open. */
@@ -236,16 +262,21 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   }
 
   onGameOver(result: QCGameResult): void {
+    // A socket still opening is given up: the match it was for is over.
+    this.cancelOpening?.(new QCBotError("bot_disconnected", "the match ended before the connection opened"));
     // A turn still waiting is one the match stopped on: given up.
-    for (const [requestId, turn] of this.pending) {
-      clearTimeout(turn.timer);
-      this.sendCancel(requestId);
-      turn.reject(new QCBotError("bot_disconnected", "the match ended before the answer came"));
+    for (const requestId of [...this.pending.keys()]) {
+      this.endTurn(requestId, new QCBotError("bot_disconnected", "the match ended before the answer came"));
     }
-    this.pending.clear();
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(gameOverMessage(result)));
-    }
+    const ws = this.ws;
+    if (!ws) return;
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(gameOverMessage(result)));
+    // The match's socket ends with it, so the server's own close after the
+    // game can't reach the next match, which opens another.
+    this.ws = null;
+    this.connecting = null;
+    this.dropped = true;
+    ws.close();
   }
 
   dispose(): void {
@@ -256,6 +287,10 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     this.ws = null;
     ws?.close();
   }
+}
+
+function givenUp(): QCBotError {
+  return new QCBotError("bot_disconnected", "the match gave the turn up before the answer came");
 }
 
 function disposedError(): QCBotError {

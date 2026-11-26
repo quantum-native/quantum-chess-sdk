@@ -31,13 +31,32 @@
 
 import { gameDataToPositionString, parseMoveString, type QChessGameData } from "../core";
 import type { QCClock, QCEngineView, QCGameResult, QCMoveChoice, QCMoveRecord } from "../types";
-import { moveToChoice, spellsMoveOn } from "../move-choice";
+import { IllegalMoveAnswer, moveToChoice, spellsMoveOn } from "../move-choice";
 
 /** The protocol's version, sent in every message the adapter writes. */
 export const BOT_PROTOCOL = 1;
 
 /** How long the adapter waits for an answer, unless told otherwise. */
 export const DEFAULT_BOT_TIMEOUT_MS = 30_000;
+
+/**
+ * The longest an HTTP bot player waits for an answer: Node's fetch gives up
+ * on a response whose headers haven't come in 300 s, whatever the caller's
+ * own timer says, and Firefox's does too.
+ */
+export const MAX_HTTP_BOT_TIMEOUT_MS = 300_000;
+
+/** The longest a WebSocket bot player waits: the longest delay a timer keeps. */
+export const MAX_WEBSOCKET_BOT_TIMEOUT_MS = 2 ** 31 - 1;
+
+/** A player's timeoutMs, or a RangeError unless it is a number of ms above 0 and at most `max`. */
+export function botTimeoutMs(value: number | undefined, max: number, player: string): number {
+  const ms = value ?? DEFAULT_BOT_TIMEOUT_MS;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0 || ms > max) {
+    throw new RangeError(`${player}: timeoutMs must be a number of ms above 0 and at most ${max}, not ${String(ms)}`);
+  }
+  return ms;
+}
 
 /**
  * Why a bot gave no move:
@@ -189,7 +208,9 @@ export function botErrorOf(reply: unknown): QCBotError | null {
 /**
  * The move object of a bot's answer, which has been read as JSON. Throws the
  * bot's own error as bot_error, and anything else that isn't a move as
- * bot_bad_reply.
+ * bot_bad_reply. A move string the position contradicts reads as a move
+ * and isn't legal: it throws IllegalMoveAnswer, which the match scores as
+ * an illegal move.
  */
 export function readMoveReply(reply: unknown, gameData: QChessGameData): QCMoveChoice {
   const error = botErrorOf(reply);
@@ -203,10 +224,10 @@ export function readMoveReply(reply: unknown, gameData: QChessGameData): QCMoveC
     throw new QCBotError("bot_bad_reply", `the move "${reply.move}" carries an outcome mark; the engine draws outcomes`);
   }
   // Read on the board, as the explorer and a record read a move string: a
-  // piece letter, x, w or ep the position contradicts is refused, not
-  // played by its squares.
+  // piece letter, x, w or ep the position contradicts makes the move
+  // illegal, as the explorer finds it, and it isn't played by its squares.
   if (!spellsMoveOn(gameData, reply.move)) {
-    throw new QCBotError("bot_bad_reply", `the move "${reply.move}" disagrees with the position: its piece letter, x, w, ep or promotion`);
+    throw new IllegalMoveAnswer(reply.move, "its piece letter, x, w, ep or promotion disagrees with the position");
   }
   return moveToChoice(parsed);
 }

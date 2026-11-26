@@ -14,7 +14,7 @@ import {
   type QChessMove,
   type RulesetMove,
 } from "./core";
-import type { QCEngineView, QCLegalMove, QCMoveChoice } from "./types";
+import type { QCEngineView, QCLegalMove, QCMoveChoice, QCMoveMeta } from "./types";
 
 /** A view's refused moves on a turn's first ask, and outside a match. */
 export const NO_REFUSED_MOVES: readonly string[] = Object.freeze([]);
@@ -23,25 +23,101 @@ export const NO_REFUSED_MOVES: readonly string[] = Object.freeze([]);
 const DEGREES_PER_QUARTER = 90;
 
 /**
- * A plain copy of the choice a player returned: its kind's fields, each read
- * once, getters included, and nothing else. What the match checks and plays
- * is this copy, so a choice that reads differently on each access can't pass
- * the legality check as one move and be played as another. A getter that
- * throws throws here.
+ * Thrown by a player whose answer is a move string the position contradicts
+ * (its piece letter, x, w, ep or promotion): it reads as a move and isn't
+ * legal, yet no move object says it. The match scores it as an illegal
+ * move, as it does a legal-looking move object that isn't legal. Not
+ * exported from the package: the bot players throw it.
  */
-export function readChoice(answer: object): QCMoveChoice {
+export class IllegalMoveAnswer extends Error {
+  override readonly name = "IllegalMoveAnswer";
+  constructor(readonly moveString: string, why: string) {
+    super(`the move "${moveString}" isn't legal: ${why}`);
+  }
+}
+
+/** What a player's answer reads as: a move, or why it isn't one, with the fields as read. */
+export type ReadAnswer =
+  | { choice: QCMoveChoice }
+  | { notAMove: string; given: Record<string, unknown> };
+
+const META_STRINGS = ["source", "reason"] as const;
+const META_NUMBERS = ["depth", "scoreCp", "engineMs", "kingRisk", "engineKingRisk"] as const;
+
+/** A value as diagnostics show it: JSON where it has one, never a throw. */
+export function describeValue(value: unknown): string {
+  try {
+    return JSON.stringify(value, (_k, v: unknown) => (typeof v === "bigint" ? `${v}n` : v)) ?? String(value);
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
+}
+
+/** Why a field read off a move isn't of its kind, or null when it is. */
+function fieldProblem(field: string, value: unknown): string | null {
+  if (field === "promotion") return typeof value === "string" ? null : "isn't a string";
+  if (field === "phaseDegrees" || field === "sharePercent") return typeof value === "number" && Number.isFinite(value) ? null : "isn't a finite number";
+  // A square: a whole number from 0 (a1) to 63 (h8).
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 63 ? null : "isn't a square from 0 to 63";
+}
+
+/**
+ * The player's notes on a move, its known fields copied once each, or a
+ * reason they aren't notes. Fields beyond QCMoveMeta's are left out.
+ */
+function readMeta(value: unknown): { meta: QCMoveMeta } | { problem: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return { problem: "isn't an object" };
+  const given = value as Record<string, unknown>;
+  const meta: Record<string, unknown> = {};
+  for (const field of [...META_STRINGS, ...META_NUMBERS]) {
+    const v = given[field];
+    if (v === undefined) continue;
+    const ok = (META_STRINGS as readonly string[]).includes(field) ? typeof v === "string" : typeof v === "number" && Number.isFinite(v);
+    if (!ok) return { problem: `has a ${field} that isn't a ${(META_STRINGS as readonly string[]).includes(field) ? "string" : "finite number"}` };
+    meta[field] = v;
+  }
+  if (meta.source === undefined) return { problem: "has no source" };
+  return { meta: meta as unknown as QCMoveMeta };
+}
+
+/**
+ * A plain copy of the choice a player returned: its kind's fields, each read
+ * once, getters included, and nothing else, each checked to be of its kind.
+ * What the match checks and plays is this copy, so a choice that reads
+ * differently on each access can't pass the legality check as one move and
+ * be played as another. An answer whose type isn't a move's, or whose
+ * fields aren't squares, strings or finite numbers where QCMoveChoice says,
+ * is no move: the match scores it as an illegal move. A getter that throws
+ * throws here.
+ */
+export function readChoice(answer: object): ReadAnswer {
   const given = answer as Record<string, unknown>;
   const type = given.type;
-  const fields =
-    type === "split" ? ["from", "targetA", "targetB", "phaseDegrees", "sharePercent", "meta"]
-    : type === "merge" ? ["sourceA", "sourceB", "to", "phaseDegrees", "sharePercent", "meta"]
-    : ["from", "to", "promotion", "phaseDegrees", "meta"];
+  const required =
+    type === "split" ? ["from", "targetA", "targetB"]
+    : type === "merge" ? ["sourceA", "sourceB", "to"]
+    : ["from", "to"];
+  const optional = type === "standard" ? ["promotion", "phaseDegrees"] : ["phaseDegrees", "sharePercent"];
   const copy: Record<string, unknown> = { type };
-  for (const field of fields) {
+  for (const field of [...required, ...optional, "meta"]) {
     const value = given[field];
     if (value !== undefined) copy[field] = value;
   }
-  return copy as QCMoveChoice;
+  if (type !== "standard" && type !== "split" && type !== "merge") {
+    return { notAMove: `its type is ${describeValue(type)}, not "standard", "split" or "merge"`, given: copy };
+  }
+  for (const field of [...required, ...optional]) {
+    const value = copy[field];
+    if (value === undefined && optional.includes(field)) continue;
+    const problem = value === undefined ? "is missing" : fieldProblem(field, value);
+    if (problem) return { notAMove: `its ${field} ${problem}`, given: copy };
+  }
+  if (copy.meta !== undefined) {
+    const read = readMeta(copy.meta);
+    if ("problem" in read) return { notAMove: `its meta ${read.problem}`, given: copy };
+    copy.meta = read.meta;
+  }
+  return { choice: copy as QCMoveChoice };
 }
 
 /**

@@ -271,6 +271,9 @@ export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player
     const game = parsePgn(m.pgn);
     const position = game ? pgnPosition(game) : null;
     if (!game || !position) throw new Error("eloFromMatches: a match's record doesn't read as a game record");
+    // The movetext's layout too, as readRecord checks it: no result at its
+    // end, or a move numbered where the game isn't, is no record.
+    if (game.movetextProblem !== null) throw new Error(`eloFromMatches: a match's record doesn't read as a game record: ${game.movetextProblem}`);
     const white = game.headers.White;
     const black = game.headers.Black;
     if (white !== player && black !== player) continue;

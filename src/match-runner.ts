@@ -2,7 +2,7 @@ import { CLASSICAL_START_FEN, clockRuns, isOutOfTime, spendClock, withIncrement,
 import type { QuantumChessAdapter } from "./quantum";
 import { isSimulatorMemoryFailure, QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
-import { choiceMoveString, isLegalChoice, readChoice } from "./move-choice";
+import { IllegalMoveAnswer, choiceMoveString, describeValue, isLegalChoice, readChoice, type ReadAnswer } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import type {
   QCMatchConfig,
@@ -45,6 +45,10 @@ export interface QCSandboxSettings {
 
 /** What the race against an abort gives when the abort wins. */
 const ABORTED: unique symbol = Symbol("aborted");
+/** The longest delay setTimeout keeps. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+/** The answer to a turn whose player's time ran out before it came. */
+const OUT_OF_TIME: unique symbol = Symbol("out of time");
 
 /** A program's refusals, or the engine's failures, in a row that stop the match. */
 const MAX_CONSECUTIVE_ERRORS = 3;
@@ -388,18 +392,48 @@ export class QCMatchRunner {
     // pay for it on their clock.
     const explorer: QCExplorer = createLazyStackExplorer(engine, engine.getRules(), adapterFactory);
 
+    // The time this call may take, when the clock runs on it: the side's
+    // time left. At that moment the side has lost on time, answer or not.
+    const deadlineMs = config.timeControl && clockRuns(engine.getMoveHistory().length)
+      ? (isWhiteTurn ? this.whiteMs : this.blackMs)
+      : null;
+    // The turn's own signal: aborted when the match gives the turn up, so a
+    // player can stop the work it does for this turn and no other.
+    const turn = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+
     // Ask the active player for their move
     let answer: unknown;
     let turnMs: number;
     try {
       // An abort ends the match at once, without waiting for the player:
-      // a player that never answers can still be stopped. Its answer, or
-      // its error, when it comes is dropped. A move returned as it is, not
-      // in a promise, is the player's answer too.
-      const asked = Promise.resolve(activePlayer.chooseMove(view, explorer, clock));
+      // a player that never answers can still be stopped, and its time runs
+      // out as it would on a clock. Its answer, or its error, when it comes
+      // is dropped. A move returned as it is, not in a promise, is the
+      // player's answer too.
+      const asked = Promise.resolve(activePlayer.chooseMove(view, explorer, clock, turn.signal));
       asked.catch(() => {});
-      const given = await Promise.race([asked, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
-      if (given === ABORTED) return { kind: "abort" };
+      const outOfTime = deadlineMs === null
+        ? new Promise<never>(() => {})
+        : new Promise<typeof OUT_OF_TIME>((resolve) => {
+          // A timer holds at most 2^31 - 1 ms, and a longer one fires at
+          // once: a long time is waited for in steps.
+          const wait = (ms: number) => {
+            deadline = setTimeout(ms > MAX_TIMER_MS ? () => wait(ms - MAX_TIMER_MS) : () => resolve(OUT_OF_TIME), Math.min(ms, MAX_TIMER_MS));
+          };
+          wait(deadlineMs);
+        });
+      const given = await Promise.race([asked, outOfTime, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
+      if (given === ABORTED) {
+        turn.abort();
+        return { kind: "abort" };
+      }
+      if (given === OUT_OF_TIME) {
+        turn.abort();
+        if (isWhiteTurn) this.whiteMs = 0;
+        else this.blackMs = 0;
+        return { kind: "timeout", loser: color };
+      }
       answer = given;
       turnMs = Date.now() - this.turnStartedAt;
     } catch (err) {
@@ -407,6 +441,21 @@ export class QCMatchRunner {
       // out. A player that rejects because the stop reached it too hasn't
       // lost.
       if (this.aborted) return { kind: "abort" };
+      // A move string the position contradicts: an illegal move, as a move
+      // object that isn't legal is.
+      if (err instanceof IllegalMoveAnswer) {
+        console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}: ${err.moveString}`);
+        return {
+          kind: "failure",
+          end: {
+            kind: "loss",
+            loser: color,
+            reason: "illegal_move",
+            diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: err.moveString },
+            error: { ply, message: `${activePlayer.name} chose illegal move: ${err.message}` },
+          },
+        };
+      }
       const msg = (err as Error)?.message ?? String(err);
       const diagnostics = {
         faultPlayer: color,
@@ -426,6 +475,7 @@ export class QCMatchRunner {
       console.error(`[QCMatchRunner] Player "${activePlayer.name}" threw during chooseMove:`, msg);
       return { kind: "failure", end: { kind: "loss", loser: color, reason: "player_exception", diagnostics: { ...diagnostics, failureClass: "player_exception" }, error } };
     } finally {
+      clearTimeout(deadline);
       explorer.dispose();
     }
 
@@ -441,7 +491,7 @@ export class QCMatchRunner {
           kind: "loss",
           loser: color,
           reason: "illegal_move",
-          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: JSON.stringify(answer) ?? "undefined" },
+          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: describeValue(answer) },
           error: { ply, message: `${activePlayer.name} returned no move` },
         },
       };
@@ -449,10 +499,11 @@ export class QCMatchRunner {
 
     // The choice is read once, here: what is checked and played is this
     // copy. A getter on it that throws is the player's error, as a throw
-    // from chooseMove is.
-    let choice: QCMoveChoice;
+    // from chooseMove is; an object that isn't a move is an illegal move,
+    // as nothing at all is.
+    let read: ReadAnswer;
     try {
-      choice = readChoice(answer);
+      read = readChoice(answer);
     } catch (err) {
       const msg = (err as Error)?.message ?? String(err);
       console.error(`[QCMatchRunner] Player "${activePlayer.name}" returned a move that threw as it was read:`, msg);
@@ -467,6 +518,20 @@ export class QCMatchRunner {
         },
       };
     }
+    if ("notAMove" in read) {
+      console.error(`[QCMatchRunner] Player "${activePlayer.name}" returned no move at ply ${ply}: ${read.notAMove}`);
+      return {
+        kind: "failure",
+        end: {
+          kind: "loss",
+          loser: color,
+          reason: "illegal_move",
+          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: describeValue(read.given) },
+          error: { ply, message: `${activePlayer.name} returned no move: ${read.notAMove}` },
+        },
+      };
+    }
+    const choice = read.choice;
 
     // How the player arrived at the move.
     const choiceMeta = choice.meta;

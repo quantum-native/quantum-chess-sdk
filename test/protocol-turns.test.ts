@@ -72,7 +72,7 @@ async function silentSocketServer() {
     sockets.add(socket); socket.on("error", () => {});
     const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-    let buf = Buffer.alloc(0);
+    let buf: Buffer = Buffer.alloc(0);
     socket.on("data", (d: Buffer) => {
       const got = unframe(Buffer.concat([buf, d])); buf = got.rest;
       for (const t of got.messages) {

@@ -415,12 +415,17 @@ export interface QCPlayer {
   /**
    * Called each turn when it's this player's move. Return the chosen move,
    * or a promise of it. `explorer` is at the game's position; the match
-   * disposes it.
+   * disposes it. `signal` is this turn's: the match aborts it when it gives
+   * the turn up, because the match was stopped or the player's time ran
+   * out, and drops the answer. A player stops the work it does for the
+   * turn there; the signal of another turn, or another match, is another
+   * signal. A caller other than a match may leave it out.
    */
   chooseMove(
     view: QCEngineView,
     explorer: QCExplorer,
-    clock: QCClock | null
+    clock: QCClock | null,
+    signal?: AbortSignal
   ): QCMoveChoice | Promise<QCMoveChoice>;
 
   /**
