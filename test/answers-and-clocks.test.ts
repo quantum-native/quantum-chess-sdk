@@ -87,11 +87,14 @@ async function main() {
 
   console.log("a move's notes never cost the move");
   {
-    for (const meta of [null, {}, { source: 5 }, { source: "s", scoreCp: Infinity, depth: 4 }]) {
+    const throwing = { source: "s", get depth(): number { throw new Error("no depth"); } };
+    const unreadable = Object.defineProperty({}, "source", { enumerable: true, get() { throw new Error("no source"); } });
+    for (const meta of [null, {}, { source: 5 }, { source: "s", scoreCp: Infinity, depth: 4 }, throwing, unreadable]) {
       const noted = { name: "noted", async chooseMove(view: any) { return { ...view.legalMoves[0], meta }; } };
       const match = await playMatch(noted as any, new RandomPlayer("random"), { maxPly: 2 });
-      assert(match.reason === "max_ply", `a legal move with meta ${JSON.stringify(meta)} is played, got ${match.reason}`);
-      if (meta && (meta as any).depth === 4) {
+      let shown: string; try { shown = JSON.stringify(meta); } catch { shown = "that throws"; }
+      assert(match.reason === "max_ply", `a legal move with meta ${shown} is played, got ${match.reason}`);
+      if (meta && meta !== throwing && meta !== unreadable && (meta as any).depth === 4) {
         const kept = match.moveHistory[0]?.meta;
         assert(JSON.stringify(kept) === JSON.stringify({ source: "s", depth: 4 }), `the well-typed fields are kept, got ${JSON.stringify(kept)}`);
       }
@@ -131,6 +134,32 @@ async function main() {
       `the silent player loses by timeout, got ${match.reason} ${match.result}`);
     assert(took >= 350 && took < 3000, `the match ends at the deadline, about 400 ms, took ${took} ms`);
     assert(aborted, "the silent player's turn signal is aborted");
+
+    // Work done before the call returns counts: 250 ms of synchronous work on
+    // 100 ms left, then an answer that never comes, loses at once on its return,
+    // and so does a legal move given late, each with the turn's signal aborted.
+    for (const late of ["never", "legal"] as const) {
+      let lateSignal: AbortSignal | undefined;
+      const busy = {
+        name: "busy",
+        chooseMove(view: any, _e: unknown, clock: any, signal?: AbortSignal) {
+          if (clock && clock.remainingMs < 1000) {
+            lateSignal = signal;
+            const until = Date.now() + 250; while (Date.now() < until) { /* busy */ }
+            return late === "never" ? new Promise<never>(() => {}) : view.legalMoves[0];
+          }
+          return view.legalMoves[0];
+        },
+      };
+      // White's first move is off the clock; Black's first is charged.
+      const started = Date.now();
+      const m = await playMatch(new RandomPlayer("random"), busy as any,
+        { maxPly: 6, timeControl: { initialSeconds: 0.1, incrementSeconds: 0 } });
+      const took = Date.now() - started;
+      assert(m.reason === "timeout" && m.result === "white_win", `${late}: the busy player loses on time, got ${m.reason} ${m.result}`);
+      assert(took < 330, `${late}: the match ends when the busy call returns, about 250 ms, took ${took} ms`);
+      assert(lateSignal?.aborted === true, `${late}: the busy turn's signal is aborted`);
+    }
 
     let firstTurnSignal: AbortSignal | undefined;
     let calls = 0;

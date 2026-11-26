@@ -64,23 +64,27 @@ function fieldProblem(field: string, value: unknown): string | null {
 /**
  * The player's notes on a move: QCMoveMeta's fields, each copied once, those
  * of their kind (a string, a finite number) and no others; undefined when
- * the notes aren't an object or have no string source. Notes about a move
- * don't decide the game, so notes that don't read are left off the record
- * and the move is played.
+ * the notes aren't an object, have no string source, or can't be read (a
+ * getter that throws). Notes about a move don't decide the game, so notes
+ * that don't read are left off the record and the move is played.
  */
 function readMeta(value: unknown): QCMoveMeta | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const given = value as Record<string, unknown>;
-  const meta: Record<string, unknown> = {};
-  for (const field of META_STRINGS) {
-    const v = given[field];
-    if (typeof v === "string") meta[field] = v;
+  try {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const given = value as Record<string, unknown>;
+    const meta: Record<string, unknown> = {};
+    for (const field of META_STRINGS) {
+      const v = given[field];
+      if (typeof v === "string") meta[field] = v;
+    }
+    for (const field of META_NUMBERS) {
+      const v = given[field];
+      if (typeof v === "number" && Number.isFinite(v)) meta[field] = v;
+    }
+    return meta.source === undefined ? undefined : (meta as unknown as QCMoveMeta);
+  } catch {
+    return undefined;
   }
-  for (const field of META_NUMBERS) {
-    const v = given[field];
-    if (typeof v === "number" && Number.isFinite(v)) meta[field] = v;
-  }
-  return meta.source === undefined ? undefined : (meta as unknown as QCMoveMeta);
 }
 
 /**
@@ -92,7 +96,7 @@ function readMeta(value: unknown): QCMoveMeta | undefined {
  * fields aren't squares, strings or finite numbers where QCMoveChoice says,
  * is no move: the match scores it as an illegal move, and the explorer
  * refuses it as one. Its meta is read by readMeta and never makes it no
- * move. A getter that throws throws here.
+ * move, nor throws. A getter on any other field that throws throws here.
  */
 export function readChoice(answer: unknown): ReadAnswer {
   if (typeof answer !== "object" || answer === null) return { notAMove: `it is ${describeValue(answer)}, not an object`, given: answer };
@@ -106,10 +110,18 @@ export function readChoice(answer: unknown): ReadAnswer {
     : ["from", "to"];
   const optional = type === "standard" ? ["promotion", "phaseDegrees"] : ["phaseDegrees", "sharePercent"];
   const copy: Record<string, unknown> = { type };
-  for (const field of [...required, ...optional, "meta"]) {
+  for (const field of [...required, ...optional]) {
     const value = given[field];
     if (value !== undefined) copy[field] = value;
   }
+  // The notes are read last, and a getter on them that throws leaves them off.
+  let notes: unknown;
+  try {
+    notes = given.meta;
+  } catch {
+    notes = undefined;
+  }
+  if (notes !== undefined) copy.meta = notes;
   if (type !== "standard" && type !== "split" && type !== "merge") {
     return { notAMove: `its type is ${describeValue(type)}, not "standard", "split" or "merge"`, given: copy };
   }

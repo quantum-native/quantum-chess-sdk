@@ -410,13 +410,24 @@ export class QCMatchRunner {
     const explorer: QCExplorer = createLazyStackExplorer(engine, engine.getRules(), adapterFactory);
 
     // The time this call may take, when the clock runs on it: the side's
-    // time left. At that moment the side has lost on time, answer or not.
+    // time left, from turnStartedAt, set before the player is called. Every
+    // way the call ends is judged against it, so work the player does before
+    // it returns a promise counts, and an answer or an error that comes once
+    // the time is gone is a loss on time.
     const deadlineMs = config.timeControl && clockRuns(engine.getMoveHistory().length)
       ? (isWhiteTurn ? this.whiteMs : this.blackMs)
       : null;
+    const pastDeadline = (): boolean => deadlineMs !== null && isOutOfTime(spendClock(deadlineMs, Date.now() - this.turnStartedAt));
     // The turn's own signal: aborted when the match gives the turn up, so a
     // player can stop the work it does for this turn and no other.
     const turn = new AbortController();
+    // The one way a turn ends on time: its signal aborted, the side at zero.
+    const outOfTime = (): TurnOutcome => {
+      turn.abort();
+      if (isWhiteTurn) this.whiteMs = 0;
+      else this.blackMs = 0;
+      return { kind: "timeout", loser: color };
+    };
     let deadline: ReturnType<typeof setTimeout> | undefined;
 
     // Ask the active player for their move
@@ -430,7 +441,7 @@ export class QCMatchRunner {
       // player's answer too.
       const asked = Promise.resolve(activePlayer.chooseMove(view, explorer, clock, turn.signal));
       asked.catch(() => {});
-      const outOfTime = deadlineMs === null
+      const timeUp = deadlineMs === null
         ? new Promise<never>(() => {})
         : new Promise<typeof OUT_OF_TIME>((resolve) => {
           // A timer holds at most 2^31 - 1 ms, and a longer one fires at
@@ -438,26 +449,26 @@ export class QCMatchRunner {
           const wait = (ms: number) => {
             deadline = setTimeout(ms > MAX_TIMER_MS ? () => wait(ms - MAX_TIMER_MS) : () => resolve(OUT_OF_TIME), Math.min(ms, MAX_TIMER_MS));
           };
-          wait(deadlineMs);
+          // What is left of the time once the call has returned.
+          wait(Math.max(0, deadlineMs - (Date.now() - this.turnStartedAt)));
         });
-      const given = await Promise.race([asked, outOfTime, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
+      const given = await Promise.race([asked, timeUp, this.untilAborted().then((): typeof ABORTED => ABORTED)]);
       if (given === ABORTED) {
         turn.abort();
         return { kind: "abort" };
       }
-      if (given === OUT_OF_TIME) {
-        turn.abort();
-        if (isWhiteTurn) this.whiteMs = 0;
-        else this.blackMs = 0;
-        return { kind: "timeout", loser: color };
-      }
-      answer = given;
+      // The time the call took, read once: what the clock is charged below.
       turnMs = Date.now() - this.turnStartedAt;
+      if (given === OUT_OF_TIME || (deadlineMs !== null && isOutOfTime(spendClock(deadlineMs, turnMs)))) return outOfTime();
+      answer = given;
     } catch (err) {
       // A stopped match has no winner, whatever its player did on the way
       // out. A player that rejects because the stop reached it too hasn't
       // lost.
       if (this.aborted) return { kind: "abort" };
+      // An error that comes once the time is gone: the side has already
+      // lost on time.
+      if (pastDeadline()) return outOfTime();
       // A move string the position contradicts: an illegal move, as a move
       // object that isn't legal is.
       if (err instanceof IllegalMoveAnswer) {
@@ -559,11 +570,7 @@ export class QCMatchRunner {
     // comes only with a move played, below.
     if (config.timeControl) {
       const left = spendClock(isWhiteTurn ? this.whiteMs : this.blackMs, clockRuns(engine.getMoveHistory().length) ? turnMs : 0);
-      if (isOutOfTime(left)) {
-        if (isWhiteTurn) this.whiteMs = 0;
-        else this.blackMs = 0;
-        return { kind: "timeout", loser: color };
-      }
+      if (isOutOfTime(left)) return outOfTime();
       if (isWhiteTurn) this.whiteMs = left;
       else this.blackMs = left;
     }
