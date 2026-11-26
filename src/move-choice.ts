@@ -4,6 +4,7 @@
  */
 
 import {
+  formatRiderSuffix,
   MoveType,
   parseMoveString,
   phaseQuartersToDegrees,
@@ -13,7 +14,10 @@ import {
   type QChessMove,
   type RulesetMove,
 } from "./core";
-import type { QCLegalMove, QCMoveChoice } from "./types";
+import type { QCEngineView, QCLegalMove, QCMoveChoice } from "./types";
+
+/** A view's refused moves on a turn's first ask, and outside a match. */
+export const NO_REFUSED_MOVES: readonly string[] = Object.freeze([]);
 
 /** Degrees in a quarter turn: a choice's phase is in degrees, the engine's in quarter turns. */
 const DEGREES_PER_QUARTER = 90;
@@ -192,4 +196,43 @@ export function isLegalChoice(choice: QCMoveChoice, legal: readonly QCLegalMove[
       }
       return false;
   }
+}
+
+/** The legal list's entry for a choice: in the choice's own order of split targets or merge sources where the list holds that order. */
+function legalEntryFor(choice: QCMoveChoice, legal: readonly QCLegalMove[]): QCLegalMove | undefined {
+  const exact = legal.find((m) => {
+    if (m.type !== choice.type) return false;
+    if (m.type === "standard" && choice.type === "standard") {
+      return m.from === choice.from && m.to === choice.to && m.promotion === choice.promotion?.toLowerCase();
+    }
+    if (m.type === "split" && choice.type === "split") return m.from === choice.from && m.targetA === choice.targetA && m.targetB === choice.targetB;
+    if (m.type === "merge" && choice.type === "merge") return m.to === choice.to && m.sourceA === choice.sourceA && m.sourceB === choice.sourceB;
+    return false;
+  });
+  // A split onto two empty squares is listed once, in one order.
+  return exact ?? legal.find((m) => isLegalChoice(choice, [m]));
+}
+
+/**
+ * A legal choice as a move string: its legal-list entry's notation and its
+ * riders, the string a bot sent the legal list would have answered.
+ * Undefined when the list doesn't hold the choice.
+ */
+export function choiceMoveString(choice: QCMoveChoice, legal: readonly QCLegalMove[]): string | undefined {
+  const entry = legalEntryFor(choice, legal);
+  if (!entry) return undefined;
+  const riders = choiceRiders(choice);
+  const type = choice.type === "split" ? MoveType.SplitJump : choice.type === "merge" ? MoveType.MergeJump : MoveType.Jump;
+  return entry.notation + (riders ? formatRiderSuffix({ type, ...riders }) : "");
+}
+
+/**
+ * The legal moves a view's player hasn't already been refused on this turn,
+ * or every legal move when it has been refused on all of them.
+ */
+export function unrefusedMoves(view: QCEngineView): readonly QCLegalMove[] {
+  if (view.refusedMoves.length === 0) return view.legalMoves;
+  const refused = new Set(view.refusedMoves);
+  const open = view.legalMoves.filter((m) => !refused.has(m.notation));
+  return open.length > 0 ? Object.freeze(open) : view.legalMoves;
 }

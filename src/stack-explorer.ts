@@ -46,7 +46,7 @@ import {
 import type { QuantumChessAdapter } from "./quantum";
 import { QCEngine, ReplayRefusedError, checkForcedOutcome } from "./engine";
 import { checkMaxPly } from "./max-ply";
-import { isLegalChoice, moveStringToChoice, readMoveText, spellsMoveOn } from "./move-choice";
+import { NO_REFUSED_MOVES, isLegalChoice, moveStringToChoice, readMoveText, spellsMoveOn } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import { readSquarePairs } from "./pairs";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
@@ -403,6 +403,7 @@ export class StackExplorer implements QCExplorer {
       legalMoves,
       moveHistory: this.history().map((r) => ({ ...r })),
       ruleset: rulesetTagValue(this.rules),
+      refusedMoves: NO_REFUSED_MOVES,
       rules: { ...this.rules }
     };
   }

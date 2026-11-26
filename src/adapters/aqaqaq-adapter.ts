@@ -11,7 +11,7 @@ import type {
   QCLegalMove
 } from "../types";
 import type { QCMoveSource } from "../move-source";
-import { isLegalChoice, moveStringToChoice } from "../move-choice";
+import { isLegalChoice, moveStringToChoice, unrefusedMoves } from "../move-choice";
 import { budgetMs, BUDGET_FLOOR_MS } from "../time-budget";
 import { findCertainKingCapture, guardKingSafety } from "../king-risk";
 import { UnreplayablePositionError } from "../engine-replay";
@@ -310,10 +310,15 @@ export class AqaqaqAdapter implements QCPlayer {
 
   /** Every path to a move; chooseMove stamps the result. */
   private async pick(
-    gameView: AppEngineView,
+    askedView: AppEngineView,
     explorer: QCExplorer,
     clock: QCClock | null
   ): Promise<Picked> {
+    // A turn asked again, after the engine refused or failed on an answer,
+    // goes as a first ask does over the legal moves left: the search, the
+    // king guard and every fallback see only those.
+    const open = unrefusedMoves(askedView);
+    const gameView = open === askedView.legalMoves ? askedView : { ...askedView, legalMoves: open };
     // A bot without its own quantum moves, or past its quantum cutoff, is
     // offered none, so neither the engine's move check nor any fallback below
     // can play one. Unless it has no other move: a bot's taste never decides

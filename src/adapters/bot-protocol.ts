@@ -10,13 +10,23 @@
  *     "ruleset": "split merge", "sideToMove": "white" | "black",
  *     "board": { "pieces": [64 strings], "probabilities": [64 numbers] },
  *     "legalMoves": ["e2-e4", ...],
- *     "clock": { "remainingMs", "incrementMs", "opponentRemainingMs" } | null }
+ *     "refusedMoves": ["b1^a3c3", ...],
+ *     "clock": { "remainingMs", "incrementMs", "opponentRemainingMs" } | null,
+ *     "timeoutMs": 30000 }
  *
  * and the bot answers { "move": "<move string>" }, a move string with no
- * outcome mark, or { "error": { "code": "...", "message": "..." } }. Over a
- * WebSocket the turn and its answer carry a "requestId" too, the socket opens
- * with a hello each way, and the adapter tells the bot each opponent move and
- * the game's end. Fields a message has beyond these are ignored.
+ * outcome mark, or { "error": { "code": "...", "message": "..." } }.
+ * refusedMoves lists the answers to this turn the engine refused or failed
+ * on, empty on its first ask; a bot asked again should pick another move,
+ * since the third refusal in a row stops the match. timeoutMs is how long
+ * the adapter waits for this answer.
+ *
+ * Over a WebSocket the turn and its answer carry a "requestId" too, the
+ * socket opens with a hello each way, and the adapter tells the bot each
+ * opponent move and the game's end. When it gives up on a turn, at its
+ * timeout or because the match stopped, it sends a cancel naming the turn's
+ * requestId, and drops the answer if one comes. Over HTTP it closes the
+ * turn's connection instead. Fields a message has beyond these are ignored.
  */
 
 import { gameDataToPositionString, parseMoveString, type QChessGameData } from "../core";
@@ -38,8 +48,8 @@ export const DEFAULT_BOT_TIMEOUT_MS = 30_000;
  *    move string that doesn't parse or carries an outcome mark, or a hello
  *    that isn't protocol 1.
  *  - bot_error: the bot answered with an error object; its code and message follow.
- *  - bot_disconnected: the WebSocket closed, or the player was disposed,
- *    before the answer came.
+ *  - bot_disconnected: the WebSocket closed, the player was disposed, or the
+ *    match ended, before the answer came.
  */
 export type QCBotErrorCode =
   | "bot_timeout"
@@ -79,7 +89,11 @@ export interface BotTurnRequest {
   board: BotBoard;
   /** Every legal move as its move string, in the legal list's order. */
   legalMoves: readonly string[];
+  /** The answers to this turn the engine refused or failed on, in order; empty on the turn's first ask. */
+  refusedMoves: readonly string[];
   clock: QCClock | null;
+  /** How long the adapter waits for this answer, in ms. */
+  timeoutMs: number;
 }
 
 /** A turn over a WebSocket, which names its answer by requestId. */
@@ -119,8 +133,15 @@ export interface BotGameOver {
   reason: QCGameResult["reason"];
 }
 
-/** The turn request for a player's view. */
-export function turnRequest(view: QCEngineView, clock: QCClock | null): BotTurnRequest {
+/** Over a WebSocket: the adapter no longer waits for the answer to this turn. */
+export interface BotCancel {
+  protocol: typeof BOT_PROTOCOL;
+  type: "cancel";
+  requestId: number;
+}
+
+/** The turn request for a player's view, and how long the adapter waits for its answer. */
+export function turnRequest(view: QCEngineView, clock: QCClock | null, timeoutMs: number): BotTurnRequest {
   const board = view.gameData.board;
   return {
     protocol: BOT_PROTOCOL,
@@ -130,7 +151,9 @@ export function turnRequest(view: QCEngineView, clock: QCClock | null): BotTurnR
     sideToMove: view.sideToMove,
     board: { pieces: board.pieces, probabilities: board.probabilities },
     legalMoves: view.legalMoves.map((m) => m.notation),
+    refusedMoves: view.refusedMoves,
     clock,
+    timeoutMs,
   };
 }
 
@@ -144,6 +167,10 @@ export function opponentMoveMessage(move: QCMoveRecord, view: QCEngineView): Bot
 
 export function gameOverMessage(result: QCGameResult): BotGameOver {
   return { protocol: BOT_PROTOCOL, type: "gameOver", result: result.result, reason: result.reason };
+}
+
+export function cancelMessage(requestId: number): BotCancel {
+  return { protocol: BOT_PROTOCOL, type: "cancel", requestId };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

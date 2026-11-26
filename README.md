@@ -602,18 +602,20 @@ Every message is a JSON object, and every message the player sends has `"protoco
  "position": "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 moves b1^a3c3",
  "ruleset": "split merge", "sideToMove": "black",
  "board": {"pieces": ["R", ".", "B", ...], "probabilities": [1, 0, 1, ...]},
- "legalMoves": ["a7-a6", "a7-a5", "b7-b6", ...],
- "clock": null}
+ "legalMoves": ["a7-a6", "a7-a5", "b7-b6", ...], "refusedMoves": [],
+ "clock": null, "timeoutMs": 30000}
 ```
 
 - `position` is the game's position string, its moves with their outcome marks. It alone fixes the quantum state.
 - `board` holds each square's label (`"."` for none) and probability, a1 to h8.
 - `legalMoves` holds the legal moves' move strings, without outcome marks, in the order of `view.legalMoves`.
+- `refusedMoves` holds the moves the match refused or the engine failed on in this turn, empty on its first ask. The match asks again after a refusal, so the server picks a move not in it.
 - `clock` is `{ remainingMs, incrementMs, opponentRemainingMs }`, or `null` in a game without a time control.
+- `timeoutMs` is how long the player waits for the answer. A server that searches fits its search in it.
 
 The server answers with `{"move": "<move string>"}`, a legal move in any spelling of the rules' notation and without an outcome mark, since the engine draws the outcome. A server that has no move to give answers `{"error": {"code": "<code>", "message": "<message>"}}` in its own code and words.
 
-**HTTP.** Each turn is one `POST` of the turn request to the server's URL, with `Content-Type: application/json`, and with `Authorization: Bearer` and the player's `authToken` when it has one. The server answers with its reply as the body, and needs no state between turns. The game runs in a browser on another origin, so the server answers the browser's CORS check too:
+**HTTP.** Each turn is one `POST` of the turn request to the server's URL, with `Content-Type: application/json`, and with `Authorization: Bearer` and the player's `authToken` when it has one. The server answers with its reply as the body, and needs no state between turns. When the player stops waiting, at its timeout or when the match ends, it closes the connection. The game runs in a browser on another origin, so the server answers the browser's CORS check too:
 
 ```python
 from flask import Flask, request, jsonify
@@ -632,12 +634,13 @@ def choose_move():
     turn = request.get_json()
     if turn.get("protocol") != 1:
         return jsonify(error={"code": "unsupported_protocol", "message": "this server speaks protocol 1"}), 400
-    return jsonify(move=random.choice(turn["legalMoves"]))
+    moves = [m for m in turn["legalMoves"] if m not in turn["refusedMoves"]] or turn["legalMoves"]
+    return jsonify(move=random.choice(moves))
 
 app.run(port=8080)
 ```
 
-**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn and one more for each later one, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. The server doesn't answer these. A server may close the socket between games: the player opens a new one, with a new hello, at the start of the next match.
+**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn and one more for each later one, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. When it stops waiting for a turn, at its timeout or when the match ends, it sends `{"protocol": 1, "type": "cancel", "requestId"}`, so the server can stop working on it. The server doesn't answer these. A server may close the socket between games: the player opens a new one, with a new hello, at the start of the next match.
 
 **Errors.** A player that gets no move from its server throws a `QCBotError`, and the match ends with `player_exception` and the other side's win. The error's message starts with its `code`:
 

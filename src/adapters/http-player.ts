@@ -3,7 +3,8 @@ import type {
   QCEngineView,
   QCExplorer,
   QCMoveChoice,
-  QCClock
+  QCClock,
+  QCGameResult
 } from "../types";
 import {
   DEFAULT_BOT_TIMEOUT_MS,
@@ -20,7 +21,9 @@ import {
  * answer, { "move": "<move string>" }. The server may be written in any
  * language and keeps no state between turns: the request's position string
  * says everything about the game. An answer that is no move throws a
- * QCBotError, which the match counts as the player's error.
+ * QCBotError, which the match counts as the player's error. A turn given up,
+ * at the timeout or because the match ended, aborts its request, which
+ * closes the connection.
  */
 export class HttpPlayerAdapter implements QCPlayer {
   readonly name: string;
@@ -73,13 +76,13 @@ export class HttpPlayerAdapter implements QCPlayer {
       response = await fetch(this.url, {
         method: "POST",
         headers,
-        body: JSON.stringify(turnRequest(view, clock)),
+        body: JSON.stringify(turnRequest(view, clock, this.timeoutMs)),
         signal: controller.signal
       });
       text = await response.text();
     } catch (err) {
       if (timedOut) throw new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`);
-      if (controller.signal.aborted) throw new QCBotError("bot_disconnected", "the player was disposed before the answer came");
+      if (controller.signal.aborted) throw new QCBotError("bot_disconnected", "the match ended, or the player was disposed, before the answer came");
       throw new QCBotError("bot_unreachable", `${this.url}: ${(err as Error)?.message ?? String(err)}`);
     } finally {
       clearTimeout(timeoutId);
@@ -97,6 +100,11 @@ export class HttpPlayerAdapter implements QCPlayer {
     if (error) throw error;
     if (!response.ok) throw new QCBotError("bot_http_status", `${response.status} ${response.statusText}`.trim());
     return readMoveReply(reply, view.gameData);
+  }
+
+  /** A turn still waiting when the match ends (it was stopped) is given up. */
+  onGameOver(_result: QCGameResult): void {
+    this.abortController?.abort();
   }
 
   dispose(): void {

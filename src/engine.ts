@@ -42,7 +42,7 @@ import {
 } from "./core";
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
 import { buildLegalMoves } from "./legal-moves";
-import { choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
+import { NO_REFUSED_MOVES, choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
 import type {
   AppEngineView,
   QCExecuteOptions,
@@ -434,6 +434,7 @@ export class QCEngine {
       legalMoves: this.legalMoves(ignoreTurnOrder),
       moveHistory: this.moveHistory.map((r) => ({ ...r })),
       ruleset: rulesetTagValue(this.rules),
+      refusedMoves: NO_REFUSED_MOVES,
       rules: { ...this.rules }
     };
   }

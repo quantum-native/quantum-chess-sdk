@@ -31,6 +31,16 @@ export interface QCEngineView {
    * for standard play, "" for standard moves alone (rulesForRuleset reads it).
    */
   ruleset: string;
+
+  /**
+   * The moves already answered on this turn that the match didn't play,
+   * because the engine refused them (the move size limit, say) or failed on
+   * them and took them back, as legal-list move strings in the order they
+   * were refused. Empty on a turn's first ask, and outside a match. A
+   * player asked again should pick another: the third refusal in a row
+   * stops the match.
+   */
+  refusedMoves: readonly string[];
 }
 
 /**

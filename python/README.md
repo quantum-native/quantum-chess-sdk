@@ -163,7 +163,8 @@ npm install @quantum-native/quantum-chess-sdk@^1
 
 The bot is a server that answers each turn with a move string. Each turn
 request carries the game's `position`, `ruleset` and `legalMoves`, the legal
-moves as move strings. This one, `bot_server.py`, plays a random move that
+moves as move strings, and `refusedMoves`, the moves the match refused on this
+turn when it asks again. The answer must come within the request's `timeoutMs`. This one, `bot_server.py`, plays a random move that
 doesn't measure when there is one:
 
 ```python
@@ -176,7 +177,8 @@ sdk = Bridge()
 def choose(turn):
     # Your policy goes here. The turn's position and ruleset open an explorer at the game's position.
     with sdk.explorer(ruleset=turn["ruleset"], start=turn["position"]) as explorer:
-        moves = turn["legalMoves"]                                # move strings, the answer's form
+        refused = turn["refusedMoves"]                            # refused on this turn: pick another
+        moves = [m for m in turn["legalMoves"] if m not in refused] or turn["legalMoves"]
         sure = [m for m in moves if explorer.chance(m) is None]   # the moves that don't measure
         return random.choice(sure or moves)
 

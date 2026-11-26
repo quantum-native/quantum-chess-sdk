@@ -12,6 +12,7 @@ import {
   DEFAULT_BOT_TIMEOUT_MS,
   QCBotError,
   botErrorOf,
+  cancelMessage,
   gameOverMessage,
   hello,
   opponentMoveMessage,
@@ -37,8 +38,10 @@ interface PendingTurn {
  * game's end, so it can think on the opponent's time.
  *
  * A turn that gets no answer within the timeout rejects with bot_timeout,
- * and every turn still waiting when the socket closes rejects with
- * bot_disconnected. A closed socket stays closed for the rest of that
+ * and one still waiting when the match ends (it was stopped) rejects with
+ * bot_disconnected; either way the server is sent a cancel naming the
+ * turn, and an answer that comes later is dropped. Every turn still
+ * waiting when the socket closes rejects with bot_disconnected. A closed socket stays closed for the rest of that
  * match: every later turn rejects with bot_disconnected. The next
  * initialize(), which each match calls before its first move, opens a new
  * socket with a new hello, so a server that closes between games is met
@@ -212,12 +215,18 @@ export class WebSocketPlayerAdapter implements QCPlayer {
     return new Promise<QCMoveChoice>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
+        this.sendCancel(requestId);
         reject(new QCBotError("bot_timeout", `no answer from ${this.url} in ${this.timeoutMs} ms`));
       }, this.timeoutMs);
       this.pending.set(requestId, { gameData: view.gameData, resolve, reject, timer });
-      const request: BotSocketTurnRequest = { ...turnRequest(view, clock), requestId };
+      const request: BotSocketTurnRequest = { ...turnRequest(view, clock, this.timeoutMs), requestId };
       ws.send(JSON.stringify(request));
     });
+  }
+
+  /** Tell the server the adapter no longer waits for a turn's answer, while the socket is open. */
+  private sendCancel(requestId: number): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(cancelMessage(requestId)));
   }
 
   onOpponentMove(move: QCMoveRecord, view: QCEngineView): void {
@@ -227,6 +236,13 @@ export class WebSocketPlayerAdapter implements QCPlayer {
   }
 
   onGameOver(result: QCGameResult): void {
+    // A turn still waiting is one the match stopped on: given up.
+    for (const [requestId, turn] of this.pending) {
+      clearTimeout(turn.timer);
+      this.sendCancel(requestId);
+      turn.reject(new QCBotError("bot_disconnected", "the match ended before the answer came"));
+    }
+    this.pending.clear();
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(gameOverMessage(result)));
     }

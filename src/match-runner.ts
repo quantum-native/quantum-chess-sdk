@@ -2,7 +2,7 @@ import { CLASSICAL_START_FEN, clockRuns, isOutOfTime, spendClock, withIncrement,
 import type { QuantumChessAdapter } from "./quantum";
 import { isSimulatorMemoryFailure, QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
-import { isLegalChoice, readChoice } from "./move-choice";
+import { choiceMoveString, isLegalChoice, readChoice } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import type {
   QCMatchConfig,
@@ -11,6 +11,7 @@ import type {
   AppGameDiagnostics,
   AppGameResult,
   QCMoveChoice,
+  QCLegalMove,
   QCClock,
   AppEngineView,
   QCExplorer,
@@ -115,6 +116,12 @@ export class QCMatchRunner {
   private readonly reached = new Set<"white" | "black">();
   /** The side to move's refusals, or the engine's failures, in a row. */
   private consecutiveErrors = 0;
+  /**
+   * The moves refused or failed on this turn, as legal-list move strings in
+   * the order they were refused, each once; the view of a turn asked again
+   * carries them. Cleared when a move is played.
+   */
+  private refusedThisTurn: string[] = [];
   /**
    * The start's recorded ending measurement, if it has one: the position's
    * standing ending is measured to it instead of drawn again.
@@ -525,7 +532,7 @@ export class QCMatchRunner {
         // Same rule as an engine refusal below: a person picks again, a
         // program may resubmit the same move forever, so its rejections count.
         await onEvent?.({ type: "error", ply, message: "Server rejected move" });
-        return this.refused(seat, color, "Server rejected move", choice);
+        return this.refused(seat, color, "Server rejected move", choice, legal);
       }
       forced = verdict.outcome;
     } else if (config.serverAuthority) {
@@ -545,6 +552,7 @@ export class QCMatchRunner {
       }
     } catch (err) {
       this.consecutiveErrors++;
+      this.noteRefused(choice, legal);
       const msg = (err as Error)?.message ?? String(err);
       const isOOM = isSimulatorMemoryFailure(err);
       console.error(`[QCMatchRunner] executeMove threw for ${activePlayer.name} at ply ${ply} (${this.consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}${isOOM ? ", OOM" : ""}):`, msg);
@@ -578,7 +586,7 @@ export class QCMatchRunner {
         // person picks another move; a program may pick the same one
         // forever, so its refusals count toward the error limit.
         await onEvent?.({ type: "error", ply, message: result.error });
-        return this.refused(seat, color, result.error, choice);
+        return this.refused(seat, color, result.error, choice, legal);
       }
       console.error(`[QCMatchRunner] Move execution failed for ${activePlayer.name}:`, choice, result.moveRecord);
       return {
@@ -593,6 +601,7 @@ export class QCMatchRunner {
     }
 
     this.consecutiveErrors = 0;
+    this.refusedThisTurn = [];
     this.ownerOutcomes.delete(ply);
     // A new position: the rules' ending is asked of the engine again, and
     // the start's recorded ending measurement no longer applies.
@@ -685,7 +694,8 @@ export class QCMatchRunner {
    * a program may pick the same one forever, so its refusals count, and the
    * third in a row stops the match.
    */
-  private refused(seat: ReturnType<typeof humanSeat>, color: "white" | "black", message: string, choice: QCMoveChoice): TurnOutcome {
+  private refused(seat: ReturnType<typeof humanSeat>, color: "white" | "black", message: string, choice: QCMoveChoice, legal: readonly QCLegalMove[]): TurnOutcome {
+    this.noteRefused(choice, legal);
     if (seat !== null || ++this.consecutiveErrors < MAX_CONSECUTIVE_ERRORS) return { kind: "refusal" };
     return {
       kind: "failure",
@@ -757,8 +767,15 @@ export class QCMatchRunner {
    * offered only standard moves, unless it has none: then it gets the whole
    * list, since the rules, not the setting, say whether it can move.
    */
+  /** Keep a move the engine refused or failed on, for the view of the turn asked again. */
+  private noteRefused(choice: QCMoveChoice, legal: readonly QCLegalMove[]): void {
+    const moveString = choiceMoveString(choice, legal);
+    if (moveString !== undefined && !this.refusedThisTurn.includes(moveString)) this.refusedThisTurn.push(moveString);
+  }
+
   private turnView(player: QCMatchConfig["white"]): AppEngineView {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
+    if (this.refusedThisTurn.length > 0) view.refusedMoves = Object.freeze([...this.refusedThisTurn]);
     if (player.quantumEnabled ?? true) return view;
     const standard = standardMoves(view.legalMoves);
     if (standard.length > 0) view.legalMoves = Object.freeze(standard);
