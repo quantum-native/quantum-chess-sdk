@@ -124,6 +124,7 @@ That is a complete bot. Save it as `my-bot.ts`: the programs below import it fro
   - `view.gameData.board`: 64 `pieces`, 64 `probabilities`, `ply`, `castleFlags`, `enPassantSquare` and `fiftyCount`;
   - `view.gameData.position`: the game itself, `{ startingFen, setupMoves?, history }`;
   - `view.legalMoves`: every legal move, as a list of move objects;
+  - `view.refusedMoves`: the moves refused on this turn, empty on its first ask. A match asks again after a refusal, so a bot picks a move not in it;
   - `view.sideToMove` (`"white"` or `"black"`), `view.moveHistory` and `view.ruleset`.
 - **`explorer`**, a copy of the game for looking ahead (see [the next section](#looking-ahead-with-the-explorer)). A match gives one to every player each turn.
 - **`clock`**: `{ remainingMs, incrementMs, opponentRemainingMs }`, or `null` in a match without a time control.
@@ -399,7 +400,7 @@ The games are played one at a time. The result has `counts` (wins, draws and los
 
 [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 6, drew 5 and lost 89, an Elo of −413 (95%: −545 to −255). The 10-game trial lost all 10, an Elo of −∞ with an upper bound of −8, and its report said `standard: false`. Measurements are drawn at random, so another run gives other counts.
 
-The counts differ from run to run, because a match draws its measurements at random. A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number.
+A score of 0 has an Elo of minus infinity, so a bot needs to win or draw some games before its rating is a number.
 
 To play more games, or across worker threads, use `playMatchesInParallel` with a player spec that names the bot's depth, as `research/reference-bot/measure.ts` does, and pass each result's `played` to `eloFromMatches`.
 
@@ -640,7 +641,7 @@ def choose_move():
 app.run(port=8080)
 ```
 
-**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn and one more for each later one, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. When it stops waiting for a turn, at its timeout or when the match ends, it sends `{"protocol": 1, "type": "cancel", "requestId"}`, so the server can stop working on it. The server doesn't answer these. A server may close the socket between games: the player opens a new one, with a new hello, at the start of the next match.
+**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn request and one more for each later one, a turn asked again included, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. When it stops waiting for a turn, at its timeout or when the match ends, it sends `{"protocol": 1, "type": "cancel", "requestId"}`, so the server can stop working on it. The server doesn't answer these. A server may close the socket between games: the player opens a new one, with a new hello, at the start of the next match.
 
 **Errors.** A player that gets no move from its server throws a `QCBotError`, and the match ends with `player_exception` and the other side's win. The error's message starts with its `code`:
 
@@ -651,7 +652,7 @@ app.run(port=8080)
 | `bot_http_status` | an HTTP answer had a status other than 2xx and no error object in its body |
 | `bot_bad_reply` | an answer isn't a JSON object, has no `move` string, or holds one that doesn't read as a move or that carries an outcome mark; or the server's hello is missing or of another protocol |
 | `bot_error` | the server answered with an error object, whose code and message follow in the error's message |
-| `bot_disconnected` | the socket closed before the answer or the hello came, or the player was disposed while it waited |
+| `bot_disconnected` | the socket closed before the answer or the hello came, or the player was disposed, or the match ended, while it waited |
 
 A move string that reads as a move but isn't legal is an illegal move, and the match ends with `illegal_move`.
 
