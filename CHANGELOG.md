@@ -6,6 +6,7 @@
 Quantum Chess SDK 1.0, and the rating paper, Rating Quantum Chess players.
 The papers say what each name does. This entry says what is new and what
 code written for 0.7 has to change, and names the paper section for each.
+A bare section number is the SDK paper's.
 
 **New:**
 
@@ -53,8 +54,8 @@ code written for 0.7 has to change, and names the paper section for each.
   packages, the engine (`QCEngine`, `loadQCGameModule`,
   `createAnalysisEngine`, `DEFAULT_RULES`), `PureSDKAdapter`, the human
   and worker players, `loadCustomAI`, `StackExplorer`,
-  `createStackExplorer` or `StandaloneOptions` (now `QCExplorerOptions`).
-  Open a position with `createPositionExplorer`.
+  `createStackExplorer`. Open a position with `createPositionExplorer`.
+- `StandaloneOptions` is renamed `QCExplorerOptions`.
 - `QCPlayer` has no `control` field, and every player gets an explorer
   each turn: `chooseMove`'s `explorer` is `QCExplorer`, not
   `QCExplorer | null`.
@@ -79,11 +80,13 @@ code written for 0.7 has to change, and names the paper section for each.
   way, its words in order with single spaces.
 - A start's FEN is checked in every field, and a start that doesn't read or
   replay is refused with `bad_start` (Secs. 3 and 4.4).
-- One measurement outcome: `outcome: "m1"` or `"m0"`, any other a `RangeError` (was
-  `forceMeasurement: "pass"`/`"fail"`), the apply result's `wasMeasurement`
-  (was `measured`), and `measurementPassed: false` for a failed move (was
-  `wasBlocked`). `QCMoveChoice` no longer takes `_forceMeasurement`; a
-  match fixes outcomes with `forcedOutcomes`.
+- Measurement outcomes use one set of names:
+  - `forceMeasurement: "pass"`/`"fail"` is now `outcome: "m1"`/`"m0"`, and
+    any other value is a `RangeError`.
+  - The apply result's `measured` is now `wasMeasurement`.
+  - `wasBlocked` is now `measurementPassed: false` for a failed move.
+  - `QCMoveChoice` no longer takes `_forceMeasurement`; a match fixes
+    outcomes with `forcedOutcomes`.
 - Riders follow Rules 1.0: `.p<degrees>` (was `.p1` for a quarter turn),
   `.s<percent>` (was `.s2500`), and `.a` is gone. `QCMoveChoice`'s riders
   are `phaseDegrees` (was `phaseQuarters`) and `sharePercent` (was
@@ -100,12 +103,13 @@ code written for 0.7 has to change, and names the paper section for each.
 - A match on the clock doesn't wait past a player's time: the player
   loses by `timeout` when its time runs out, whether or not an answer
   comes (Sec. 7).
-- An answer that isn't a move object, or whose fields aren't a move's,
-  such as a square past 63, loses by `illegal_move` (Sec. 7).
-- Each view and each record a player gets is its own copy. A match waits
-  for `onOpponentMove` and for `onEvent`, and an `onEvent` that throws
-  rejects `playMatch` (Sec. 7). A match's `diagnostics` hold `faultPlayer`,
-  `failureClass` and `errorMessage`.
+- A `chooseMove` result that isn't a move object, or whose fields aren't a
+  move's, such as a square past 63, loses by `illegal_move` (Sec. 7).
+- Each view and each record a player gets is its own copy.
+- A match awaits `onOpponentMove` and `onEvent` before it goes on, and an
+  `onEvent` that throws rejects `playMatch` (Sec. 7).
+- A match's `diagnostics` hold `faultPlayer`, `failureClass` and
+  `errorMessage`.
 - An explorer's `apply` result has no `explorer`. `evaluate()` returns a
   number (was `QCPositionEval`). `fork()` returns one explorer (was
   `fork(count?)`). `undo()` returns whether it took a move back.
@@ -126,7 +130,8 @@ code written for 0.7 has to change, and names the paper section for each.
   and its `Event` is the one the caller names, or `"?"`.
 
 **License.** The engines are now under the Quantum Native Engine License
-2.0, which replaces version 1.0's list of allowed purposes. You may use the
+2.0. It replaces Engine License 1.0 and that license's list of allowed
+purposes. You may use the
 engines, copy them and share them unmodified for any purpose, within three
 limits: no competing products, no reverse engineering, no changes to the
 engine files. A competing product is anything offered to others that lets

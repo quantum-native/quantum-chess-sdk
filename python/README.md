@@ -7,13 +7,15 @@ This package is a thin client. It starts the Node Quantum Chess SDK
 (`@quantum-native/quantum-chess-sdk` on npm) and talks to it over a pipe.
 The quantum engine stays inside the npm package, under that package's
 Engine License. Nothing here contains the engine, and nothing here
-downloads it unless you ask.
+downloads it unless you ask. The SDK's specification, *Quantum Chess SDK,
+version 1.0* (the SDK paper), defines the bridge, the action index and the
+observation planes in full.
 
 ## Install
 
-You need Node.js 22 or later, and the npm package at version 1
-(`npm install @quantum-native/quantum-chess-sdk@^1`). This package drives
-bridge protocol 1 and refuses another.
+You need Node.js 22 or later. The client drives the npm package at version 1,
+`@quantum-native/quantum-chess-sdk@^1`, over bridge protocol 1, and refuses any
+other protocol. The second command below installs that package for you.
 
 ```sh
 pip install quantum-chess-sdk
@@ -24,12 +26,15 @@ The install folder is `$XDG_CACHE_HOME/quantum-chess-sdk` when that variable
 is set, and `~/.cache/quantum-chess-sdk` if not.
 
 If you already have the SDK in a Node project, run Python from that project's
-folder, or set `QC_SDK_DIR` to the folder holding its `node_modules`. A
-`QC_SDK_DIR` with no SDK in it is an error that names the folder. To run
-another command, set `QC_SDK_BRIDGE` (for example
-`node /path/to/bridge-main.js`) or pass `command=` to `Bridge`, as a list or a
-string. Failing those, the client looks for the SDK from the current folder
-upward and in the install folder, then for `quantum-chess-sdk-bridge` on `PATH`.
+folder, or set `QC_SDK_DIR` to the folder holding its `node_modules`. The
+client looks for the bridge in this order, and uses the first it finds:
+
+1. `command=` passed to `Bridge`, as a list or a string, or else
+   `QC_SDK_BRIDGE` (for example `node /path/to/bridge-main.js`);
+2. `sdk_dir=` passed to `Bridge`, or else `QC_SDK_DIR`. A folder there with no
+   SDK in it is an error that names the folder;
+3. the SDK in the current folder or a folder above it, then in the install folder;
+4. `quantum-chess-sdk-bridge` on `PATH`.
 
 ## Play
 
@@ -61,10 +66,13 @@ with Bridge() as sdk:
 from it is always complete. A move is an action index or a move string such
 as `"b1^a3c3"`.
 
-A ruleset is named the way a record's `QCRuleset` tag names it: the switches
-that are on, in the order `split merge phase share`. `""` is standard moves only. Under the
-`phase` and `share` rulesets a move can carry riders that the action index
-has no room for, so play those as move strings (`"b1^a3c3.s30"`).
+A ruleset is named by the kinds of move it allows, in the order
+`split merge phase share`, the way a record's `QCRuleset` tag names it.
+`"split merge"` is standard play, and `""` is standard moves only. The `phase`
+and `share` rulesets let a move carry a **rider**: a phase rotation in degrees
+(`.p90`) or the percent of a split sent to its first target (`.s30`). The action
+index has no room for riders, so play those moves as move strings
+(`"b1^a3c3.s30"`).
 
 `explorer.observe()` gives 21 planes of 64 float32s (`observe_numpy()` returns
 them shaped `(21, 8, 8)` if numpy is installed). `explorer.pairs()` gives the
@@ -75,28 +83,36 @@ simulator facility, which a game on quantum hardware doesn't have.
 
 ## Explorer
 
-- `sdk.explorer(ruleset=None, start=None, max_ply=None)` opens one at
-  `start`, a position string (a FEN alone is one), or at the standard
-  starting position. A new episode is a new explorer.
+- `sdk.explorer(ruleset=None, start=None, max_ply=None)` opens an explorer at
+  `start`, a position string such as `"position fen <FEN> moves b1^a3c3"` (a
+  FEN alone is one too), or at the standard starting position when `start` is
+  `None`. A new episode is a new explorer.
 - `explorer.close()` closes it, and `with sdk.explorer() as explorer:` does it
   for you. Close a fork when you are done with it: it holds memory in the
   SDK until then. An Explorer that is garbage-collected unclosed is closed
   for you.
 - `explorer.apply(move, outcome=None, ending_measurement=None)` plays a move and returns
   an `ApplyResult`. `outcome="m1"` or `"m0"` fixes the measurement the move
-  makes. The fifty-move and repetition rules end the game by measuring the
-  board: `ending_measurement="random"` lets the engine draw that measurement, and a list
-  fixes its outcomes, in the form a result returns as `ending_measurement`.
-  `ending_measurement={"numbers": [...]}` draws it from your numbers, one in [0, 1)
-  for each square it measures, a1 to h8: a square is found occupied when its number
-  is below its probability of being occupied given the squares measured before it.
-  Numbers past the last square are not used, so a run seeded with its own generator
-  passes 64 fresh ones with every move and repeats exactly, its ending included.
+  makes.
+- The fifty-move and repetition rules end the game by measuring the board.
+  `ending_measurement` says how a move that reaches such an ending draws that
+  measurement:
+  - `"random"`: the engine draws it.
+  - a list, in the form an `ApplyResult` gives as `ending_measurement`: fixes its
+    outcomes.
+  - `{"numbers": [...]}`: draws it from your numbers, one in [0, 1) for each square
+    it measures, a1 to h8. A square is found occupied when its number is below its
+    probability of being occupied, given the squares measured before it. Numbers
+    past the last square are not used, so a run seeded with its own generator
+    passes 64 fresh numbers with every move, and it repeats exactly, its ending
+    included.
+
   Without `ending_measurement`, such a move ends the game with the ending's `odds` and
   no `result`, which is what a search wants. `"random"` and numbers do nothing on a
   move that reaches no such ending, so an episode passes them on every move.
-- `explorer.state()` is a `State`: `ply` (the position's ply from the
-  starting FEN, the ply its next move gets; `max_ply` is a ply too), `side_to_move`, `ending`, `truncated` and
+- `explorer.state()` is a `State`. Its `ply` is the position's ply counted from the
+  starting FEN, which is also the ply its next move gets, and `max_ply` counts on
+  the same scale. It also has `side_to_move`, `ending`, `truncated` and
   `position`. `ending` is `None` while the game goes on, else an `Ending`
   with its `reason`, its `odds` (`white_win`, `black_win`, `draw`) and its
   `result`, `None` until an ending by measurement is drawn. `truncated` is
@@ -114,20 +130,20 @@ The action index and the observation planes are the same for every
 explorer, so they are the bridge's:
 
 - `sdk.decode(action)` is the move an action index names, as a dict.
-- `sdk.encode(move)` is the action index of a move string, so
-  `sdk.encode("e2-e4")` names the index `decode` reads back.
+- `sdk.encode(move)` is a move string's action index, so
+  `sdk.decode(sdk.encode("e2-e4"))` gives back the move e2-e4.
 - `sdk.action_count` is how many action indices there are;
   `sdk.observation_size` and `sdk.observation_planes` give an observation's
   length and planes, and `sdk.observation_labels` the labels of planes 0 to
   11, `P N B R Q K p n b r q k`.
 
 A refused request raises `BridgeError`. Its `code` is one
-of the spec's names: `bad_request`, `bad_start`, `game_over`, `illegal_move`,
+of the SDK paper's names: `bad_request`, `bad_start`, `game_over`, `illegal_move`,
 `no_measurement`, `impossible_outcome`, `size_limit` or `internal`. `code` is
 `None` when the failure is the client's own, such as a bridge that couldn't
-start or has exited. `size_limit` means the engine can't play a legal move;
-the loop above picks another move, and a fork of the explorer, or a new
-explorer started from `explorer.state().position`, can play it. After `internal` the
+start or has exited. `size_limit` means the engine can't play this legal move in this
+explorer. The loop above picks another move instead. A fork of the explorer, or a
+new explorer started from `explorer.state().position`, can play it. After `internal` the
 session may no longer be usable: start a new `Bridge`.
 
 One `Bridge` answers one request at a time, so parallel self-play uses one
@@ -144,15 +160,15 @@ and `ending_measurement`, and raises `bad_start` for a record that isn't
 valid, with the reason. Applying each move with its outcome, the last
 with the ending measurement, replays the game.
 
-The SDK paper specifies the planes, the action index and the bridge in full.
-
 ## Rating a bot
 
 A Python bot is rated by serving it over the bot protocol, which the SDK paper's
 bot protocol section gives, and pointing the npm package's rating run at it. The
-run plays it against the reference bot at the standard depth, from both seats of
-50 openings, and gives its Elo difference from the bot with an interval: the
-rating paper's measure.
+run plays your bot against the reference bot, a pinned build of the engine
+behind the game's own bots, at the standard depth, 2. It plays both seats of 50
+openings and reports your bot's Elo difference from the reference bot, with an
+interval, as the rating paper (*Rating Quantum Chess players, version 1.0*)
+defines it.
 
 Make a folder for the run and install the npm package in it, so both halves
 find it there:
@@ -162,9 +178,9 @@ npm install @quantum-native/quantum-chess-sdk@^1
 ```
 
 The bot is a server that answers each turn with a move string. Each turn
-request carries the game's `position`, `ruleset` and `legalMoves`, the legal
-moves as move strings, and `refusedMoves`, the moves the match refused on this
-turn when it asks again. The answer must come within the request's `timeoutMs`, and on a clock within its `clock.remainingMs` when that is less. This one, `bot_server.py`, plays a random move that
+request carries the game's `position` and `ruleset`, `legalMoves` (the legal
+moves as move strings), and `refusedMoves` (the moves refused on this turn,
+filled in when the match asks again). The answer must come within the request's `timeoutMs`, and on a clock within its `clock.remainingMs` when that is less. This one, `bot_server.py`, plays a random move that
 doesn't measure when there is one:
 
 ```python

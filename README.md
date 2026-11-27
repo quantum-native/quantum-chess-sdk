@@ -2,7 +2,7 @@
 
 Build bots and run experiments for [Quantum Chess](https://chess.quantumnative.io). The SDK carries the game's own engine: legal moves, the board's quantum state, and measurements. A bot implements one method, which picks a move.
 
-This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. Its statistics and reference bot are specified apart, in *Rating Quantum Chess players, version 1.0*, the rating paper, so a new bot build or strength run doesn't change the specification. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
+This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. The SDK's statistics and its reference bot, the fixed opponent a published result is measured against, are specified in a separate paper, *Rating Quantum Chess players, version 1.0*, which this README calls the rating paper. So a new build of the reference bot, or a new measurement of its strength, leaves the specification unchanged. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
 
 - [Install](#install)
 - [The game in brief](#the-game-in-brief)
@@ -44,11 +44,11 @@ The package has three entries:
 
 | Entry | What it holds |
 |---|---|
-| `@quantum-native/quantum-chess-sdk` | players, the explorer, matches, the bot protocol's players, encodings, records, statistics. Written to avoid Node-only modules, but not yet tested in a browser; see below. |
+| `@quantum-native/quantum-chess-sdk` | players, the explorer, matches, the bot protocol's players, encodings, records, statistics. For a browser, see below. |
 | `@quantum-native/quantum-chess-sdk/node` | Node only: the reference bot and the rating against it, matches across worker threads, the bridge, the test-vector check. |
 | `@quantum-native/quantum-chess-sdk/reference/*` | the rules' reference games and the specification's test vectors, as JSON. |
 
-The main entry hasn't been tested in a browser. Its engine loader, `dist/wasm/qc-game.js`, imports `node:module` and finds `qc-game.wasm` through `import.meta.url`, so a default esbuild browser bundle fails. A bundle needs the `node:` built-ins marked external and `qc-game.wasm` copied next to the loader.
+The main entry's own code avoids Node-only modules, but it hasn't been tested in a browser, and its engine loader, `dist/wasm/qc-game.js`, imports `node:module` and finds `qc-game.wasm` through `import.meta.url`, so a default esbuild browser bundle fails. A bundle needs the `node:` built-ins marked external and `qc-game.wasm` copied next to the loader.
 
 For Python, see [Python and the bridge](#python-and-the-bridge).
 
@@ -62,7 +62,7 @@ There are three kinds of move:
 2. **Split**: a piece goes to two squares at once, in superposition.
 3. **Merge**: a piece on two squares comes back to one.
 
-A move **measures** when it could otherwise put two different pieces on one square. A capture is the common case: it measures whether the capturing piece is on its square and, for a slide, whether its path is clear. The measurement **passes**, or the move **fails**: it doesn't happen, and the turn passes. The chance it passes is the move's **pass probability**, and the engine draws the outcome with it. A record writes the outcome on the move, `.m1` for a pass and `.m0` for a fail.
+A move **measures** when it could otherwise put two different pieces on one square. A capture is the common case: it measures whether the capturing piece is on its square and, for a slide, whether its path is clear. Either the measurement **passes** and the move is played, or the move **fails**: it doesn't happen, and the turn goes to the other side. The chance that the measurement passes is the move's **pass probability**, and the engine draws the outcome at random with that probability. A record writes the outcome on the move, `.m1` for a pass and `.m0` for a fail.
 
 Here is a split and a measuring capture, played on an explorer, the SDK's copy of a game ([Looking ahead](#looking-ahead-with-the-explorer)). The White knight on b1 splits to a3 and c3, Black plays d7-d5, and the knight captures on d5 from c3. The capture measures whether the knight is on c3. The program plays both outcomes, taking the first back with `undo`:
 
@@ -96,7 +96,9 @@ There is no check and no checkmate. A side with no king on the board has lost. T
 
 Squares are numbered a1 = 0, b1 = 1, ..., h1 = 7, a2 = 8, ..., h8 = 63.
 
-A **ruleset** says which kinds of move a game allows. It is named as a record's `QCRuleset` tag names it: the words `split`, `merge`, `phase` and `share` that apply, in that order. `"split merge"` is standard play, and `""` is standard moves alone.
+A **ruleset** says which kinds of move a game allows. Its name lists the words that apply, in this order: `split`, `merge`, `phase` and `share`. The last two allow the riders described under [The move a bot returns](#the-move-a-bot-returns). `"split merge"` is standard play, and `""` is standard moves alone. A record's `QCRuleset` tag writes the same name.
+
+A **position string** writes a game: `position fen <FEN>`, then any `setup` moves, which build quantum state before the game starts, then `moves` and the game's moves, as in `position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 moves b1^a3c3`. A FEN alone is one too.
 
 ## A first bot
 
@@ -116,7 +118,7 @@ const myBot: QCPlayer = {
 export default myBot;
 ```
 
-That is a complete bot. Save it as `my-bot.ts`: the programs below import it from there, and the game's upload (see [Playing your bot in the game](#playing-your-bot-in-the-game)) takes a module whose default export is a bot. A **player** is an object with a `name` and a method `chooseMove`, which returns a move.
+That is a complete bot. A **player** is an object with a `name` and a method `chooseMove`, which returns a move. Save this one as `my-bot.ts`, since the programs below import it from there. The game's upload ([Playing your bot in the game](#playing-your-bot-in-the-game)) also takes a module whose default export is a bot.
 
 `chooseMove` receives:
 
@@ -124,7 +126,7 @@ That is a complete bot. Save it as `my-bot.ts`: the programs below import it fro
   - `view.gameData.board`: 64 `pieces`, 64 `probabilities`, `ply`, `castleFlags`, `enPassantSquare` and `fiftyCount`;
   - `view.gameData.position`: the game itself, `{ startingFen, setupMoves?, history }`;
   - `view.legalMoves`: every legal move, as a list of move objects;
-  - `view.refusedMoves`: the moves refused on this turn, empty on its first ask. A match asks again after a refusal, so a bot picks a move not in it;
+  - `view.refusedMoves`: the legal moves the engine refused or failed on this turn, empty on the turn's first ask ([Playing matches](#playing-matches) says why the engine refuses one). After a refusal the match asks the same bot again, so pick a move not in this list;
   - `view.sideToMove` (`"white"` or `"black"`), `view.moveHistory` and `view.ruleset`.
 - **`explorer`**, a copy of the game for looking ahead (see [the next section](#looking-ahead-with-the-explorer)). A match gives one to every player each turn.
 - **`clock`**: `{ remainingMs, incrementMs, opponentRemainingMs }`, or `null` in a match without a time control.
@@ -147,12 +149,10 @@ Each legal move also carries four fields that say what it is: `piece`, the mover
 
 A move the legal moves don't hold is an **illegal move**, and the bot loses the match. The specification's section "Legal moves" gives the exact rule, riders included.
 
-Two optional **riders** exist for rulesets that allow them. The engine refuses a rider the ruleset forbids, and a rider that isn't a whole number. Nothing is rounded.
+A **rider** is an optional field you add to a move object to change how the move is played. The legal moves hold none, so a move with a rider is one you build. There are two, each for the rulesets that allow it. The engine refuses a rider the ruleset forbids, and a rider that isn't a whole number. Nothing is rounded.
 
 - **`phaseDegrees`**: a phase rotation of the moving piece, in whole degrees, taken modulo 360. Written `.p<degrees>` in a record, so `phaseDegrees: 90` is `.p90`. Needs `phase` in the ruleset unless it is a multiple of 360.
 - **`sharePercent`**: on a split or merge, the share of the piece sent to the first target, a whole percent from 1 to 99. Written `.s<percent>`, so `sharePercent: 25` is `.s25`. Needs `share` in the ruleset unless it is 50, the standard split. A merge at a share undoes the split at that share.
-
-The legal moves hold no riders. A move with a rider is one you build.
 
 ## Looking ahead with the explorer
 
@@ -186,7 +186,7 @@ export const greedy: QCPlayer = {
 
 To search deeper, take the next moves from `explorer.view.legalMoves`, the legal moves at the explorer's position. A two-ply bot scores each of its moves by the opponent's best reply.
 
-A search like this grows fast. It tries each of its moves and each reply to it, and quantum moves multiply both: every split adds legal moves for both sides, and a list can pass 300. So when a list has more than 100 moves it tries only the standard ones, its own and the replies, which holds a move to about 10,000 tries:
+A two-ply search grows fast: it tries each of its moves and each reply to each one. Quantum moves multiply both counts, since every split adds legal moves for both sides, and a list can pass 300. So the bot below searches only standard moves, for its own moves and for the replies alike, whenever a list has more than 100 moves. That keeps the search for one move to about 10,000 tries:
 
 ```typescript
 import type { QCEngineView, QCLegalMove, QCPlayer } from "@quantum-native/quantum-chess-sdk";
@@ -227,7 +227,7 @@ export const twoPly: QCPlayer = {
 };
 ```
 
-- **`apply(move, { outcome?, endingMeasurement? })`** plays a move and returns `{ success, refusal?, moveString?, wasMeasurement, measurementPassed?, measurementPassProbability?, ending? }`. A refused move changes nothing, and `refusal` says why: `game_over`, `illegal_move`, `no_measurement`, `impossible_outcome` or `size_limit`. `moveString` is the move as the history records it, with its outcome mark.
+- **`apply(move, { outcome?, endingMeasurement? })`** plays a move and returns `{ success, refusal?, moveString?, wasMeasurement, measurementPassed?, measurementPassProbability?, ending? }`. A refused move changes nothing, and `refusal` says why: `game_over`, `illegal_move`, `no_measurement`, `impossible_outcome` or `size_limit`. `moveString` is the move as the history records it, with its outcome mark. `endingMeasurement` draws the measurement of a fifty-move or repetition ending, and a search leaves it out ([Whole games on the explorer](#whole-games-on-the-explorer)).
 - **`chance(move)`** gives the move's pass probability at the explorer's position, a number, or `undefined` when the move doesn't measure. It changes nothing. For a move `apply` would refuse with `game_over` or `illegal_move`, it throws a `QCRefusalError` with that code.
 - **`undo()`** takes back the last applied move and returns `true`, or returns `false` at the position the explorer was made at. The position comes back exactly, quantum state included.
 - **`evaluate()`** returns the position's score, a number: material weighted by probability, from White's side. At an ending it is 10000 times White's chance of winning less Black's.
@@ -236,7 +236,7 @@ export const twoPly: QCPlayer = {
 - **`fork()`** returns an independent explorer at this node, with its history, ruleset and ply limit, for a parallel search. Call `dispose()` on each one you fork. The match disposes the explorer it hands you.
 - **`pairs()`** gives each pair of squares in superposition, with their joint occupancy and relative phase (see [Reference](#reference)).
 
-A move given to an explorer is a move object, an action index or a move string such as `"e2-e4"`. A move string is read on the board, as a record's move is, so one whose piece letter the position contradicts is an illegal move. A string that doesn't read as a move, or that ends in an outcome mark, throws a `RangeError`. The action index, `legalActions()`, `observe()`, `truncated` and `record()` serve whole games and learning ([Whole games on the explorer](#whole-games-on-the-explorer)).
+A move given to an explorer is a move object, an action index or a move string such as `"e2-e4"`. A move string is read against the current board, as a record's move is, so one whose piece letter the board contradicts, such as `"Qg1-f3"` at the start, where g1 holds a knight, is an illegal move. A string that doesn't read as a move, or that ends in an outcome mark, throws a `RangeError`. The action index, `legalActions()`, `observe()`, `truncated` and `record()` serve whole games and learning ([Whole games on the explorer](#whole-games-on-the-explorer)).
 
 ### Measurements in a search
 
@@ -290,7 +290,7 @@ Every option is optional:
 | `timeControl` | `{ initialSeconds, incrementSeconds }`, both required: a starting time above 0 seconds and an increment of 0 or more. Anything else is a `RangeError`. Without it the clock is `null`. The specification's section "Matches and players" says what the clock charges. |
 | `onEvent` | called with each event: `move`, `clock` (a clock update), `error` (a player's failure, such as an illegal move) and `game_over`. |
 | `record` | `{ headers? }`: tags for the record, such as `Event` and `Round`. |
-| `forcedOutcomes` | a table from ply to outcome, `{ [ply]: "m1" \| "m0" }`, with plies counted from the starting FEN, which fixes measurement outcomes, as when replaying a known line. The engine draws the outcome at a ply the table doesn't list. The players never see it. |
+| `forcedOutcomes` | fixes measurement outcomes by ply, as when replaying a known line: `{ [ply]: "m1" \| "m0" }`, with plies counted from the starting FEN. At a ply the table doesn't list, the engine draws the outcome. The players never see the table. |
 | `signal` | an `AbortSignal` that stops the match with the reason `abort`. |
 
 A start that doesn't read, or whose moves don't replay, is refused with a `QCRefusalError` whose code is `bad_start`.
@@ -300,7 +300,7 @@ A start that doesn't read, or whose moves don't replay, is refused with a `QCRef
 - `result`: `"white_win"`, `"black_win"`, `"draw"`, or `null` for a match that stopped with no result;
 - `reason`: why it ended (below);
 - `totalPly`: the board's ply at the end, counted from the starting FEN, and `startPly`, its ply at the start, so the match played `totalPly - startPly` moves;
-- `moveHistory`: one record per move, the start's history first. A measuring move's record has its pass probability, and a move the match played has what its player said about it (a move object's optional `meta`);
+- `moveHistory`: one record per move, the start's history first. A measuring move's record has its pass probability, and a move the match played carries the notes its player attached to the move object, in its optional `meta` field ([Reference](#reference));
 - `endingMeasurement`: for an ending by measurement, the outcome of each square it measured;
 - `pgn`: the game as a PGN 1.0 record.
 
@@ -315,7 +315,7 @@ A start that doesn't read, or whose moves don't replay, is refused with a `QCRef
 
 The specification's section "Matches and players" gives each reason's exact conditions, and which one wins when two could apply.
 
-An experiment counts an aborted match as a failed game. The engine can refuse a legal move whose quantum state would be too large to simulate (the specification's move size limit). The same player then chooses again, and after a bot's third refused move in a row the match stops with `abort`.
+The engine can refuse a legal move whose quantum state would be too large to simulate (the specification's move size limit). The same player then chooses again, and after a bot's third refused move in a row the match stops with `abort`. An experiment counts an aborted match as a failed game.
 
 ### Opponents
 
@@ -332,7 +332,9 @@ const bot = createReferenceBot({ depth: 2 });
 bot.dispose();   // it runs its engine in a worker thread; the process stays up until you dispose it
 ```
 
-The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20, default 2). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. When more than 12 squares are in superposition and it has a standard move, it considers no split or merge for either side, so its searches stay short. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error. A bot that plays a game from its start plays the same moves on any machine, so a result against it can be reproduced by replaying the game's record from its start. Its engine keeps what its earlier searches in the game found, so a new bot handed a position from the middle of a game may choose another move there. The match, not the bot, draws the measurements.
+The reference bot is one pinned build of aqaqaq, the engine behind the game's own bots, at full strength with a fixed search depth (1 to 20, default 2). It takes a certain king capture without searching. Otherwise it plays the engine's move, unless a one-move king guard finds that the move loses the king with odds above 99%, and then it plays a safe alternative. When more than 12 squares are in superposition and it has a standard move, it considers no split or merge for either side, so its searches stay short. It doesn't read the clock or think between moves. Every search runs to its depth, and a search that hits the thirty-minute safety cap is the bot's error.
+
+The reference bot plays the same moves on any machine when it plays a game from the game's start, so a result against it can be reproduced by replaying the game's record from the start. Its engine keeps what its earlier searches in the game found, so a new reference bot handed a position from the middle of a game may choose a different move there. The match, not the bot, draws the measurements.
 
 `REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The rating paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Depths 3 and 4 both beat depth 2 with intervals clear of 0. A published result is measured against depth 2 alone, the rating paper's **standard depth**, so that any two results are differences from the same opponent. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
 
@@ -352,7 +354,7 @@ const results = await playMatchesInParallel(jobs, {
 });
 ```
 
-A player object can't pass between threads, so each worker thread builds its players from a module you name. The module exports `createPlayer(spec, color, job)`, which turns a job's `white` or `black` string into a player. Worker threads load it as plain JavaScript, without your TypeScript loader, so compile `my-bot.ts` to `my-bot.js` beside it first, with your build or, after `npm install -D typescript`, `npx tsc --module nodenext --target es2022 my-bot.ts`, and write the module in JavaScript:
+A player object can't pass between threads, so each worker thread builds its players from a module you name. The module exports `createPlayer(spec, color, job)`, which turns a job's `white` or `black` string into a player. Worker threads load the module as plain JavaScript, without your TypeScript loader. So write the module in JavaScript, and first compile `my-bot.ts` to `my-bot.js` in the same folder. Use your own build, or run `npm install -D typescript` and then `npx tsc --module nodenext --target es2022 my-bot.ts`:
 
 ```javascript
 // players.js
@@ -397,7 +399,21 @@ console.log({
 });
 ```
 
-The games are played one at a time. The result has `counts` (wins, draws and losses), `paired` (the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair), `aborted`, `matches` (every game, aborted ones included, each with its `opening`, `playerColor` and `pgn`) and `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited`, the games the limit stopped, and `botFailures`, the games the bot lost by failing, which count as the player's wins. The options are `openings`, `confidence`, the interval's level, 0.95 unless given, and `onMatch`, called after each game. `openings: 5` plays only the first 5 openings from both seats, 10 games, for a quick trial; its report says `standard: false`, and only a run on all 50 is a rating to publish. A player named as the reference bot is refused with a `RangeError`, since the games are told apart by name.
+The games are played one at a time. The result holds:
+
+- `counts`: wins, draws and losses;
+- `paired`: the Elo over the seat-swapped pairs, as `eloFromMatches` gives it, or `null` when no two rated games make a pair;
+- `aborted`;
+- `matches`: every game, aborted ones included, each with its `opening`, `playerColor` and `pgn`;
+- `report`: `standard` (true only when all 50 openings were played), `spec` (`SDK_SPEC`), `botBuild`, `botDepth`, `botPolicy` (the bot's settings), `openings`, `maxPly`, `plyLimited` (the games the limit stopped) and `botFailures` (the games the bot lost by failing, which count as the player's wins).
+
+The options:
+
+- `openings`: play only the first that many openings, from both seats. `openings: 5` plays 10 games, for a quick trial. Its report says `standard: false`, and only a run on all 50 is a rating to publish.
+- `confidence`: the interval's level, 0.95 unless given.
+- `onMatch`: called after each game.
+
+The run tells the games apart by player name, so it refuses a player whose `name` is the reference bot's with a `RangeError`.
 
 [`examples/rate-an-agent.ts`](examples/rate-an-agent.ts) is the same program, with the two-ply bot of [Looking ahead](#looking-ahead-with-the-explorer) as `myBot`, ready to run from a clone of this repository with `npx tsx examples/rate-an-agent.ts`, or `npx tsx examples/rate-an-agent.ts 5` for the 10-game trial. It prints a line per game and ends with the report, the counts and the Elo. In our run of the full 100 games the two-ply bot won 6, drew 5 and lost 89, an Elo of −413 (95%: −545 to −255). The 10-game trial lost all 10, an Elo of −∞ with an upper bound of −8, and its report said `standard: false`. Measurements are drawn at random, so another run gives other counts.
 
@@ -438,12 +454,6 @@ console.log(explorer.record({ white: "random", black: "random" }));
 explorer.dispose();
 ```
 
-- `createPositionExplorer(start?, { ruleset?, maxPly? })` starts at the usual start or at `start`, a position string or a `QChessPosition`. `maxPly` is the ply at which the game is cut off, counted from the starting FEN, as a match's is. Without it there is no limit.
-- `apply(move, { outcome?, endingMeasurement? })` plays a move. `outcome` (`"m1"` or `"m0"`; anything else is a `RangeError`) fixes its measurement. `endingMeasurement` draws the measurement of a fifty-move or repetition ending the move reaches: `"random"` has the engine draw it, `{ numbers }` draws it from your numbers, one in [0, 1) for each square it measures, a1 to h8, and a list of `{ square, outcome }` fixes its outcomes. Without it such a move ends the game with the ending's odds and no result, which is what a search wants. On a move that reaches no such ending, `"random"` and numbers do nothing, so a whole game passes one with every move.
-- `ending` gives the reason, the odds and, once it is decided, the `result`. `truncated` is `true` when the ply limit cut the game off. A terminated game's result is final. A truncated game has none, and a learning method estimates the value of the position it stopped at.
-- `chance(move)`, `undo()` and `fork()` are as in a search. `view` is the view a player gets, `view.gameData.position` the game so far, `observe()` the observation planes, and `record({ white?, black? })` the PGN record. `ply` and `view.sideToMove` give the game's state.
-- `readRecord(pgn)` reads a record and resolves to `{ explorer, moves, endingMeasurement }`: an explorer at the record's start under its ruleset, each move with its `choice`, `action` and `outcome`, and the outcomes of its ending by measurement, or `null`. Applying the moves with their outcomes, the last with `endingMeasurement`, replays the record.
-
 A game ends by **termination**, an ending the rules call, which `ending` gives, or by **truncation** at `maxPly`, which `truncated` reports:
 
 | `reason` | When | Result |
@@ -454,11 +464,22 @@ A game ends by **termination**, an ending the rules call, which `ending` gives, 
 | `fifty_move`, `repetition` | the fifty-move counter reached 100, or a position occurred three times, and the game ended by measurement | by the kings that remain |
 | `no_legal_move` | the side to move has no legal move | draw |
 
+- `createPositionExplorer(start?, { ruleset?, maxPly? })` starts at the usual start or at `start`, a position string or a `QChessPosition`. `maxPly` is the ply at which the game is cut off, counted from the starting FEN, as a match's is. Without it there is no limit.
+- `apply(move, { outcome?, endingMeasurement? })` plays a move. `outcome` (`"m1"` or `"m0"`; anything else is a `RangeError`) fixes its measurement. `endingMeasurement` draws the measurement of a fifty-move or repetition ending that the move reaches, in one of three ways:
+  - `"random"`: the engine draws it;
+  - `{ numbers }`: drawn from your numbers, one in [0, 1) for each square it measures, a1 to h8;
+  - a list of `{ square, outcome }`: fixes its outcomes.
+
+  Without it, such a move ends the game with the ending's odds and no result, which is what a search wants. On a move that reaches no such ending, `"random"` and numbers do nothing, so a whole game can pass either with every move.
+- `ending` gives the reason, the odds and, once it is decided, the `result`. `truncated` is `true` when the ply limit cut the game off. A terminated game's result is final. A truncated game has none, and a learning method estimates the value of the position it stopped at.
+- `chance(move)`, `undo()` and `fork()` are as in a search. `view` is the view a player gets, `view.gameData.position` the game so far, `observe()` the observation planes, and `record({ white?, black? })` the PGN record. `ply` and `view.sideToMove` give the game's state.
+- `readRecord(pgn)` reads a record and resolves to `{ explorer, moves, endingMeasurement }`: an explorer at the record's start under its ruleset, each move with its `choice`, `action` and `outcome`, and the outcomes of its ending by measurement, or `null`. Applying the moves with their outcomes, the last with `endingMeasurement`, replays the record.
+
 A refused `apply` returns its refusal and leaves the game as it was. Its `refusal` is `game_over`, `illegal_move`, `no_measurement` (an outcome for a move that doesn't measure, or ending outcomes for a move that doesn't end the game by measurement), `impossible_outcome` (an outcome whose probability is 0) or `size_limit` (the engine can't simulate this legal move). `chance` throws a `QCRefusalError` with the code `game_over` or `illegal_move` for a move `apply` would refuse with it. `createPositionExplorer`, `readRecord` and `playMatch` throw a `QCRefusalError` with the code `bad_start` for a start that doesn't read or replay, and `record()` throws one with the code `no_measurement` for a game that ended by measurement without drawing it. A `maxPly` that isn't a whole number of 1 or more, numbers that can't draw the ending, and a move string that doesn't read or that ends in an outcome mark throw a `RangeError`.
 
 **Observations.** `observe()` returns 21 planes of 64 float32s (`OBSERVATION_PLANES`, `OBSERVATION_SIZE`, `OBSERVATION_LABELS`). The planes hold the labels and each square's own probability. The correlations are in `explorer.pairs()`: for each pair of squares in superposition, the joint occupancy (`p00`, `p01`, `p10`, `p11`) and the relative phase. That is what the board's rings draw.
 
-**Actions.** The action index covers every standard move, promotion, split and merge in `ACTION_COUNT` slots. `encodeAction` and `decodeAction` convert between a move object and its index, and `legalActions()` is the explorer's legal moves encoded, as indices in ascending order, so `encodeAction` of each move in `view.legalMoves` is in it. A promotion has one index for each piece. A split to two empty squares is one move in either order, with an index for each; `legalActions()` lists the order the legal moves hold, and `apply` takes either. The index holds no riders. Both encodings carry a version (`OBSERVATION_VERSION`, `ACTION_VERSION`), so a trained model can say what it was trained on. The specification defines them in full.
+**Actions.** The action index covers every standard move, promotion, split and merge in `ACTION_COUNT` slots. `encodeAction` and `decodeAction` convert between a move object and its index, and `legalActions()` is the explorer's legal moves encoded, as indices in ascending order, so `encodeAction` of each move in `view.legalMoves` is in it. A promotion has one index for each piece. A split to two empty squares is the same move whichever target comes first, but each order has its own index. `legalActions()` lists only the order that `view.legalMoves` holds, and `apply` accepts either index. The index holds no riders. Both encodings carry a version (`OBSERVATION_VERSION`, `ACTION_VERSION`), so a trained model can say what it was trained on. The specification defines them in full.
 
 ## Python and the bridge
 
@@ -499,10 +520,10 @@ Matches, the reference bot as a player, and the statistics are in the npm packag
 
 ## Statistics
 
-Measurement luck doesn't bias a comparison of players, since the engine draws every outcome with its probability whoever moved. It does widen the intervals. These functions turn results into Elo differences with intervals. A game scores 1 for a win, 0.5 for a draw and 0 for a loss, and the confidence level is 0.95 unless you give another.
+These functions turn results into Elo differences with intervals. The engine draws every measurement's outcome with its own probability, whichever player moved, so measurement luck is fair to both players: it widens the intervals without biasing a comparison. A game scores 1 for a win, 0.5 for a draw and 0 for a loss, and the confidence level is 0.95 unless you give another.
 
 - **`eloFromMatches(matches, player, { confidence? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses) and `paired`, the Elo over the seat-swapped pairs. Two matches are a pair when they start from the same position under the same rules (the records' `QCRuleset` tag, which every record must have), against the same opponent, with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
-- **`eloFromGames({ wins, draws, losses }, { confidence? })`** rates independent games, and **`eloFromPairs(counts, { confidence? })`** rates seat-swapped pairs from their five counts, of the pairs that scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs. The options type for all three is `EloOptions`, as in `eloFromGames(counts, { confidence: 0.99 })`.
+- **`eloFromGames({ wins, draws, losses }, { confidence? })`** rates independent games, and **`eloFromPairs(counts, { confidence? })`** rates seat-swapped pairs from five counts: how many pairs scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs. The options type for all three is `EloOptions`, as in `eloFromGames(counts, { confidence: 0.99 })`.
 
 Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.
 
@@ -597,6 +618,8 @@ In the game's setup for a game against the computer, pick **Your engine** as the
 
 The game sends the bot each position and plays the move it answers, so the server can be written in any language. It speaks the **bot protocol, version 1**, which the specification's section "Bot protocol, version 1" defines. The npm package's `HttpPlayerAdapter` and `WebSocketPlayerAdapter` speak it too, so the same server plays the matches you run yourself ([A bot in another language](#a-bot-in-another-language)). `SDK_SPEC.botProtocol` is the version, 1.
 
+In this section the **player** is the side that calls your server: the game, or the npm package's `HttpPlayerAdapter` or `WebSocketPlayerAdapter`. Your bot is the **server**.
+
 Every message is a JSON object, and every message the player sends has `"protocol": 1` and a `type`. Each turn asks the server for a move with a turn request, here Black's first turn after `b1^a3c3`, shortened at each `...`:
 
 ```
@@ -642,7 +665,15 @@ def choose_move():
 app.run(port=8080)
 ```
 
-**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Before the first move the player sends `{"protocol": 1, "type": "hello"}`, and the server answers with the same hello. Each turn request then carries a `requestId`, 1 for the first turn request and one more for each later one, a turn asked again included, and the server's answer carries the same `requestId`. The player also sends `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves, `move` with its outcome mark and `position` the position string after it, and `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end. When it stops waiting for a turn, at its timeout or when the match gives the turn up, it sends `{"protocol": 1, "type": "cancel", "requestId"}`, so the server can stop working on it. The server doesn't answer these. Each match has its own socket: the player opens it, with its hello, before the first move, and closes it after the `gameOver`.
+**WebSocket.** The connection stays open, so the server can think during the opponent's turn. Each match has its own socket: the player opens it before the first move and closes it after the `gameOver`. The player sends:
+
+- `{"protocol": 1, "type": "hello"}` before the first move. The server answers with the same hello.
+- Turn requests, each with a `requestId`: 1 for the first, and one more for each later one, a turn asked again included. The server's answer carries the same `requestId`.
+- `{"protocol": 1, "type": "opponentMove", "move", "position"}` after each of the opponent's moves: `move` with its outcome mark, and `position` the position string after it.
+- `{"protocol": 1, "type": "cancel", "requestId"}` when it stops waiting for a turn, at its timeout or when the match gives the turn up, so the server can stop working on it.
+- `{"protocol": 1, "type": "gameOver", "result", "reason"}` at the end.
+
+The server answers the hello and the turn requests, and nothing else.
 
 **Errors.** A player that gets no move from its server throws a `QCBotError`, and the match ends with `player_exception` and the other side's win. The error's message starts with its `code`:
 
@@ -659,13 +690,13 @@ A move string that reads as a move but isn't legal is an illegal move, and the m
 
 ## Reference
 
-Appendix A of the specification and of the rating paper list every name the two entries export, with their signatures, and only those names and the members their declarations list are covered by the semver promise. `QCPlayer`'s `quantumEnabled` and the view's `rules` are outside it and may change in a minor release. This section gives the fields a bot reads most.
+Appendix A of the specification and Appendix A of the rating paper list every name the main and Node entries export, with their signatures. The semver promise covers those names and the members their declarations list, and nothing else. `QCPlayer`'s `quantumEnabled` and the view's `rules` are outside it and may change in a minor release. This section gives the fields a bot reads most.
 
 **`QCPlayer`**: `name`, `chooseMove(view, explorer, clock, signal)`, which returns a move or a promise of one, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true, and `false` narrows the player's own view to standard moves only), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`. A match calls `initialize` before the first move, `onOpponentMove` after each of the opponent's moves, and `onGameOver` at the end, to each player it started. It leaves `dispose` to the code that made the player.
 
 **`view.legalMoves`**: one list of move objects. Each has `piece`, the mover's label; `notation`, the canonical move string without an outcome mark; `measures`, whether the move makes a measurement; and `measuresSuperposition`, whether that measurement reads a square in superposition. The list holds the standard moves, then the splits, then the merges, and a promotion once for each piece. `view.legalMoves.filter((m) => m.type === "split")` gives the splits. The specification's section "Legal moves" gives the order, and says when a split's two target orders are one move.
 
-**A move's record** (`view.moveHistory`, a match's `moveHistory`): `moveString`, the canonical move string with its outcome mark; `ply`, counted from the starting FEN, even for White's moves; `wasMeasurement`; `measurementPassed`, false for a failed move; `measurementPassProbability`; and, on a match's moves, `meta` as the match kept it: the fields `QCMoveMeta` declares whose values can be read and are of their types, and no `meta` when it can't be read or has no string `source`. A move's notes never change whether or how it is played.
+**A move's record** (`view.moveHistory`, a match's `moveHistory`): `moveString`, the canonical move string with its outcome mark; `ply`, counted from the starting FEN, so White's moves have even plies; `wasMeasurement`; `measurementPassed`, false for a failed move; `measurementPassProbability`; and, on a match's moves, `meta`. The match keeps only the fields `QCMoveMeta` declares, and of those only the ones it can read whose values have the declared type. It keeps no `meta` when the notes can't be read or have no string `source`. A move's notes never change whether or how it is played.
 
 **`view.gameData.board`**: `pieces` (64 labels, upper case for White, `.` for none), `probabilities` (64), `ply`, `castleFlags` (1 White kingside, 2 White queenside, 4 Black kingside, 8 Black queenside), `enPassantSquare` (-1 for none) and `fiftyCount`. The board is read from the quantum state after each move. The position (`gameData.position`) alone determines the state.
 
