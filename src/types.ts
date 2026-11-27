@@ -330,8 +330,10 @@ export interface QCExplorer {
   pairs(): QCSquarePair[];
   /**
    * The position's score from White's side: material, each piece weighted
-   * by its probability, or at an ending 10000 times (White's chance of
-   * winning less Black's).
+   * by its probability, while the game goes on. At an ending with its
+   * result, 10000 for a White win, -10000 for a Black win and 0 for a draw;
+   * at an ending by measurement not yet drawn, 10000 times (White's chance
+   * of winning less Black's), from its odds.
    */
   evaluate(): number;
   /**

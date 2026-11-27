@@ -23,7 +23,6 @@
 import {
   QC_RULES_VERSION,
   cloneGameData,
-  detectKingCapture,
   isEmptyProbability,
   isFullProbability,
   isSuperposed,
@@ -87,6 +86,11 @@ export function materialBalance(gameData: Readonly<QChessGameData>): number {
   }
   return sum;
 }
+
+/** evaluate()'s value of a certain win for White: a game's end outweighs any material. */
+const ENDING_SCALE = 10000;
+/** evaluate()'s value of each decided result. */
+const RESULT_VALUE = { white_win: ENDING_SCALE, black_win: -ENDING_SCALE, draw: 0 } as const;
 
 /** A move a caller gave, named in a refusal's message. */
 function describeMove(move: QCMoveChoice | number | string): string {
@@ -423,14 +427,14 @@ export class StackExplorer implements QCExplorer {
   }
 
   evaluate(): number {
+    // A board without a king always has its ending: endingOf checks the
+    // kings first, at every position the explorer reaches.
     const ending = this._ending;
-    if (ending) return 10000 * (ending.odds.white_win - ending.odds.black_win);
-    const gd = this.engine.getGameData();
-    const kingCapture = detectKingCapture(gd);
-    return kingCapture === "white_win" ? 10000
-         : kingCapture === "black_win" ? -10000
-         : kingCapture === "draw" ? 0
-         : materialBalance(gd);
+    if (!ending) return materialBalance(this.engine.getGameData());
+    // A result, once decided, is the game the explorer got; an ending whose
+    // measurement wasn't drawn is weighed by its odds.
+    if (ending.result !== undefined) return RESULT_VALUE[ending.result];
+    return ENDING_SCALE * (ending.odds.white_win - ending.odds.black_win);
   }
 
   fork(): QCExplorer {
