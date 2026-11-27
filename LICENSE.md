@@ -6,6 +6,7 @@ Three licenses cover this package and its source repository, by kind of file.
 |---|---|---|
 | The engines | every `.wasm` file | Quantum Native Engine License 2.0, below |
 | Reference games and test vectors | everything in `reference/` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| The reference bot's strength run: its games, openings and results | `research/reference-bot/openings.json` and everything in `research/reference-bot/runs/` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | SDK code and everything else | all other files | MIT License, below |
 
 The MIT License does NOT apply to the engines.

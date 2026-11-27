@@ -710,12 +710,13 @@ The full rules are published as a technical note, [Quantum Chess rules](https://
 
 ## License
 
-Three licenses cover this package. [LICENSE.md](LICENSE.md) has the full text.
+Three licenses cover this package and its repository. [LICENSE.md](LICENSE.md) has the full text.
 
 | What | License |
 |---|---|
 | The engines, every `.wasm` file | Quantum Native Engine License 2.0 |
 | Reference games and test vectors, in `reference/` | CC BY 4.0 |
+| The reference bot's strength run, in `research/reference-bot/`: its games, openings and results | CC BY 4.0 |
 | SDK code and everything else | MIT |
 
 The engines are built from closed source. You may use them, copy them and share them unmodified, free of charge, for any purpose, within three limits:
