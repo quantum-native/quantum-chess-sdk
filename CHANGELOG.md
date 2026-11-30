@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-11-30)
 
 1.0.0 is the first release with a full specification: the SDK paper,
 Quantum Chess SDK 1.0, and the strength paper, Measuring Quantum Chess bot strength.
