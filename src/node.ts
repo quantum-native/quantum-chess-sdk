@@ -18,7 +18,7 @@ export {
   type ReferenceBotOptions,
 } from "./reference-bot";
 
-// A player's rating against the reference bot, by the rating paper's procedure.
+// A player's rating against the reference bot, by the strength paper's procedure.
 export {
   rateAgainstReferenceBot,
   type RatingMatch,

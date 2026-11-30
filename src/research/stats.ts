@@ -197,7 +197,7 @@ function checkCounts(fn: string, counts: readonly number[]): number {
 export type RatedMatch = Pick<PlayedMatch, "pgn" | "result" | "reason" | "moveHistory" | "startPly">;
 
 /**
- * A match as the rating paper defines it, in any language: its record, its
+ * A match as the strength paper defines it, in any language: its record, its
  * result (null when the ply limit stopped it), the reason it ended, and how
  * many of the record's first moves were its opening, given rather than
  * played. The test vectors give matches this way.
@@ -261,7 +261,7 @@ function moveKey(text: string): string {
   return [m.square1, m.square2, m.square3, kind, promotion, outcome, formatRiderSuffix(m)].join(" ");
 }
 
-/** eloFromMatches over matches given as the rating paper defines them. */
+/** eloFromMatches over matches given as the strength paper defines them. */
 export function eloFromRecordedMatches(matches: readonly RecordedMatch[], player: string, options: EloOptions = {}): MatchElo {
   // The refusals come before any estimate, so they hold whichever estimates it returns.
   const confidence = eloConfidence(options, "eloFromMatches");

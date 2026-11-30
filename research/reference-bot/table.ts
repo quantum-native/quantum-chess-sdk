@@ -1,4 +1,4 @@
-// Write the rating paper's strength table and the numbers its prose quotes
+// Write the strength paper's table and the numbers its prose quotes
 // from a measured run, so no number in either is typed by hand: the match
 // between each pair of depths.
 //

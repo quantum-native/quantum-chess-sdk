@@ -11,7 +11,7 @@
 // against its SHA-256 before it runs.
 //
 // Its strength table (the match between each pair of depths, measured by
-// this SDK's own runner and statistics) is in the rating paper, which
+// this SDK's own runner and statistics) is in the strength paper, which
 // research/reference-bot/table.ts writes from the run.
 
 import { createHash } from "node:crypto";
