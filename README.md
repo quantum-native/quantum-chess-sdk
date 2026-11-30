@@ -2,7 +2,7 @@
 
 Build bots and run experiments for [Quantum Chess](https://chess.quantumnative.io). The SDK carries the game's own engine: legal moves, the board's quantum state, and measurements. A bot implements one method, which picks a move.
 
-This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. The SDK's statistics and its reference bot, the fixed opponent a published result is measured against, are specified in a separate paper, *Rating Quantum Chess players, version 1.0*, which this README calls the rating paper. So a new build of the reference bot, or a new measurement of its strength, leaves the specification unchanged. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
+This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. The SDK's statistics and its reference bot, the fixed opponent a published result is measured against, are specified in a separate paper, *Measuring Quantum Chess bot strength, version 1.0*, which this README calls the strength paper. So a new build of the reference bot, or a new measurement of its strength, leaves the specification unchanged. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
 
 - [Install](#install)
 - [The game in brief](#the-game-in-brief)
@@ -336,7 +336,7 @@ The reference bot is one pinned build of aqaqaq, the engine behind the game's ow
 
 The reference bot plays the same moves on any machine when it plays a game from the game's start, so a result against it can be reproduced by replaying the game's record from the start. Its engine keeps what its earlier searches in the game found, so a new reference bot handed a position from the middle of a game may choose a different move there. The match, not the bot, draws the measurements.
 
-`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The rating paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Depths 3 and 4 both beat depth 2 with intervals clear of 0. A published result is measured against depth 2 alone, the rating paper's **standard depth**, so that any two results are differences from the same opponent. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
+`REFERENCE_BOT_BUILD` names the build and the SHA-256 of its two files, and the bot refuses to start on any other files. The engine ships in `ai/`. The strength paper states its settings, defines the guard, and gives its measured strength at depths 1 to 4 (`REFERENCE_BOT_DEPTHS`): the match between each pair of depths, 600 games in all. Depths 3 and 4 both beat depth 2 with intervals clear of 0. A published result is measured against depth 2 alone, the strength paper's **standard depth**, so that any two results are differences from the same opponent. The games, and the scripts behind every measurement the specification reports, are in [`research/`](research/README.md) in this repository. The npm package doesn't ship that folder.
 
 ### Many matches at once
 
@@ -370,7 +370,7 @@ Each worker loads the engine once and plays its jobs in turn. Each result has `p
 
 ## Rating a bot against the reference bot
 
-`rateAgainstReferenceBot(player, options?)`, in the Node entry, rates a bot against the reference bot by the procedure of the rating paper's section "Measuring and reporting a result", so another researcher can reproduce the rating:
+`rateAgainstReferenceBot(player, options?)`, in the Node entry, rates a bot against the reference bot by the procedure of the strength paper's section "Measuring and reporting a result", so another researcher can reproduce the rating:
 
 1. **Opponent.** The reference bot at the standard depth, 2, a new one for every game.
 2. **Openings.** The 50 openings of the reference bot's strength run, which the package ships as `reference/reference-bot-openings.json`. Each is 8 plies from the usual start, none of them a measuring move. The reference bot is deterministic, so two games from the same position repeat until a measurement differs. The openings make the games differ.
@@ -525,7 +525,7 @@ These functions turn results into Elo differences with intervals. The engine dra
 - **`eloFromMatches(matches, player, { confidence? })`** rates a player over the `PlayedMatch`es it played, named as the records' `White` and `Black` tags name it. It returns `counts` (wins, draws, losses) and `paired`, the Elo over the seat-swapped pairs. Two matches are a pair when they start from the same position under the same rules (the records' `QCRuleset` tag, which every record must have), against the same opponent, with the seats swapped. A match the ply limit stopped counts as a draw, and an aborted match is refused.
 - **`eloFromGames({ wins, draws, losses }, { confidence? })`** rates independent games, and **`eloFromPairs(counts, { confidence? })`** rates seat-swapped pairs from five counts: how many pairs scored 0, 0.5, 1, 1.5 and 2 points. Both return `{ games, score, scoreError, elo, eloLow, eloHigh, confidence }`, with an adjusted Wald interval that keeps its width at a perfect or zero score. Games from one opening aren't independent, so when openings repeat, rate the pairs. The options type for all three is `EloOptions`, as in `eloFromGames(counts, { confidence: 0.99 })`.
 
-Each function throws for input it can't use. The rating paper's section "Comparing players" gives every formula and refusal.
+Each function throws for input it can't use. The strength paper's section "Comparing players" gives every formula and refusal.
 
 ## Records, randomness and conformance
 
@@ -567,7 +567,7 @@ console.log(SDK_SPEC, games.length === 0 && vectors.length === 0 ? "conforms" : 
 
 The reference games are published with the rules. `checkReferenceGames` replays each one with its recorded outcomes and compares every position: pieces, probabilities (within 1e-9), counters, castling, every legal move, and measured endings. It resolves to the first difference in each game, or an empty list.
 
-The test vectors check what the specification adds to the rules: the action index, the observation planes, the legal moves and square pairs of a set of positions, whole bridge sessions line by line, and the rating paper's statistics. Their expected values were written from the specification, the rating paper, the rules and the PGN paper, without reference to the SDK's code, except some bridge lines. Those were copied from the SDK's own bridge and then checked by hand against the same texts. `reference/qc-sdk-test-vectors.md` describes the file's layout and lists those lines. `checkTestVectors` resolves to every case that differs, or an empty list. Another implementation can check itself against both files.
+The test vectors check what the specification adds to the rules: the action index, the observation planes, the legal moves and square pairs of a set of positions, whole bridge sessions line by line, and the strength paper's statistics. Their expected values were written from the specification, the strength paper, the rules and the PGN paper, without reference to the SDK's code, except some bridge lines. Those were copied from the SDK's own bridge and then checked by hand against the same texts. `reference/qc-sdk-test-vectors.md` describes the file's layout and lists those lines. `checkTestVectors` resolves to every case that differs, or an empty list. Another implementation can check itself against both files.
 
 ### What a result cites
 
@@ -690,7 +690,7 @@ A move string that reads as a move but isn't legal is an illegal move, and the m
 
 ## Reference
 
-Appendix A of the specification and Appendix A of the rating paper list every name the main and Node entries export, with their signatures. The semver promise covers those names and the members their declarations list, and nothing else. `QCPlayer`'s `quantumEnabled` and the view's `rules` are outside it and may change in a minor release. This section gives the fields a bot reads most.
+Appendix A of the specification and Appendix A of the strength paper list every name the main and Node entries export, with their signatures. The semver promise covers those names and the members their declarations list, and nothing else. `QCPlayer`'s `quantumEnabled` and the view's `rules` are outside it and may change in a minor release. This section gives the fields a bot reads most.
 
 **`QCPlayer`**: `name`, `chooseMove(view, explorer, clock, signal)`, which returns a move or a promise of one, and the optional `author`, `description`, `quantumEnabled` (whether it may split and merge; default true, and `false` narrows the player's own view to standard moves only), `initialize()`, `onOpponentMove(move, view)`, `onGameOver(result)` and `dispose()`. A match calls `initialize` before the first move, `onOpponentMove` after each of the opponent's moves, and `onGameOver` at the end, to each player it started. It leaves `dispose` to the code that made the player.
 

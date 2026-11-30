@@ -2,9 +2,9 @@
 
 `qc-sdk-1.0-test-vectors.json` checks a build against version 1.0 of the SDK
 specification (Sec. "The spec export and the conformance files"). Its
-`statistics` section checks the statistics of the rating paper, *Rating Quantum
-Chess players*. The expected values were written from the specification, the
-rating paper, the rules and the PGN paper, without reference to the SDK's code,
+`statistics` section checks the statistics of the strength paper, *Measuring Quantum
+Chess bot strength*. The expected values were written from the specification, the
+strength paper, the rules and the PGN paper, without reference to the SDK's code,
 apart from the bridge lines listed under "Values taken from the bridge" below.
 The file is archived with the specification, the npm package ships it in its
 `reference` folder, and `checkTestVectors` in the package's Node entry runs it.
@@ -124,14 +124,14 @@ reply's engine hash.
 ### `statistics`
 
 Each entry is `{"fn", "args", "expect"}` or `{"fn", "args", "refuses": true}`.
-`fn` is the function's name in the rating paper's appendix, and `args` the
+`fn` is the function's name in the strength paper's appendix, and `args` the
 list of its arguments in order. `expect` is the value the call returns. A number that is infinite is written as the
 string `"inf"` or `"-inf"`. An entry with `refuses` expects the call to throw.
 
 `expect` may hold fewer fields than the function returns. The check compares
 the fields it holds.
 
-`eloFromMatches` takes its matches as the rating paper defines a match, each an
+`eloFromMatches` takes its matches as the strength paper defines a match, each an
 object with `pgn`, `result`, `reason` and `openingPlies`, rather than as the npm
 package's `PlayedMatch`. An `expect` of `"paired": null` means no matches made a pair.
 

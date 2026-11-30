@@ -3,7 +3,7 @@
 ## 1.0.0 (unreleased)
 
 1.0.0 is the first release with a full specification: the SDK paper,
-Quantum Chess SDK 1.0, and the rating paper, Rating Quantum Chess players.
+Quantum Chess SDK 1.0, and the strength paper, Measuring Quantum Chess bot strength.
 The papers say what each name does. This entry says what is new and what
 code written for 0.7 has to change, and names the paper section for each.
 A bare section number is the SDK paper's.
@@ -23,11 +23,11 @@ A bare section number is the SDK paper's.
   `forcedOutcomes`, `timeControl` and `signal` (Sec. 7).
 - `chooseMove` gets a fourth argument, an `AbortSignal` the match aborts
   when it gives the turn up, so a player can stop searching (Sec. 7).
-- Statistics: `eloFromGames`, `eloFromPairs` and `eloFromMatches` (rating
+- Statistics: `eloFromGames`, `eloFromPairs` and `eloFromMatches` (strength
   paper Sec. 2).
 - The Node entry, `@quantum-native/quantum-chess-sdk/node`:
   `playMatchesInParallel`, the reference bot (`createReferenceBot`,
-  `REFERENCE_BOT_BUILD`), `rateAgainstReferenceBot` (rating paper Secs. 3
+  `REFERENCE_BOT_BUILD`), `rateAgainstReferenceBot` (strength paper Secs. 3
   and 4), `checkTestVectors` (SDK paper Sec. 9) and the bridge,
   `quantum-chess-sdk-bridge` (Sec. 6).
 - Bot protocol 1, spoken by `HttpPlayerAdapter` and

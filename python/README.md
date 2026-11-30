@@ -167,7 +167,7 @@ bot protocol section gives, and pointing the npm package's rating run at it. The
 run plays your bot against the reference bot, a pinned build of the engine
 behind the game's own bots, at the standard depth, 2. It plays both seats of 50
 openings and reports your bot's Elo difference from the reference bot, with an
-interval, as the rating paper (*Rating Quantum Chess players, version 1.0*)
+interval, as the strength paper (*Measuring Quantum Chess bot strength, version 1.0*)
 defines it.
 
 Make a folder for the run and install the npm package in it, so both halves
