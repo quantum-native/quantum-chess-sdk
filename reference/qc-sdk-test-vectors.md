@@ -3,7 +3,7 @@
 `qc-sdk-1.0-test-vectors.json` checks a build against version 1.0 of the SDK
 specification (Sec. "The spec export and the conformance files"). Its
 `statistics` section checks the statistics of the strength paper, *Measuring Quantum
-Chess bot strength*. The expected values were written from the specification, the
+Chess bot strength* (doi:10.5281/zenodo.24696617). The expected values were written from the specification, the
 strength paper, the rules and the PGN paper, without reference to the SDK's code,
 apart from the bridge lines listed under "Values taken from the bridge" below.
 The file is archived with the specification, the npm package ships it in its

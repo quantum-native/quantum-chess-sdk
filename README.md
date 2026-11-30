@@ -2,7 +2,7 @@
 
 Build bots and run experiments for [Quantum Chess](https://chess.quantumnative.io). The SDK carries the game's own engine: legal moves, the board's quantum state, and measurements. A bot implements one method, which picks a move.
 
-This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in *Quantum Chess SDK, version 1.0*, which this README calls the specification. The SDK's statistics and its reference bot, the fixed opponent a published result is measured against, are specified in a separate paper, *Measuring Quantum Chess bot strength, version 1.0*, which this README calls the strength paper. So a new build of the reference bot, or a new measurement of its strength, leaves the specification unchanged. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
+This release implements **Quantum Chess Rules 1.0** and writes and reads **Quantum Chess PGN 1.0**, both published with DOIs (see [Learn Quantum Chess](#learn-quantum-chess)). The SDK itself is specified in [*Quantum Chess SDK, version 1.0*](https://doi.org/10.5281/zenodo.24696327), which this README calls the specification. The SDK's statistics and its reference bot, the fixed opponent a published result is measured against, are specified in a separate paper, [*Measuring Quantum Chess bot strength, version 1.0*](https://doi.org/10.5281/zenodo.24696617), which this README calls the strength paper. So a new build of the reference bot, or a new measurement of its strength, leaves the specification unchanged. `SDK_SPEC` names the versions this build implements and the SHA-256 of the engine it ships, so a result can say exactly what it ran on.
 
 - [Install](#install)
 - [The game in brief](#the-game-in-brief)
@@ -707,6 +707,8 @@ Appendix A of the specification and Appendix A of the strength paper list every 
 New to Quantum Chess? Learn the rules and strategy at [chess.quantumnative.io](https://chess.quantumnative.io). Join the community on [Discord](https://quantumnative.io/discord).
 
 The full rules are published as a technical note, [Quantum Chess rules](https://doi.org/10.5281/zenodo.24017571), with reference games you can check an engine against. The format for recording a game is published as [Quantum Chess PGN](https://doi.org/10.5281/zenodo.24019397). These links go to every version of each; this release implements version 1.0 of both, [10.5281/zenodo.24017572](https://doi.org/10.5281/zenodo.24017572) and [10.5281/zenodo.24019398](https://doi.org/10.5281/zenodo.24019398).
+
+This SDK is specified in [Quantum Chess SDK, version 1.0](https://doi.org/10.5281/zenodo.24696327), and its statistics and reference bot in [Measuring Quantum Chess bot strength, version 1.0](https://doi.org/10.5281/zenodo.24696617).
 
 ## License
 

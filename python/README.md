@@ -7,8 +7,8 @@ This package is a thin client. It starts the Node Quantum Chess SDK
 (`@quantum-native/quantum-chess-sdk` on npm) and talks to it over a pipe.
 The quantum engine stays inside the npm package, under that package's
 Engine License. Nothing here contains the engine, and nothing here
-downloads it unless you ask. The SDK's specification, *Quantum Chess SDK,
-version 1.0* (the SDK paper), defines the bridge, the action index and the
+downloads it unless you ask. The SDK's specification, [*Quantum Chess SDK,
+version 1.0*](https://doi.org/10.5281/zenodo.24696327) (the SDK paper), defines the bridge, the action index and the
 observation planes in full.
 
 ## Install
@@ -167,7 +167,7 @@ bot protocol section gives, and pointing the npm package's rating run at it. The
 run plays your bot against the reference bot, a pinned build of the engine
 behind the game's own bots, at the standard depth, 2. It plays both seats of 50
 openings and reports your bot's Elo difference from the reference bot, with an
-interval, as the strength paper (*Measuring Quantum Chess bot strength, version 1.0*)
+interval, as the strength paper ([*Measuring Quantum Chess bot strength, version 1.0*](https://doi.org/10.5281/zenodo.24696617))
 defines it.
 
 Make a folder for the run and install the npm package in it, so both halves
