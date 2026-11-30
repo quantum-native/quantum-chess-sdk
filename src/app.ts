@@ -17,13 +17,15 @@ export {
   type QCSandboxSettings,
 } from "./match-runner";
 export { MatchBridge, type MatchBridgeCallbacks } from "./adapters/match-bridge";
+// playMatch with the engine's own records, for the ladder's fingerprint
+export { playAppMatch, type AppPlayMatchOptions } from "./game-runner";
 export { LocalHumanPlayer } from "./adapters/local-human";
 export { RemoteHumanPlayer, type GameConnection } from "./adapters/remote-human";
 export { HUMAN_SEAT, humanSeat, type HumanPlayer } from "./human-player";
 export { ReplayRefusedError } from "./engine";
 export { budgetMs } from "./time-budget";
 export { checkGameRecord, RecordRefusedError } from "./record-check";
-export type { AppEngineView, AppGameDiagnostics, AppGameResult, AppMatchMoveEvent, AppMoveRecord, QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
+export type { AppEngineView, AppGameDiagnostics, AppGameResult, AppMatchEvent, AppMatchMoveEvent, AppMoveRecord, QCMatchConfig, QCMoveExecutionResult, QCServerAuthority } from "./types";
 export { moveSourceOf, type QCMoveSource } from "./move-source";
 
 // Legal moves, and the move object of a parsed move

@@ -156,14 +156,6 @@ export interface QCMoveRecord {
   measurementPassProbability?: number;
 
   /**
-   * The piece symbol the applied move took: the piece standing on the target
-   * square before the move (the pawn removed by en passant). Absent when the
-   * move captured nothing. Feeds game-end classification (a king here means
-   * the game ended by capture, not collapse) and the Tunneling feat.
-   */
-  capturedPiece?: string;
-
-  /**
    * What the move's player said about it (`QCMoveChoice.meta`). Set on a
    * match's records (its move events and its result's history) for a move
    * one of the match's players played and gave meta for. A player's view
@@ -667,6 +659,12 @@ export interface QCMatchConfig {
    * clock from its own bookkeeping, or passes null with no time control.
    */
   clockSource?: (color: "white" | "black") => QCClock | null;
+  /**
+   * The match is the main entry's (playMatch): the views its players get
+   * carry QCEngineView's members only. Without it they are the engine's
+   * AppEngineViews, whose rules the game's own players read.
+   */
+  publicViews?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -693,10 +691,19 @@ export interface QCMatchMoveEvent {
 
 /**
  * A move's record as the game reads it: the record and what the engine saw
- * of the mover and its path. Every record a match makes carries these; the
- * game's achievements and feats read them.
+ * of the piece taken, the mover and its path. Every record the engine makes
+ * carries these, and the game's ending, achievements and feats read them on
+ * the match runner's own events and results. A record the main entry hands
+ * out (publicRecord) has QCMoveRecord's members only.
  */
 export interface AppMoveRecord extends QCMoveRecord {
+  /**
+   * The piece symbol the applied move took: the piece standing on the target
+   * square before the move (the pawn removed by en passant). Absent when the
+   * move captured nothing. Feeds game-end classification (a king here means
+   * the game ended by capture, not collapse) and the Tunneling feat.
+   */
+  capturedPiece?: string;
   /**
    * Whether the moving piece was in superposition (source-square probability
    * below 1) when this move was played. Standard moves only; absent means
@@ -716,6 +723,9 @@ export interface AppMoveRecord extends QCMoveRecord {
 export interface AppMatchMoveEvent extends QCMatchMoveEvent {
   moveRecord: AppMoveRecord;
 }
+
+/** A match's event as the game reads it: a move event's record is an AppMoveRecord. */
+export type AppMatchEvent = Exclude<QCMatchEvent, QCMatchMoveEvent> | AppMatchMoveEvent;
 
 export interface QCMatchGameOverEvent {
   type: "game_over";

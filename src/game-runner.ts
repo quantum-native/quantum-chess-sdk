@@ -16,7 +16,9 @@ import { ReplayRefusedError, checkForcedOutcome } from "./engine";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
 import { rulesForRuleset } from "./rules-presets";
 import { checkMaxPly } from "./max-ply";
+import { publicEvent, publicResult } from "./public-surface";
 import type {
+  AppMatchEvent,
   QCPlayer,
   QCGameResult,
   QCForcedOutcome,
@@ -131,7 +133,35 @@ function checkTimeControl(timeControl: PlayMatchOptions["timeControl"]): void {
  * opponent.dispose();
  * ```
  */
-export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayMatchOptions = {}): Promise<PlayedMatch> {
+export function playMatch(white: QCPlayer, black: QCPlayer, options: PlayMatchOptions = {}): Promise<PlayedMatch> {
+  // The runner's views, records and diagnostics are the game's: the players
+  // and the caller see their public types' members only.
+  const onEvent = options.onEvent;
+  return play(white, black, { ...options, onEvent: onEvent && ((e) => onEvent(publicEvent(e))) }, "public");
+}
+
+/** playMatch's options for the game's own tools: each move event's record is an AppMoveRecord. */
+export interface AppPlayMatchOptions extends Omit<PlayMatchOptions, "onEvent"> {
+  onEvent?: (event: AppMatchEvent) => void | Promise<void>;
+}
+
+/**
+ * playMatch for the game's own tools (the ladder's fingerprint): the same
+ * match with the engine's own objects. Its events' and result's records are
+ * AppMoveRecords, with the piece each move took and what the engine saw of
+ * the mover; its players' views are AppEngineViews, with the rules; its
+ * result's diagnostics are AppGameDiagnostics.
+ */
+export function playAppMatch(white: QCPlayer, black: QCPlayer, options: AppPlayMatchOptions = {}): Promise<PlayedMatch> {
+  return play(white, black, options, "app");
+}
+
+async function play(
+  white: QCPlayer,
+  black: QCPlayer,
+  options: AppPlayMatchOptions,
+  surface: "public" | "app",
+): Promise<PlayedMatch> {
   const module = await loadQCGameModule();
   const ruleset = options.ruleset ?? "split merge";
   const rules = rulesForRuleset(ruleset);
@@ -147,6 +177,7 @@ export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayM
     black,
     rules,
     maxPly: options.maxPly ?? (start ? positionPly(start) : 0) + BOT_MATCH_MAX_PLY,
+    ...(surface === "public" ? { publicViews: true } : {}),
     timeControl: options.timeControl,
     // An outcome is checked as its ply is played, since the table may be filled as the game goes.
     ...(forced
@@ -205,7 +236,8 @@ export async function playMatch(white: QCPlayer, black: QCPlayer, options: PlayM
     else options.signal?.addEventListener("abort", stop, { once: true });
     let result: QCGameResult;
     try {
-      result = await runner.runLoop(track, options.onEvent);
+      const played = await runner.runLoop(track, options.onEvent);
+      result = surface === "public" ? publicResult(played) : played;
     } catch (e) {
       if (isRecordedEndingRefusal(e)) throw new QCRefusalError("bad_start", `playMatch: the start's ending measurement doesn't fit its position: ${e.message}`);
       throw e;

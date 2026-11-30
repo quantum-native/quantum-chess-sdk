@@ -109,15 +109,20 @@ A bare section number is the SDK paper's.
 - A match awaits `onOpponentMove` and `onEvent` before it goes on, and an
   `onEvent` that throws rejects `playMatch` (Sec. 7).
 - A match's `diagnostics` hold `faultPlayer`, `failureClass` and
-  `errorMessage`.
+  `errorMessage`, and nothing else: `errorStack`, `attemptedMove` and
+  `consecutiveErrors` are gone. For `illegal_move`, `errorMessage` names
+  the player and what it returned (Appendix A).
 - An explorer's `apply` result has no `explorer`. `evaluate()` returns a
   number (was `QCPositionEval`). `fork()` returns one explorer (was
   `fork(count?)`). `undo()` returns whether it took a move back.
   `explorer.depth` is gone (read `ply`), and so are `sample()` and
   `QCSample`. An explorer you write yourself must provide what
   `QCExplorer` declares (Appendix A).
-- Removed from the types: `QCMoveRecord.notation` (it equalled
-  `moveString`), `moverWasSuperposed`, `slidThroughSuperposed`,
+- A view, a move record and a match's diagnostics carry only the members
+  their types declare.
+- Removed from the types and the objects: `QCMoveRecord.notation` (it
+  equalled `moveString`), `moverWasSuperposed`, `slidThroughSuperposed`,
+  `capturedPiece`,
   `probabilitiesAfter`, `QCGameResult.quantumPeaks`, the diagnostics'
   `quantumState`, a move event's `quantumHealth`,
   `QCMatchMeasurementEvent`, and `QCEngineView`'s `quantumEnabled` and

@@ -4,6 +4,7 @@ import { isSimulatorMemoryFailure, QCEngine } from "./engine";
 import { createLazyStackExplorer, type QuantumAdapterFactory } from "./stack-explorer";
 import { IllegalMoveAnswer, choiceMoveString, describeValue, isLegalChoice, readChoice, type ReadAnswer } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
+import { publicRecord, publicResult, publicView } from "./public-surface";
 import type {
   QCMatchConfig,
   QCMatchEvent,
@@ -14,6 +15,7 @@ import type {
   QCLegalMove,
   QCClock,
   AppEngineView,
+  QCEngineView,
   QCExplorer,
   QCForcedOutcome,
   QCMoveExecutionResult,
@@ -76,6 +78,26 @@ type MatchEnd =
     };
 
 const ABORT: MatchEnd = { kind: "stop", result: null, reason: "abort" };
+
+/** What a player returned, for a message: as describeValue writes it, cut at 200 characters. */
+function shown(value: unknown): string {
+  const text = describeValue(value);
+  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
+}
+
+/**
+ * A loss by an illegal move. The error event and the result's errorMessage
+ * say the same: the player's name and what it returned.
+ */
+function illegalMoveLoss(color: "white" | "black", ply: number, message: string, attemptedMove: string): MatchEnd {
+  return {
+    kind: "loss",
+    loser: color,
+    reason: "illegal_move",
+    diagnostics: { faultPlayer: color, failureClass: "execution_failure", errorMessage: message, attemptedMove },
+    error: { ply, message },
+  };
+}
 
 /** What one turn came to. */
 type TurnOutcome =
@@ -473,16 +495,7 @@ export class QCMatchRunner {
       // object that isn't legal is.
       if (err instanceof IllegalMoveAnswer) {
         console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}: ${err.moveString}`);
-        return {
-          kind: "failure",
-          end: {
-            kind: "loss",
-            loser: color,
-            reason: "illegal_move",
-            diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: err.moveString },
-            error: { ply, message: `${activePlayer.name} chose illegal move: ${err.message}` },
-          },
-        };
+        return { kind: "failure", end: illegalMoveLoss(color, ply, `${activePlayer.name} chose illegal move: ${err.message}`, err.moveString) };
       }
       const msg = (err as Error)?.message ?? String(err);
       const diagnostics = {
@@ -513,16 +526,7 @@ export class QCMatchRunner {
     // A player that returns nothing has offered no legal move. That is its
     // failure, as an illegal move is, and not a crash of the match.
     if (answer === null || typeof answer !== "object") {
-      return {
-        kind: "failure",
-        end: {
-          kind: "loss",
-          loser: color,
-          reason: "illegal_move",
-          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: describeValue(answer) },
-          error: { ply, message: `${activePlayer.name} returned no move` },
-        },
-      };
+      return { kind: "failure", end: illegalMoveLoss(color, ply, `${activePlayer.name} returned no move: ${shown(answer)}`, describeValue(answer)) };
     }
 
     // The choice is read once, here: what is checked and played is this
@@ -548,16 +552,7 @@ export class QCMatchRunner {
     }
     if ("notAMove" in read) {
       console.error(`[QCMatchRunner] Player "${activePlayer.name}" returned no move at ply ${ply}: ${read.notAMove}`);
-      return {
-        kind: "failure",
-        end: {
-          kind: "loss",
-          loser: color,
-          reason: "illegal_move",
-          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: describeValue(read.given) },
-          error: { ply, message: `${activePlayer.name} returned no move: ${read.notAMove}` },
-        },
-      };
+      return { kind: "failure", end: illegalMoveLoss(color, ply, `${activePlayer.name} returned no move (${read.notAMove}): ${shown(read.given)}`, describeValue(read.given)) };
     }
     const choice = read.choice;
 
@@ -591,16 +586,7 @@ export class QCMatchRunner {
     // list doesn't carry riders, so the engine says whether they are allowed.
     if (!isLegalChoice(choice, legal) || engine.rulesetRefusal(choice)) {
       console.error(`[QCMatchRunner] Player "${activePlayer.name}" chose illegal move at ply ${ply}:`, JSON.stringify(choice));
-      return {
-        kind: "failure",
-        end: {
-          kind: "loss",
-          loser: color,
-          reason: "illegal_move",
-          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: JSON.stringify(choice) },
-          error: { ply, message: `${activePlayer.name} chose illegal move: ${JSON.stringify(choice)}` },
-        },
-      };
+      return { kind: "failure", end: illegalMoveLoss(color, ply, `${activePlayer.name} chose illegal move: ${shown(choice)}`, JSON.stringify(choice)) };
     }
 
     // The outcome the move's measurement must give, if anyone but the
@@ -678,15 +664,8 @@ export class QCMatchRunner {
         return this.refused(seat, color, result.error, choice, legal);
       }
       console.error(`[QCMatchRunner] Move execution failed for ${activePlayer.name}:`, choice, result.moveRecord);
-      return {
-        kind: "failure",
-        end: {
-          kind: "loss",
-          loser: color,
-          reason: "illegal_move",
-          diagnostics: { faultPlayer: color, failureClass: "execution_failure", attemptedMove: JSON.stringify(choice) },
-        },
-      };
+      const named = choiceMoveString(choice, legal) ?? shown(choice);
+      return { kind: "failure", end: illegalMoveLoss(color, ply, `${activePlayer.name} chose a move the engine refused: ${named}`, JSON.stringify(choice)) };
     }
 
     this.consecutiveErrors = 0;
@@ -724,7 +703,7 @@ export class QCMatchRunner {
     });
 
     const toldColor = color === "white" ? "black" : "white";
-    const tell = (): unknown => inactivePlayer.onOpponentMove?.({ ...result.moveRecord }, engine.getView());
+    const tell = (): unknown => inactivePlayer.onOpponentMove?.(publicRecord(result.moveRecord), this.forPlayers(engine.getView()));
 
     // A move that ends the game (a sandbox with the win condition off calls
     // no ending) ends it as it ended: the loop settles its ending before
@@ -850,25 +829,31 @@ export class QCMatchRunner {
     return !this.sandbox || this.sandbox.respectWinCondition;
   }
 
-  /**
-   * The view a player chooses from: the legal moves under the turn order in
-   * force. A player with quantum moves off (a bot setting, not a rule) is
-   * offered only standard moves, unless it has none: then it gets the whole
-   * list, since the rules, not the setting, say whether it can move.
-   */
   /** Keep a move the engine refused or failed on, for the view of the turn asked again. */
   private noteRefused(choice: QCMoveChoice, legal: readonly QCLegalMove[]): void {
     const moveString = choiceMoveString(choice, legal);
     if (moveString !== undefined && !this.refusedThisTurn.includes(moveString)) this.refusedThisTurn.push(moveString);
   }
 
-  private turnView(player: QCMatchConfig["white"]): AppEngineView {
+  /**
+   * The view a player chooses from: the legal moves under the turn order in
+   * force. A player with quantum moves off (a bot setting, not a rule) is
+   * offered only standard moves, unless it has none: then it gets the whole
+   * list, since the rules, not the setting, say whether it can move.
+   */
+  private turnView(player: QCMatchConfig["white"]): QCEngineView {
     const view = this.engine!.getView(this.sandbox?.ignoreTurnOrder);
     if (this.refusedThisTurn.length > 0) view.refusedMoves = Object.freeze([...this.refusedThisTurn]);
-    if (player.quantumEnabled ?? true) return view;
-    const standard = standardMoves(view.legalMoves);
-    if (standard.length > 0) view.legalMoves = Object.freeze(standard);
-    return view;
+    if (!(player.quantumEnabled ?? true)) {
+      const standard = standardMoves(view.legalMoves);
+      if (standard.length > 0) view.legalMoves = Object.freeze(standard);
+    }
+    return this.forPlayers(view);
+  }
+
+  /** A view as the match's players get it: QCEngineView's members only in a match with public views. */
+  private forPlayers(view: AppEngineView): QCEngineView {
+    return this.config.publicViews ? publicView(view) : view;
   }
 
   /** Push the sandbox settings into the engine. Outside the sandbox the engine keeps its defaults. */
@@ -1003,7 +988,7 @@ export class QCMatchRunner {
     for (const [player] of sides.filter(([, side]) => this.reached.has(side))) {
       const failed = (err: unknown) => console.error(`[QCMatchRunner] Player "${player.name}" threw in onGameOver:`, (err as Error)?.message ?? String(err));
       try {
-        const returned: unknown = player.onGameOver?.(structuredClone(result));
+        const returned: unknown = player.onGameOver?.(structuredClone(publicResult(result)));
         if (returned instanceof Promise) returned.catch(failed);
       } catch (err) {
         failed(err);

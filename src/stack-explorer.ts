@@ -48,6 +48,7 @@ import { checkMaxPly } from "./max-ply";
 import { NO_REFUSED_MOVES, describeValue, isLegalChoice, moveStringToChoice, readChoice, readMoveText, spellsMoveOn } from "./move-choice";
 import { exactPassProbability } from "./outcome-odds";
 import { readSquarePairs } from "./pairs";
+import { publicRecord } from "./public-surface";
 import { gameRecordPgn, pgnResultOf, type MatchRecordOptions } from "./record";
 import { recordProblem } from "./record-check";
 import { QCRefusalError, isRecordedEndingRefusal } from "./refusal";
@@ -59,7 +60,7 @@ import type {
   QCExplorerEnding,
   QCExplorerResult,
   QCForcedOutcome,
-  AppEngineView,
+  QCEngineView,
   QCMoveChoice,
   QCMoveRecord,
   QCRefusal,
@@ -399,18 +400,20 @@ export class StackExplorer implements QCExplorer {
     return (this._cachedLegalMoves ??= this.engine.legalMoves());
   }
 
-  /** A copy of the position, as the engine's getView gives: changing it changes nothing here. */
-  get view(): AppEngineView {
+  /**
+   * A copy of the position, as the engine's getView gives, with
+   * QCEngineView's members only: changing it changes nothing here.
+   */
+  get view(): QCEngineView {
     const legalMoves = this.legalMoves();
     const gd = this.engine.getGameData();
     return {
       gameData: cloneGameData(gd),
       sideToMove: gd.board.ply % 2 === 0 ? "white" : "black",
       legalMoves,
-      moveHistory: this.history().map((r) => ({ ...r })),
+      moveHistory: this.history().map(publicRecord),
       ruleset: rulesetTagValue(this.rules),
       refusedMoves: NO_REFUSED_MOVES,
-      rules: { ...this.rules }
     };
   }
 
@@ -860,7 +863,7 @@ export class LazyStackExplorer implements QCExplorer {
     return this.inner;
   }
 
-  get view(): AppEngineView {
+  get view(): QCEngineView {
     return this.real().view;
   }
 

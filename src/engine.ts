@@ -43,6 +43,7 @@ import {
 import type { QuantumChessAdapter, QuantumMoveResult } from "./quantum";
 import { buildLegalMoves } from "./legal-moves";
 import { NO_REFUSED_MOVES, choiceRiders, choiceRulesetMove, moveToChoice } from "./move-choice";
+import { publicRecord } from "./public-surface";
 import type {
   AppEngineView,
   QCExecuteOptions,
@@ -432,7 +433,7 @@ export class QCEngine {
       gameData: cloneGameData(this.gameData),
       sideToMove: this.gameData.board.ply % 2 === 0 ? "white" : "black",
       legalMoves: this.legalMoves(ignoreTurnOrder),
-      moveHistory: this.moveHistory.map((r) => ({ ...r })),
+      moveHistory: this.moveHistory.map(publicRecord),
       ruleset: rulesetTagValue(this.rules),
       refusedMoves: NO_REFUSED_MOVES,
       rules: { ...this.rules }
