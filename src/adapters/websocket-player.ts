@@ -137,8 +137,12 @@ export class WebSocketPlayerAdapter implements QCPlayer {
         opened = true;
         ws.send(JSON.stringify(hello()));
       };
-      // A failed socket closes too, and the close says what failed.
-      ws.onerror = () => {};
+      // A socket that never opened is unreachable, said at its error: Node 22's
+      // WebSocket fires no close after a refused connection. An opened socket
+      // closes too, and the close says what failed.
+      ws.onerror = () => {
+        if (!opened) fail(new QCBotError("bot_unreachable", `could not connect to ${this.url}`));
+      };
       ws.onclose = () => {
         if (!settled) {
           fail(opened
