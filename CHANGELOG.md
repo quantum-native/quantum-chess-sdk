@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 (2026-12-01)
+
+**Fixed:**
+
+- A WebSocket bot that refuses the connection fails at once with
+  `bot_unreachable`. On Node 22 under Linux, the player used to wait out its
+  whole timeout and then report `bot_timeout`.
+- The test vectors accept any 1.0.x release in the spec export, so a patch
+  release checks against the archived 1.0 file.
+
 ## 1.0.0 (2026-11-30)
 
 1.0.0 is the first release with a full specification: the SDK paper,

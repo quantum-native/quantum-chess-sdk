@@ -9,7 +9,7 @@ import { ACTION_VERSION, OBSERVATION_VERSION } from "./research/encoding";
  * same string: the publish repo's package test compares the two, so a
  * release can't ship under a number its own spec export doesn't report.
  */
-export const SDK_RELEASE = "1.0.0";
+export const SDK_RELEASE = "1.0.1";
 
 /** Version of the bridge's line protocol (bridge.ts). A change that breaks a client is a new version. */
 export const BRIDGE_PROTOCOL = 1;

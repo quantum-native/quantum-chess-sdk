@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantum-chess-sdk"
-version = "1.0.0"
+version = "1.0.1"
 description = "Quantum Chess (Rules 1.0) positions to search and learn on, for AI research, driving the Node Quantum Chess SDK"
 readme = "README.md"
 requires-python = ">=3.9"

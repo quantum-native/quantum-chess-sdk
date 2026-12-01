@@ -4583,7 +4583,7 @@
       "result": {
        "protocol": 1,
        "spec": {
-        "sdkRelease": "1.0.0",
+        "sdkRelease": "<any>",
         "rulesVersion": "1.0",
         "pgnFormatVersion": "1.0",
         "engineSha256": "<any>",
@@ -4628,7 +4628,7 @@
       "result": {
        "protocol": 1,
        "spec": {
-        "sdkRelease": "1.0.0",
+        "sdkRelease": "<any>",
         "rulesVersion": "1.0",
         "pgnFormatVersion": "1.0",
         "engineSha256": "<any>",
@@ -19329,7 +19329,7 @@
       "result": {
        "protocol": 1,
        "spec": {
-        "sdkRelease": "1.0.0",
+        "sdkRelease": "<any>",
         "rulesVersion": "1.0",
         "pgnFormatVersion": "1.0",
         "engineSha256": "<any>",

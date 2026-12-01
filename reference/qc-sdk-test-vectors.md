@@ -118,8 +118,9 @@ error `message`; the outcomes the engine draws for an apply given
 `"endingMeasurement": "random"` on a game with a square in superposition, with
 the result and record tags that follow from them (the reply must still name
 the squares the ending measures); the error code of a request that fails in two
-of the bridge's own ways, since the reply may carry either; and the hello
-reply's engine hash.
+of the bridge's own ways, since the reply may carry either; and, in a reply
+that gives the spec export, the engine hash and the SDK release, so that every
+1.0.x release checks against this file.
 
 ### `statistics`
 

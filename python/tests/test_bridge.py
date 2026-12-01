@@ -367,7 +367,8 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.sdk.spec["rulesVersion"], "1.0")
         self.assertEqual(self.sdk.spec["pgnFormatVersion"], "1.0")
         self.assertEqual(len(self.sdk.spec["engineSha256"]), 64)
-        self.assertEqual(self.sdk.spec["sdkRelease"], "1.0.0")
+        # The client drives any 1.0.x npm package (install asks for ^1.0.0).
+        self.assertRegex(self.sdk.spec["sdkRelease"], r"^1\.0\.\d+$")
         self.assertEqual(self.sdk.spec["bridgeProtocol"], 1)
         self.assertEqual((self.sdk.spec["observationVersion"], self.sdk.spec["actionVersion"]), (1, 1))
 

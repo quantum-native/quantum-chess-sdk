@@ -27,4 +27,4 @@ __all__ = [
     "State",
     "default_install_dir",
 ]
-__version__ = "1.0.0"
+__version__ = "1.0.1"
