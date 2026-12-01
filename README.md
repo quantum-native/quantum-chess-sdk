@@ -708,7 +708,7 @@ New to Quantum Chess? Learn the rules and strategy at [chess.quantumnative.io](h
 
 The full rules are published as a technical note, [Quantum Chess rules](https://doi.org/10.5281/zenodo.24017571), with reference games you can check an engine against. The format for recording a game is published as [Quantum Chess PGN](https://doi.org/10.5281/zenodo.24019397). These links go to every version of each; this release implements version 1.0 of both, [10.5281/zenodo.24017572](https://doi.org/10.5281/zenodo.24017572) and [10.5281/zenodo.24019398](https://doi.org/10.5281/zenodo.24019398).
 
-This SDK is specified in [Quantum Chess SDK, version 1.0](https://doi.org/10.5281/zenodo.24696327), and its statistics and reference bot in [Measuring Quantum Chess bot strength, version 1.0](https://doi.org/10.5281/zenodo.24696617).
+This SDK is specified in [Quantum Chess SDK](https://doi.org/10.5281/zenodo.24696326), and its statistics and reference bot in [Measuring Quantum Chess bot strength](https://doi.org/10.5281/zenodo.24696616). These links also go to every version of each; this release implements version 1.0 of both, [10.5281/zenodo.24696327](https://doi.org/10.5281/zenodo.24696327) and [10.5281/zenodo.24696617](https://doi.org/10.5281/zenodo.24696617).
 
 ## License
 
