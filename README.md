@@ -33,12 +33,7 @@ npm install -D tsx
 
 Save a program as `play.ts` and run it with `npx tsx play.ts`.
 
-The SDK needs Node.js 22 or later. The package and its engine are on the public npm registry. If install fails with a **404 / "not found" from `npm.pkg.github.com`**, your `.npmrc` routes the `@quantum-native` scope to GitHub Packages. Remove that line so the scope resolves to public npm:
-
-```
-# delete this if present in ~/.npmrc or ./.npmrc
-@quantum-native:registry=https://npm.pkg.github.com
-```
+The SDK needs Node.js 22 or later.
 
 The package has three entries:
 
